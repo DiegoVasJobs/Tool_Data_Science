@@ -1,3 +1,27 @@
+Un caso cuenta como completo si terminó y su pico no pasó 2000 MB.
+
+### abrir (s), mediana de las 5 operaciones
+
+| motor | csv 100.000 | parquet 100.000 | xlsx 100.000 | csv 1.000.000 | parquet 1.000.000 | xlsx 1.000.000 | csv 10.000.000 | parquet 10.000.000 |
+|---|---|---|---|---|---|---|---|---|
+| pandas_c | 0.09 s | 0.06 s | 5.44 s | 0.77 s | 0.21 s | 54.86 s | 6.45 s (12/15 completas) | 1.44 s (12/15 completas) |
+| pandas_arrow | 0.02 s | 0.05 s | 0.66 s | 0.06 s | 0.09 s | 6.99 s | 0.43 s (9/15 completas) | 0.24 s (9/15 completas) |
+| polars_lazy | 0.00 s | 0.00 s | 0.55 s | 0.00 s | 0.00 s | 5.62 s | 0.00 s (14/15 completas) | 0.00 s |
+| polars_memoria | 0.01 s | 0.01 s | 0.60 s | 0.05 s | 0.04 s | 5.54 s | 0.33 s (9/15 completas) | 0.12 s (9/15 completas) |
+| duckdb_archivo | 0.06 s | 0.03 s | 0.11 s | 0.10 s | 0.03 s | 0.09 s | 0.08 s | 0.03 s |
+| duckdb_tabla | 0.10 s | 0.05 s | 0.46 s | 0.19 s | 0.16 s | 3.42 s | 0.73 s | 0.30 s |
+
+### filas: solo la operación (s) / pico (MB)
+
+| motor | csv 100.000 | parquet 100.000 | xlsx 100.000 | csv 1.000.000 | parquet 1.000.000 | xlsx 1.000.000 | csv 10.000.000 | parquet 10.000.000 |
+|---|---|---|---|---|---|---|---|---|
+| pandas_c | 0.00 s / 109 MB | 0.00 s / 111 MB | 0.00 s / 156 MB | 0.00 s / 269 MB | 0.00 s / 227 MB | 0.00 s / 777 MB | 0.00 s / 1763 MB | 0.00 s / 1266 MB |
+| pandas_arrow | 0.00 s / 100 MB | 0.00 s / 107 MB | 0.00 s / 176 MB | 0.00 s / 233 MB | 0.00 s / 185 MB | 0.00 s / 1021 MB | 0.00 s / 1528 MB | 0.00 s / 727 MB |
+| polars_lazy | 0.01 s / 64 MB | 0.00 s / 60 MB | 0.00 s / 136 MB | 0.01 s / 109 MB | 0.00 s / 60 MB | 0.00 s / 851 MB | 0.07 s / 559 MB | 0.00 s / 60 MB |
+| polars_memoria | 0.00 s / 75 MB | 0.00 s / 72 MB | 0.00 s / 135 MB | 0.00 s / 182 MB | 0.00 s / 162 MB | 0.00 s / 851 MB | 0.00 s / 1042 MB | 0.00 s / 912 MB |
+| duckdb_archivo | 0.05 s / 72 MB | 0.00 s / 62 MB | 0.38 s / 64 MB | 0.10 s / 115 MB | 0.00 s / 62 MB | 3.22 s / 64 MB | 0.37 s / 282 MB | 0.00 s / 62 MB |
+| duckdb_tabla | 0.00 s / 74 MB | 0.00 s / 72 MB | 0.00 s / 70 MB | 0.01 s / 166 MB | 0.00 s / 142 MB | 0.00 s / 115 MB | 0.00 s / 659 MB | 0.00 s / 788 MB |
+
 ### filas: abrir + operación (s) / pico (MB)
 
 | motor | csv 100.000 | parquet 100.000 | xlsx 100.000 | csv 1.000.000 | parquet 1.000.000 | xlsx 1.000.000 | csv 10.000.000 | parquet 10.000.000 |
@@ -9,27 +33,60 @@
 | duckdb_archivo | 0.12 s / 72 MB | 0.03 s / 62 MB | 0.50 s / 64 MB | 0.18 s / 115 MB | 0.04 s / 62 MB | 3.32 s / 64 MB | 0.47 s / 282 MB | 0.03 s / 62 MB |
 | duckdb_tabla | 0.10 s / 74 MB | 0.07 s / 72 MB | 0.48 s / 70 MB | 0.20 s / 166 MB | 0.16 s / 142 MB | 3.36 s / 115 MB | 0.74 s / 659 MB | 0.30 s / 788 MB |
 
+### perfil: solo la operación (s) / pico (MB)
+
+| motor | csv 100.000 | parquet 100.000 | xlsx 100.000 | csv 1.000.000 | parquet 1.000.000 | xlsx 1.000.000 | csv 10.000.000 | parquet 10.000.000 |
+|---|---|---|---|---|---|---|---|---|
+| pandas_c | 0.12 s / 135 MB | 0.12 s / 152 MB | 0.12 s / 193 MB | 1.58 s / 422 MB | 1.59 s / 397 MB | 1.55 s / 919 MB | no completó (memoria: superó 2000 MB) | no completó (memoria: superó 2000 MB) |
+| pandas_arrow | 0.12 s / 150 MB | 0.13 s / 152 MB | 0.12 s / 199 MB | 1.56 s / 420 MB | 1.53 s / 382 MB | 1.51 s / 1021 MB | no completó (memoria: superó 2000 MB) | no completó (memoria: superó 2000 MB) |
+| polars_lazy | 0.05 s / 142 MB | 0.05 s / 128 MB | 0.04 s / 135 MB | 0.23 s / 441 MB | 0.19 s / 373 MB | 0.10 s / 852 MB | 2.19 s / 1956 MB (2/3 completas) | 1.21 s / 1784 MB |
+| polars_memoria | 0.03 s / 111 MB | 0.03 s / 112 MB | 0.03 s / 136 MB | 0.42 s / 429 MB | 0.35 s / 388 MB | 0.29 s / 851 MB | no completó (memoria: superó 2000 MB) | no completó (memoria: superó 2000 MB) |
+| duckdb_archivo | 0.40 s / 91 MB | 0.12 s / 88 MB | 2.31 s / 89 MB | 0.97 s / 287 MB | 0.92 s / 235 MB | 19.89 s / 219 MB | 4.81 s / 1467 MB | 2.67 s / 1533 MB |
+| duckdb_tabla | 0.10 s / 95 MB | 0.10 s / 92 MB | 0.10 s / 94 MB | 0.40 s / 302 MB | 0.26 s / 299 MB | 0.28 s / 303 MB | 3.05 s / 1561 MB | 2.81 s / 1616 MB |
+
 ### perfil: abrir + operación (s) / pico (MB)
 
 | motor | csv 100.000 | parquet 100.000 | xlsx 100.000 | csv 1.000.000 | parquet 1.000.000 | xlsx 1.000.000 | csv 10.000.000 | parquet 10.000.000 |
 |---|---|---|---|---|---|---|---|---|
-| pandas_c | 0.23 s / 135 MB | 0.18 s / 149 MB | 5.90 s / 192 MB | 2.64 s / 375 MB | 2.04 s / 397 MB | 57.58 s / 919 MB | no completó (memoria: superó 2000 MB) | no completó (memoria: superó 2000 MB) |
-| pandas_arrow | 0.14 s / 149 MB | 0.17 s / 146 MB | 0.85 s / 199 MB | 1.76 s / 404 MB | 1.70 s / 378 MB | 8.41 s / 1021 MB | no completó (memoria: superó 2000 MB) | no completó (memoria: superó 2000 MB) |
-| polars_lazy | 0.05 s / 142 MB | 0.05 s / 128 MB | 0.69 s / 135 MB | 0.23 s / 441 MB | 0.19 s / 373 MB | 5.76 s / 852 MB | 2.24 s / 1964 MB | 1.21 s / 1784 MB |
+| pandas_c | 0.20 s / 135 MB | 0.18 s / 152 MB | 5.44 s / 193 MB | 2.24 s / 422 MB | 1.78 s / 397 MB | 54.55 s / 919 MB | no completó (memoria: superó 2000 MB) | no completó (memoria: superó 2000 MB) |
+| pandas_arrow | 0.14 s / 150 MB | 0.18 s / 152 MB | 0.80 s / 199 MB | 1.61 s / 420 MB | 1.61 s / 382 MB | 8.48 s / 1021 MB | no completó (memoria: superó 2000 MB) | no completó (memoria: superó 2000 MB) |
+| polars_lazy | 0.05 s / 142 MB | 0.05 s / 128 MB | 0.69 s / 135 MB | 0.23 s / 441 MB | 0.19 s / 373 MB | 5.76 s / 852 MB | 2.19 s / 1956 MB (2/3 completas) | 1.21 s / 1784 MB |
 | polars_memoria | 0.04 s / 111 MB | 0.04 s / 112 MB | 0.64 s / 136 MB | 0.47 s / 429 MB | 0.40 s / 388 MB | 5.65 s / 851 MB | no completó (memoria: superó 2000 MB) | no completó (memoria: superó 2000 MB) |
 | duckdb_archivo | 0.47 s / 91 MB | 0.14 s / 88 MB | 2.42 s / 89 MB | 1.07 s / 287 MB | 0.96 s / 235 MB | 19.98 s / 219 MB | 4.88 s / 1467 MB | 2.70 s / 1533 MB |
 | duckdb_tabla | 0.20 s / 95 MB | 0.16 s / 92 MB | 0.56 s / 94 MB | 0.64 s / 302 MB | 0.43 s / 299 MB | 3.72 s / 303 MB | 3.73 s / 1561 MB | 3.09 s / 1616 MB |
+
+### pagina: solo la operación (s) / pico (MB)
+
+| motor | csv 100.000 | parquet 100.000 | xlsx 100.000 | csv 1.000.000 | parquet 1.000.000 | xlsx 1.000.000 | csv 10.000.000 | parquet 10.000.000 |
+|---|---|---|---|---|---|---|---|---|
+| pandas_c | 0.02 s / 109 MB | 0.02 s / 115 MB | 0.02 s / 157 MB | 0.26 s / 273 MB | 0.23 s / 279 MB | 0.40 s / 781 MB | 3.14 s / 1762 MB | 3.20 s / 1780 MB |
+| pandas_arrow | 0.04 s / 121 MB | 0.04 s / 128 MB | 0.04 s / 176 MB | 0.42 s / 331 MB | 0.41 s / 275 MB | 0.31 s / 1021 MB | no completó (memoria: superó 2000 MB) | no completó (memoria: el pico superó 2000 MB) |
+| polars_lazy | 0.01 s / 78 MB | 0.01 s / 80 MB | 0.01 s / 135 MB | 0.05 s / 201 MB | 0.04 s / 159 MB | 0.01 s / 851 MB | 0.38 s / 830 MB | 0.11 s / 792 MB |
+| polars_memoria | 0.01 s / 88 MB | 0.01 s / 83 MB | 0.01 s / 135 MB | 0.08 s / 310 MB | 0.09 s / 258 MB | 0.07 s / 851 MB | no completó (memoria: superó 2000 MB) | no completó (memoria: superó 2000 MB) |
+| duckdb_archivo | 0.06 s / 72 MB | 0.01 s / 69 MB | 0.36 s / 65 MB | 0.14 s / 119 MB | 0.08 s / 87 MB | 3.28 s / 64 MB | 0.61 s / 320 MB | 0.16 s / 298 MB |
+| duckdb_tabla | 0.01 s / 75 MB | 0.01 s / 73 MB | 0.01 s / 70 MB | 0.01 s / 167 MB | 0.01 s / 142 MB | 0.01 s / 117 MB | 0.05 s / 671 MB | 0.05 s / 779 MB |
 
 ### pagina: abrir + operación (s) / pico (MB)
 
 | motor | csv 100.000 | parquet 100.000 | xlsx 100.000 | csv 1.000.000 | parquet 1.000.000 | xlsx 1.000.000 | csv 10.000.000 | parquet 10.000.000 |
 |---|---|---|---|---|---|---|---|---|
 | pandas_c | 0.11 s / 109 MB | 0.09 s / 115 MB | 5.70 s / 157 MB | 1.02 s / 273 MB | 0.44 s / 279 MB | 57.29 s / 781 MB | 9.43 s / 1762 MB | 4.68 s / 1780 MB |
-| pandas_arrow | 0.05 s / 121 MB | 0.09 s / 128 MB | 0.78 s / 176 MB | 0.48 s / 331 MB | 0.51 s / 275 MB | 7.30 s / 1021 MB | no completó (memoria: superó 2000 MB) | 5.00 s / 2064 MB |
+| pandas_arrow | 0.05 s / 121 MB | 0.09 s / 128 MB | 0.78 s / 176 MB | 0.48 s / 331 MB | 0.51 s / 275 MB | 7.30 s / 1021 MB | no completó (memoria: superó 2000 MB) | no completó (memoria: el pico superó 2000 MB) |
 | polars_lazy | 0.02 s / 78 MB | 0.01 s / 80 MB | 0.55 s / 135 MB | 0.05 s / 201 MB | 0.04 s / 159 MB | 5.60 s / 851 MB | 0.38 s / 830 MB | 0.11 s / 792 MB |
 | polars_memoria | 0.02 s / 88 MB | 0.02 s / 83 MB | 0.60 s / 135 MB | 0.13 s / 310 MB | 0.13 s / 258 MB | 5.78 s / 851 MB | no completó (memoria: superó 2000 MB) | no completó (memoria: superó 2000 MB) |
 | duckdb_archivo | 0.12 s / 72 MB | 0.04 s / 69 MB | 0.46 s / 65 MB | 0.24 s / 119 MB | 0.11 s / 87 MB | 3.37 s / 64 MB | 0.69 s / 320 MB | 0.19 s / 298 MB |
 | duckdb_tabla | 0.11 s / 75 MB | 0.06 s / 73 MB | 0.46 s / 70 MB | 0.23 s / 167 MB | 0.17 s / 142 MB | 3.50 s / 117 MB | 0.81 s / 671 MB | 0.39 s / 779 MB |
+
+### agrupar: solo la operación (s) / pico (MB)
+
+| motor | csv 100.000 | parquet 100.000 | xlsx 100.000 | csv 1.000.000 | parquet 1.000.000 | xlsx 1.000.000 | csv 10.000.000 | parquet 10.000.000 |
+|---|---|---|---|---|---|---|---|---|
+| pandas_c | 0.00 s / 109 MB | 0.00 s / 113 MB | 0.00 s / 156 MB | 0.03 s / 269 MB | 0.03 s / 227 MB | 0.03 s / 777 MB | 0.29 s / 1758 MB | 0.30 s / 1272 MB |
+| pandas_arrow | 0.00 s / 104 MB | 0.00 s / 110 MB | 0.00 s / 176 MB | 0.05 s / 249 MB | 0.04 s / 203 MB | 0.03 s / 1021 MB | 0.33 s / 1721 MB | 0.33 s / 927 MB |
+| polars_lazy | 0.01 s / 72 MB | 0.01 s / 67 MB | 0.00 s / 135 MB | 0.04 s / 142 MB | 0.01 s / 83 MB | 0.01 s / 851 MB | 0.22 s / 646 MB | 0.04 s / 233 MB |
+| polars_memoria | 0.00 s / 77 MB | 0.00 s / 76 MB | 0.00 s / 135 MB | 0.01 s / 186 MB | 0.01 s / 166 MB | 0.01 s / 851 MB | 0.02 s / 1050 MB | 0.03 s / 923 MB |
+| duckdb_archivo | 0.06 s / 72 MB | 0.01 s / 64 MB | 0.37 s / 65 MB | 0.12 s / 119 MB | 0.02 s / 67 MB | 3.22 s / 65 MB | 0.40 s / 290 MB | 0.04 s / 109 MB |
+| duckdb_tabla | 0.01 s / 74 MB | 0.01 s / 73 MB | 0.01 s / 71 MB | 0.01 s / 166 MB | 0.01 s / 142 MB | 0.01 s / 119 MB | 0.05 s / 654 MB | 0.05 s / 770 MB |
 
 ### agrupar: abrir + operación (s) / pico (MB)
 
@@ -41,6 +98,17 @@
 | polars_memoria | 0.01 s / 77 MB | 0.01 s / 76 MB | 0.56 s / 135 MB | 0.05 s / 186 MB | 0.05 s / 166 MB | 5.58 s / 851 MB | 0.36 s / 1050 MB | 0.14 s / 923 MB |
 | duckdb_archivo | 0.12 s / 72 MB | 0.04 s / 64 MB | 0.48 s / 65 MB | 0.21 s / 119 MB | 0.06 s / 67 MB | 3.32 s / 65 MB | 0.48 s / 290 MB | 0.07 s / 109 MB |
 | duckdb_tabla | 0.10 s / 74 MB | 0.06 s / 73 MB | 0.50 s / 71 MB | 0.18 s / 166 MB | 0.17 s / 142 MB | 3.35 s / 119 MB | 0.79 s / 654 MB | 0.36 s / 770 MB |
+
+### muestra: solo la operación (s) / pico (MB)
+
+| motor | csv 100.000 | parquet 100.000 | xlsx 100.000 | csv 1.000.000 | parquet 1.000.000 | xlsx 1.000.000 | csv 10.000.000 | parquet 10.000.000 |
+|---|---|---|---|---|---|---|---|---|
+| pandas_c | 0.00 s / 109 MB | 0.00 s / 112 MB | 0.00 s / 156 MB | 0.03 s / 268 MB | 0.03 s / 231 MB | 0.02 s / 777 MB | 0.40 s / 1755 MB | 0.39 s / 1270 MB |
+| pandas_arrow | 0.00 s / 104 MB | 0.00 s / 108 MB | 0.00 s / 176 MB | 0.04 s / 249 MB | 0.03 s / 188 MB | 0.02 s / 1021 MB | 0.40 s / 1719 MB | 0.40 s / 974 MB |
+| polars_lazy | 0.01 s / 75 MB | 0.01 s / 72 MB | 0.01 s / 135 MB | 0.05 s / 182 MB | 0.04 s / 162 MB | 0.00 s / 851 MB | 0.33 s / 1042 MB | 0.11 s / 896 MB |
+| polars_memoria | 0.00 s / 75 MB | 0.00 s / 73 MB | 0.00 s / 135 MB | 0.00 s / 182 MB | 0.00 s / 162 MB | 0.00 s / 851 MB | 0.00 s / 1040 MB | 0.00 s / 948 MB |
+| duckdb_archivo | 0.07 s / 72 MB | 0.02 s / 69 MB | 0.40 s / 68 MB | 0.40 s / 116 MB | 0.09 s / 87 MB | 3.23 s / 68 MB | 2.38 s / 190 MB | 0.56 s / 249 MB |
+| duckdb_tabla | 0.01 s / 76 MB | 0.01 s / 72 MB | 0.01 s / 73 MB | 0.05 s / 167 MB | 0.04 s / 142 MB | 0.06 s / 121 MB | 0.22 s / 663 MB | 0.21 s / 765 MB |
 
 ### muestra: abrir + operación (s) / pico (MB)
 

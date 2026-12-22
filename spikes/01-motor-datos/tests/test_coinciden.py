@@ -4,6 +4,7 @@ import math
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
 import generar
@@ -83,6 +84,19 @@ def test_la_referencia_es_correcta_por_su_cuenta(referencia: dict[str, Any]) -> 
     assert sum(histograma["conteos"]) == FILAS - 50
     assert len(histograma["bordes"]) == 31
     assert len(histograma["conteos"]) == 30
+    # Cálculo independiente con numpy sobre los datos generados (no pasa por ningún motor):
+    # detecta un error que fuera común a los 6 motores, como una regla de histograma equivocada.
+    monto = generar.generar_tabla(FILAS)["monto"].dropna().to_numpy(dtype="float64")
+    columna = perfil["columnas"]["monto"]
+    assert math.isclose(columna["min"], float(monto.min()), abs_tol=comun.TOLERANCIA)
+    assert math.isclose(columna["max"], float(monto.max()), abs_tol=comun.TOLERANCIA)
+    assert math.isclose(columna["media"], float(monto.mean()), abs_tol=comun.TOLERANCIA)
+    conteos_numpy, bordes_numpy = np.histogram(monto, bins=comun.TRAMOS)
+    assert histograma["conteos"] == [int(c) for c in conteos_numpy]
+    assert all(
+        math.isclose(a, float(b), abs_tol=comun.TOLERANCIA)
+        for a, b in zip(histograma["bordes"], bordes_numpy, strict=True)
+    )
     # Los 50 nulos de monto quedan al final de la página 950..1049 (solo hay 1000 filas).
     ultimas = referencia["pagina950"]
     assert len(ultimas) == 50

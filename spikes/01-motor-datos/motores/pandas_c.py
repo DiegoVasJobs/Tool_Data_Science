@@ -3,7 +3,6 @@
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import pandas as pd
 
 from motores import comun
@@ -51,11 +50,12 @@ def perfil_serie(nombre: str, s: pd.Series) -> PerfilColumna:
         minimo, maximo = sin_nulos.min(), sin_nulos.max()
     mayor_igual = None
     if nombre in comun.COLUMNAS_HISTOGRAMA:
-        ordenados = np.sort(sin_nulos.to_numpy(dtype="float64"))
+        # Mismo algoritmo que los otros motores: 30 conteos "valor >= borde", sin ordenar
+        # ni copiar la columna (revisión del PR, R-1).
         limites = comun.bordes(
             None if minimo is None else float(minimo), None if maximo is None else float(maximo)
         )[: comun.TRAMOS]
-        mayor_igual = [len(ordenados) - int(np.searchsorted(ordenados, b)) for b in limites]
+        mayor_igual = [int((sin_nulos >= b).sum()) for b in limites]
     frecuentes = None
     if nombre in comun.COLUMNAS_FRECUENTES:
         cuentas = sin_nulos.value_counts()

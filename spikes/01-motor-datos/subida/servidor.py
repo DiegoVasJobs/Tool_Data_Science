@@ -1,6 +1,10 @@
 """Servidor del spike: compara subir un archivo desde el navegador con abrirlo por ruta.
 
 Solo escucha en 127.0.0.1. No es el backend definitivo.
+
+NO REUTILIZAR este código en la herramienta: es solo para medir. `/subir` y `/subir-crudo`
+no tienen límite de tamaño, y ningún endpoint valida `Host`, `Origin` ni un token, así que
+otra página abierta en el navegador podría llamarlos. Ver ADR 0003 y la auditoría del PR.
 """
 
 import argparse

@@ -57,9 +57,10 @@ def _operacion_interna(operacion: str) -> None:
     nombre, _, valor = operacion.partition(":")
     if nombre == "_dormir":
         time.sleep(float(valor))
-    elif nombre == "_consumir_memoria":
-        reservado = b"\x01" * (int(valor) * MB)  # escribe todas las páginas
-        time.sleep(5)
+    elif nombre == "_consumir_memoria":  # "_consumir_memoria:MB" o "_consumir_memoria:MB:segundos"
+        megas, _, espera = valor.partition(":")
+        reservado = b"\x01" * (int(megas) * MB)  # escribe todas las páginas
+        time.sleep(float(espera or 5))
         del reservado
     else:
         raise ValueError(f"Operación interna desconocida: {nombre}")
@@ -131,7 +132,7 @@ def _matar_arbol(proceso: psutil.Process) -> None:
     for p in reversed(procesos):  # primero los hijos, al final el lanzador
         try:
             p.kill()
-        except psutil.NoSuchProcess:
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
             pass
     psutil.wait_procs(procesos, timeout=10)
 
@@ -153,19 +154,23 @@ def correr_proceso(
         hijo = subprocess.Popen(comando, stdout=sal, stderr=err, env=entorno)  # noqa: S603
         proceso = psutil.Process(hijo.pid)
         inicio = time.monotonic()
-        while hijo.poll() is None:
-            memoria, pids = _memoria_arbol_mb(proceso)
-            resultado["pico_vigilado_mb"] = max(resultado["pico_vigilado_mb"], memoria)
-            if pids_vistos is not None:
-                pids_vistos |= pids
-            if memoria > limite_mb:
-                resultado["motivo"] = f"memoria: superó {limite_mb:.0f} MB"
-            elif time.monotonic() - inicio > limite_s:
-                resultado["motivo"] = f"tiempo: superó {limite_s:.0f} s"
-            if resultado["motivo"]:
+        try:
+            while hijo.poll() is None:
+                memoria, pids = _memoria_arbol_mb(proceso)
+                resultado["pico_vigilado_mb"] = max(resultado["pico_vigilado_mb"], memoria)
+                if pids_vistos is not None:
+                    pids_vistos |= pids
+                if memoria > limite_mb:
+                    resultado["motivo"] = f"memoria: superó {limite_mb:.0f} MB"
+                elif time.monotonic() - inicio > limite_s:
+                    resultado["motivo"] = f"tiempo: superó {limite_s:.0f} s"
+                if resultado["motivo"]:
+                    break
+                time.sleep(INTERVALO_S)
+        finally:
+            # También con Ctrl+C o una excepción: un hijo vivo falsearía las mediciones siguientes.
+            if hijo.poll() is None:
                 _matar_arbol(proceso)
-                break
-            time.sleep(INTERVALO_S)
         hijo.wait()
         sal.seek(0)
         err.seek(0)
@@ -201,6 +206,8 @@ def correr_caso(
         "memoria_pico_mb": None,
         "completo": False,
         "motivo": None,
+        "limite_mb": limite_mb,
+        "duckdb_memoria": os.environ.get("MEDIR_DUCKDB_MEMORIA", "4GB (valor por defecto)"),
     }
     comando = [sys.executable, str(Path(__file__).resolve()), "--hijo", motor, str(ruta), operacion]
     r = correr_proceso(comando, limite_mb, limite_s, entorno, pids_vistos)
@@ -217,6 +224,13 @@ def correr_caso(
         fila["motivo"] = f"error: {ultima}"
         return fila
     fila.update(medidas)
+    # El vigilante muestrea cada INTERVALO_S y puede no ver un pico breve; el pico real lo
+    # informa el hijo, así que el límite se aplica también sobre ese valor.
+    if fila["memoria_pico_mb"] > limite_mb:
+        fila["motivo"] = (
+            f"memoria: el pico ({fila['memoria_pico_mb']:.0f} MB) superó {limite_mb:.0f} MB"
+        )
+        return fila
     fila["completo"] = True
     return fila
 
@@ -239,9 +253,24 @@ def _tamanos_existentes() -> list[int]:
     return sorted(tamanos)
 
 
+def _clave(f: dict[str, Any]) -> tuple[str, str, int, str]:
+    return (f["motor"], f["formato"], f["filas"], f["operacion"])
+
+
 def medir(args: argparse.Namespace) -> None:
     tamanos = _tamanos_existentes() if args.todo else args.filas
     filas_resultado: list[dict[str, Any]] = []
+    if args.reemplazar and args.salida.exists():
+        # Conserva lo ya medido y quita solo los casos que se van a volver a medir.
+        nuevos = {
+            (m, f, n, o)
+            for m in args.motores
+            for f in args.formatos
+            for n in tamanos
+            for o in args.operaciones
+        }
+        anteriores = json.loads(args.salida.read_text(encoding="utf-8"))
+        filas_resultado = [f for f in anteriores if _clave(f) not in nuevos]
     for filas in tamanos:
         for formato in args.formatos:
             ruta = ARCHIVOS / f"datos_{filas}.{formato}"
@@ -270,38 +299,91 @@ def medir(args: argparse.Namespace) -> None:
 # --------------------------------------------------------------------------- resumen
 
 
-def _celda(casos: list[dict[str, Any]]) -> str:
-    completos = [c for c in casos if c["completo"]]
+def _completo(caso: dict[str, Any], limite_mb: float) -> bool:
+    """Completo = terminó y su pico no pasó el límite. Las filas medidas antes de que
+    correr_caso aplicara la regla del pico no traen `limite_mb`: se usa el del resumen."""
+    limite = caso.get("limite_mb", limite_mb)
+    return bool(caso["completo"]) and caso["memoria_pico_mb"] <= limite
+
+
+def _celda(casos: list[dict[str, Any]], parte: str, limite_mb: float) -> str:
+    """Mediana de los casos completos. `parte`: total (abrir + operación), operacion o abrir."""
+    completos = [c for c in casos if _completo(c, limite_mb)]
     if not completos:
-        return f"no completó ({casos[0]['motivo']})" if casos else "-"
-    segundos = statistics.median(c["segundos_abrir"] + c["segundos_operacion"] for c in completos)
-    pico = statistics.median(c["memoria_pico_mb"] for c in completos)
-    return f"{segundos:.2f} s / {pico:.0f} MB"
+        if not casos:
+            return "-"
+        motivo = casos[0]["motivo"] or f"memoria: el pico superó {limite_mb:.0f} MB"
+        return f"no completó ({motivo})"
+    tiempo = {
+        "total": lambda c: c["segundos_abrir"] + c["segundos_operacion"],
+        "operacion": lambda c: c["segundos_operacion"],
+        "abrir": lambda c: c["segundos_abrir"],
+    }[parte]
+    segundos = statistics.median(tiempo(c) for c in completos)
+    if parte == "abrir":
+        texto = f"{segundos:.2f} s"
+    else:
+        pico = statistics.median(c["memoria_pico_mb"] for c in completos)
+        texto = f"{segundos:.2f} s / {pico:.0f} MB"
+    if len(completos) < len(casos):
+        texto += f" ({len(completos)}/{len(casos)} completas)"
+    return texto
 
 
-def resumen(ruta: Path) -> str:
-    """Tablas Markdown (mediana por caso), una por operación."""
+def _tabla(
+    titulo: str,
+    casos: dict[tuple[str, str, int, str], list[dict[str, Any]]],
+    operaciones: tuple[str, ...],
+    parte: str,
+    limite_mb: float,
+) -> list[str]:
+    columnas = sorted(
+        {(f, n) for (_, f, n, o) in casos if o in operaciones},
+        key=lambda c: (c[1], FORMATOS.index(c[0])),
+    )
+    if not columnas:
+        return []
+    lineas = [f"### {titulo}\n"]
+    lineas.append(
+        "| motor | " + " | ".join(f"{f} {n:,}".replace(",", ".") for f, n in columnas) + " |"
+    )
+    lineas.append("|---|" + "---|" * len(columnas))
+    for motor in MOTORES:
+        celdas = [
+            _celda(
+                [c for o in operaciones for c in casos.get((motor, f, n, o), [])], parte, limite_mb
+            )
+            for f, n in columnas
+        ]
+        lineas.append(f"| {motor} | " + " | ".join(celdas) + " |")
+    return [*lineas, ""]
+
+
+def resumen(ruta: Path, limite_mb: float = 2000) -> str:
+    """Tablas Markdown con la mediana por caso: abrir, y por operación el total y la operación."""
     filas_json: list[dict[str, Any]] = json.loads(ruta.read_text(encoding="utf-8"))
     casos: dict[tuple[str, str, int, str], list[dict[str, Any]]] = defaultdict(list)
     for f in filas_json:
-        casos[(f["operacion"], f["motor"], f["formato"], f["filas"])].append(f)
-    salida = []
+        casos[_clave(f)].append(f)
+    salida = [f"Un caso cuenta como completo si terminó y su pico no pasó {limite_mb:.0f} MB.\n"]
+    salida += _tabla(
+        "abrir (s), mediana de las 5 operaciones", casos, OPERACIONES, "abrir", limite_mb
+    )
     for operacion in OPERACIONES:
-        columnas = sorted(
-            {(f, n) for (o, _, f, n) in casos if o == operacion},
-            key=lambda c: (c[1], FORMATOS.index(c[0])),
+        salida += _tabla(
+            f"{operacion}: solo la operación (s) / pico (MB)",
+            casos,
+            (operacion,),
+            "operacion",
+            limite_mb,
         )
-        if not columnas:
-            continue
-        salida.append(f"### {operacion}: abrir + operación (s) / pico (MB)\n")
-        salida.append(
-            "| motor | " + " | ".join(f"{f} {n:,}".replace(",", ".") for f, n in columnas) + " |"
+        salida += _tabla(
+            f"{operacion}: abrir + operación (s) / pico (MB)",
+            casos,
+            (operacion,),
+            "total",
+            limite_mb,
         )
-        salida.append("|---|" + "---|" * len(columnas))
-        for motor in MOTORES:
-            celdas = [_celda(casos.get((operacion, motor, f, n), [])) for f, n in columnas]
-            salida.append(f"| {motor} | " + " | ".join(celdas) + " |")
-        salida.append("")
     return "\n".join(salida)
 
 
@@ -323,10 +405,15 @@ def main() -> None:
     parser.add_argument("--limite-s", type=float, default=600)
     parser.add_argument("--salida", type=Path, default=RAIZ / "resultados" / "resultados.json")
     parser.add_argument("--resumen", type=Path, help="imprime las tablas de un JSON y termina")
+    parser.add_argument(
+        "--reemplazar",
+        action="store_true",
+        help="conserva el JSON de --salida y reemplaza solo los casos que se vuelven a medir",
+    )
     args = parser.parse_args()
     if args.resumen:
         sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
-        print(resumen(args.resumen))
+        print(resumen(args.resumen, args.limite_mb))
     else:
         medir(args)
 

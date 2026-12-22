@@ -1,0 +1,39 @@
+{
+  "mediana_de": 3,
+  "sobrantes_temporal": [],
+  "entradas_nuevas_temp_sistema": 0,
+  "100mb": {
+    "multipart": {
+      "segundos_cliente": 0.32635589997516945,
+      "segundos_servidor": 0.06503189998329617,
+      "memoria_pico_mb": 50.9
+    },
+    "crudo": {
+      "segundos_cliente": 0.12425589998019859,
+      "segundos_servidor": 0.11496229999465868,
+      "memoria_pico_mb": 48.9
+    },
+    "ruta": {
+      "segundos_cliente": 0.04169089999049902,
+      "segundos_servidor": 0.03766849997919053,
+      "memoria_pico_mb": 50.7
+    }
+  },
+  "1gb": {
+    "multipart": {
+      "segundos_cliente": 17.117502800014336,
+      "segundos_servidor": 9.700781499996083,
+      "memoria_pico_mb": 52.6
+    },
+    "crudo": {
+      "segundos_cliente": 7.134119900001679,
+      "segundos_servidor": 6.703317999985302,
+      "memoria_pico_mb": 50.8
+    },
+    "ruta": {
+      "segundos_cliente": 0.3940498000010848,
+      "segundos_servidor": 0.39180800001486205,
+      "memoria_pico_mb": 50.8
+    }
+  }
+}

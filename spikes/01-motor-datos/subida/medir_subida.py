@@ -120,6 +120,10 @@ def main() -> None:
     args = parser.parse_args()
     tamanos = {"100mb": TAMANOS["100mb"]} if args.solo_100mb else TAMANOS
     resultados: dict[str, dict[str, dict[str, float | int]]] = {}
+    # Starlette guarda el multipart de más de 1 MiB en la carpeta temporal del sistema: se
+    # comparan sus entradas antes y después para comprobar que no queda ninguna copia.
+    temp_sistema = Path(tempfile.gettempdir())
+    antes_sistema = {p.name for p in temp_sistema.iterdir()}
     with tempfile.TemporaryDirectory(prefix="spike_subida_") as temporal:
         for nombre, tamano in tamanos.items():
             ruta = CARPETA_ARCHIVOS / f"prueba_{nombre}.bin"
@@ -128,10 +132,19 @@ def main() -> None:
                 m: medir(m, ruta, Path(temporal)) for m in ("multipart", "crudo", "ruta")
             }
         sobrantes = [p.name for p in Path(temporal).iterdir()]
+    # Solo cuenta lo que apareció durante la medición; otros programas también usan esa carpeta.
+    nuevos_sistema = sorted({p.name for p in temp_sistema.iterdir()} - antes_sistema)
     SALIDA.parent.mkdir(parents=True, exist_ok=True)
     SALIDA.write_text(
         json.dumps(
-            {"mediana_de": REPETICIONES, "sobrantes_temporal": sobrantes, **resultados}, indent=2
+            {
+                "mediana_de": REPETICIONES,
+                "sobrantes_temporal": sobrantes,
+                # Solo la cantidad: los nombres pueden ser de otros programas; el JSON se versiona.
+                "entradas_nuevas_temp_sistema": len(nuevos_sistema),
+                **resultados,
+            },
+            indent=2,
         )
     )
     print(f"{'tamaño':8}{'modo':11}{'cliente s':>11}{'servidor s':>12}{'pico MB':>10}")
@@ -142,6 +155,7 @@ def main() -> None:
                 f"{v['segundos_servidor']:12.2f}{v['memoria_pico_mb']:10.1f}"
             )
     print("Sobrantes en carpeta temporal:", sobrantes or "ninguno")
+    print("Entradas nuevas en la carpeta temporal del sistema:", nuevos_sistema or "ninguna")
 
 
 if __name__ == "__main__":
