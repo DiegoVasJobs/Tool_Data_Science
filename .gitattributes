@@ -1,0 +1,16 @@
+* text=auto eol=lf
+
+# Binarios
+*.xlsx binary
+*.xls binary
+*.parquet binary
+*.feather binary
+*.db binary
+*.sqlite binary
+*.duckdb binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.woff2 binary

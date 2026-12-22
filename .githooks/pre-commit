@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Revisión local antes de cada commit.
+#
+# Rechaza el commit si lo que se va a guardar contiene:
+#   1. Archivos de carpetas con datos reales o secretos (datos/, privado/, CREDENCIALES.md, .env).
+#   2. Archivos de datos (CSV, Excel, Parquet, bases) fuera de datos_ejemplo/ y de los fixtures de pruebas.
+#   3. Imágenes o videos fuera de frontend/public/ y docs/capturas/.
+#   4. Claves secretas o cadenas de conexión con contraseña.
+#   5. Nombres reales (clientes, empresas, personas) listados en privado/patrones-nombres.txt
+#      (archivo local, nunca versionado; una expresión regular por línea).
+#
+# Activación (una vez por clon):  git config core.hooksPath .githooks
+set -euo pipefail
+
+fallo=0
+archivos=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -z "$archivos" ] && exit 0
+
+# 1, 2 y 3. Rutas prohibidas
+while IFS= read -r f; do
+  case "$f" in
+    datos/*|privado/*|CREDENCIALES.md|.env|*.env|.env.*)
+      case "$f" in *.env.example) continue ;; esac
+      echo "BLOQUEADO: $f contiene datos reales o secretos y no se puede versionar."; fallo=1 ;;
+    datos_ejemplo/*|backend/tests/fixtures/*|frontend/tests/fixtures/*|frontend/public/*|docs/capturas/*) ;;
+    *.csv|*.tsv|*.xlsx|*.xlsm|*.xls|*.ods|*.parquet|*.feather|*.arrow|*.db|*.sqlite|*.sqlite3|*.duckdb|*.sav|*.dta|*.sas7bdat|*.pkl|*.pickle|*.CSV|*.TSV|*.XLSX|*.XLS|*.PARQUET)
+      echo "BLOQUEADO: $f es un archivo de datos fuera de datos_ejemplo/ o de los fixtures de pruebas."; fallo=1 ;;
+    *.png|*.jpg|*.jpeg|*.webp|*.gif|*.bmp|*.tif|*.tiff|*.mp4|*.mov|*.PNG|*.JPG|*.JPEG|*.WEBP|*.GIF|*.MP4|*.MOV)
+      echo "BLOQUEADO: $f es una imagen o video fuera de frontend/public/ o docs/capturas/."; fallo=1 ;;
+  esac
+done <<< "$archivos"
+
+# 4. Claves secretas en el contenido agregado
+agregado=$(git diff --cached -U0 --diff-filter=ACMR | grep -E '^\+' | grep -vE '^\+\+\+' || true)
+# Se lee con "<<<" y no con "printf | grep -q": con pipefail, grep -q termina en la primera
+# coincidencia, printf recibe SIGPIPE y la tubería devuelve 141, que el if toma como "no hay".
+if grep -qE -- '-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}' <<< "$agregado"; then
+  echo "BLOQUEADO: el cambio contiene algo con forma de clave secreta."; fallo=1
+fi
+# Cadenas de conexión con usuario y contraseña escritos (esquema, "://", usuario, ":", clave, "@", servidor).
+# El comentario no lleva un ejemplo literal porque este mismo archivo pasa por la revisión.
+if grep -qE '[a-z0-9+]+://[^/:@[:space:]"'"'"']+:[^@/[:space:]"'"'"']+@' <<< "$agregado"; then
+  echo "BLOQUEADO: el cambio contiene una cadena de conexión con contraseña."; fallo=1
+fi
+
+# 5. Nombres reales (patrones locales)
+patrones="privado/patrones-nombres.txt"
+if [ -f "$patrones" ]; then
+  lista=$(tr -d '\r' < "$patrones" | grep -v '^[[:space:]]*$' || true)
+  if [ -n "$lista" ] && grep -qiE -f <(printf '%s\n' "$lista") <<< "$agregado"; then
+    echo "BLOQUEADO: el cambio contiene un nombre real (ver $patrones; no se muestra cuál)."; fallo=1
+  fi
+else
+  echo "AVISO: falta $patrones; no se revisaron nombres reales."
+fi
+
+if [ "$fallo" -ne 0 ]; then
+  echo "Commit cancelado. Corrige lo indicado o, si es un falso positivo, revísalo con Diego."
+  exit 1
+fi
+exit 0

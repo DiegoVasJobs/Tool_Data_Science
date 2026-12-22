@@ -1,0 +1,104 @@
+# Documentación interna: los .md quedan solo en local, excepto los README y la plantilla de PR
+*.md
+!README.md
+!**/README.md
+!.github/pull_request_template.md
+
+# Mapa local del código (skill mapa-proyecto): solo para uso local
+docs/mapa/
+
+# Datos reales: NUNCA subir al repositorio.
+# Solo se versionan datos ficticios en datos_ejemplo/ y en las carpetas de fixtures de pruebas.
+datos/
+privado/
+CREDENCIALES.md
+*.csv
+*.tsv
+*.xlsx
+*.xlsm
+*.xls
+*.ods
+*.parquet
+*.feather
+*.arrow
+*.db
+*.sqlite
+*.sqlite3
+*.duckdb
+*.duckdb.wal
+*.sav
+*.dta
+*.sas7bdat
+*.pkl
+*.pickle
+*.CSV
+*.TSV
+*.XLSX
+*.XLS
+*.PARQUET
+!datos_ejemplo/**
+!backend/tests/fixtures/**
+!frontend/tests/fixtures/**
+
+# Variables de entorno y secretos
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node y builds
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+
+# Capturas de las pruebas E2E (las del README van en docs/capturas/)
+frontend/tests/e2e/capturas/
+
+# Editor y sistema
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+
+# Configuración local de Claude Code
+.claude/settings.local.json
+
+# Imágenes y videos: pueden mostrar datos reales en pantalla.
+# Solo se permiten los íconos de la app y las capturas del README (con datos ficticios).
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.bmp
+*.tif
+*.tiff
+*.mp4
+*.mov
+*.PNG
+*.JPG
+*.JPEG
+*.WEBP
+*.GIF
+*.BMP
+*.TIF
+*.TIFF
+*.MP4
+*.MOV
+!frontend/public/**
+!docs/capturas/**
