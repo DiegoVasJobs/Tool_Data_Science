@@ -27,7 +27,7 @@ La herramienta tiene que abrir archivos de tamaño desconocido, desde miles hast
   - con 1 millón de filas: perfil en 0,26–0,40 s y página en 0,01 s;
   - con 10 millones: completa todas las operaciones, con el proceso por debajo de 1,7 GB;
   - abre Excel de 1 millón de filas en 3,4 s, contra 5,5–7 s con calamine y 55 s con openpyxl, con unos 115 MB de memoria contra 850 MB o más.
-- **pandas no sirve como motor:** con o sin pyarrow, no completó el perfil de 10 millones de filas con 2 GB en ninguna repetición, aun con el mismo algoritmo de perfil que los demás motores.
+- **pandas no entra en el límite:** con o sin pyarrow, el perfil de 10 millones de filas superó los 2 GB en las 12 repeticiones, aun con el mismo algoritmo que los demás motores. Fue por poco (2002 a 2120 MB al momento del corte), pero pandas no tiene forma de limitar su memoria, así que depende de cuánta quede libre en el equipo.
 - **Polars lazy queda descartado:** fue el más rápido en el perfil, pero con 10 millones de filas en CSV llegó a 1956–2102 MB y superó el límite en 1 de 3 repeticiones. En la documentación de Polars 2.2 consultada no hay un tope de memoria total equivalente al `memory_limit` de DuckDB: solo el tamaño de bloque del motor streaming y la cantidad de hilos.
 - **El SQL sirve para las fases siguientes:** las transformaciones del viaje de los datos se pueden registrar como pasos SQL, las fuentes de bases de datos llegan como tablas, y el flujo se puede reproducir.
 

@@ -221,7 +221,10 @@ def correr_caso(
         medidas = json.loads(r["salida"].strip().splitlines()[-1])
     except (ValueError, IndexError):
         ultima = r["error"].splitlines()[-1] if r["error"] else "sin detalle"
-        fila["motivo"] = f"error: {ultima}"
+        # Solo el tipo de error: el mensaje puede traer rutas y el JSON se versiona en público.
+        # El detalle completo queda en la consola de quien mide.
+        print(f"Error en {motor} {formato} {filas} {operacion}: {ultima}", file=sys.stderr)
+        fila["motivo"] = f"error: {ultima.split(':', 1)[0].strip()}"
         return fila
     fila.update(medidas)
     # El vigilante muestrea cada INTERVALO_S y puede no ver un pico breve; el pico real lo

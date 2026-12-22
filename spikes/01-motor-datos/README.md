@@ -47,8 +47,8 @@ DuckDB 2.0.1 no se pudo usar: Smart App Control bloquea su librería nativa. La 
   - se mide por separado el tiempo de abrir y el de la operación;
   - se mide la memoria pico real del intérprete (`peak_wset`). En Windows, el `python.exe` del entorno virtual es un lanzador; [`tests/test_medir.py`](tests/test_medir.py) comprueba que se mide el intérprete real.
 - **Límite de 2.000 MB por caso,** fijado por la memoria disponible del equipo. Un caso cuenta como completo solo si **terminó y su pico no pasó 2.000 MB**. Un vigilante corta el proceso si lo ve pasar el límite. Como muestrea cada 0,2 s, el pico que informa el proceso también se compara con el límite.
-- **DuckDB con `memory_limit` de 1500 MB** (`MEDIR_DUCKDB_MEMORIA=1500MB`; DuckDB lo muestra como 1,3 GiB), para que pase a disco antes de que lo corten. Ese tope cubre la memoria de trabajo de DuckDB, no todo el proceso: el pico del proceso llegó a 1616 MB. Cada fila del JSON registra el valor usado.
-- **3 repeticiones por caso** y se muestra la mediana. La medición principal fueron 720 casos en 38 minutos; después se repitieron los 24 casos del perfil de pandas. La mayor diferencia entre repeticiones fue de 1,42 veces, en una operación de 0,4 s.
+- **DuckDB con `memory_limit` de 1500 MB** (`MEDIR_DUCKDB_MEMORIA=1500MB`; DuckDB lo muestra como 1,3 GiB), para que pase a disco antes de que lo corten. Ese tope cubre la memoria de trabajo de DuckDB, no todo el proceso: el pico del proceso llegó a 1616 MB. Las filas medidas con la versión actual de `medir.py` registran el tope y el límite (`duckdb_memoria`, `limite_mb`). La medición principal se hizo antes de agregar esos campos, con los valores del comando de la sección "Cómo reproducirlo".
+- **3 repeticiones por caso** y se muestra la mediana. La medición principal fueron 720 casos en 38 minutos. Después se repitió el perfil de pandas: 16 casos (2 variantes × 8 combinaciones de formato y tamaño), 48 repeticiones. La mayor diferencia entre repeticiones fue de 1,42 veces, en una operación de 0,4 s.
 - **Resultados crudos versionados:** [`resultados/resultados.json`](resultados/resultados.json) y [`resultados/subida.json`](resultados/subida.json). Todas las tablas salen de `uv run medir.py --resumen resultados/resultados.json --limite-mb 2000` ([`resultados/resumen.txt`](resultados/resumen.txt)).
 
 Criterios fijados **antes** de medir:
@@ -129,7 +129,7 @@ Los datos de la tabla son los de la corrida versionada en [`resultados/subida.js
 
 ## Conclusiones
 
-1. **pandas no sirve como motor** con 10 millones de filas en este equipo. Con el mismo algoritmo que los demás motores, el perfil supera los 2 GB en todas las repeticiones. Además es el más lento para abrir Excel: 55 s para 1 millón de filas con openpyxl.
+1. **pandas no entra en 2 GB** con 10 millones de filas. Con el mismo algoritmo que los demás motores, el perfil superó el límite en las 12 repeticiones, por poco: el vigilante lo cortó con 2002 a 2120 MB. El pico real se desconoce porque el proceso se cortó. Necesita algo más de 2 GB y no tiene forma de limitar su memoria, así que en este equipo, con otros programas abiertos, no es confiable. Además es el más lento para abrir Excel: 55 s para 1 millón de filas con openpyxl.
 2. **Polars lazy es el más rápido en el perfil, pero queda en el límite.** Con 10 millones de filas en CSV llegó a 1956–2102 MB y superó el límite en 1 de 3 repeticiones. En la documentación de Polars 2.2 consultada hay opciones para el tamaño de bloque del motor streaming (`Config.set_streaming_chunk_size`) y para la cantidad de hilos (`POLARS_MAX_THREADS`), pero no un tope de memoria total como el `memory_limit` de DuckDB.
 3. **DuckDB con tabla cumple todos los criterios:**
    - página en 0,01 s y perfil en 0,26–0,40 s con 1 millón de filas;
@@ -139,7 +139,7 @@ Los datos de la tabla son los de la corrida versionada en [`resultados/subida.js
 
 ## Limitaciones de esta medición
 
-- **Memoria disponible baja:** unos 2,3 GB. Con más memoria libre, pandas y Polars en memoria podrían completar los casos de 10 millones. El límite de 2.000 MB refleja este equipo en uso normal.
+- **Memoria disponible baja:** unos 2,3 GB, aun después de cerrar programas. Con más memoria libre, pandas y Polars en memoria podrían completar los casos de 10 millones. El límite de 2.000 MB refleja la memoria que de verdad quedaba disponible en este equipo.
 - **Configuración asimétrica:** DuckDB se configuró con un tope de memoria y pandas y Polars no, porque no ofrecen uno equivalente (ver la conclusión 2). En parte, "DuckDB cumple y Polars queda en el límite" se debe a esa diferencia, y es justamente la propiedad que interesa para la herramienta.
 - **Perfil sin optimizar:** el mismo algoritmo en todos los motores, para que sean comparables. Con funciones propias de cada motor sería más rápido. Los tiempos son un techo.
 - **Excel en DuckDB:** `read_xlsx` infiere el tipo de cada columna con la primera fila y falla si esa celda está vacía. El spike lo resuelve leyendo las celdas vacías como texto (`empty_as_varchar`) y convirtiendo los tipos a mano. La herramienta necesita su propia detección de tipos.

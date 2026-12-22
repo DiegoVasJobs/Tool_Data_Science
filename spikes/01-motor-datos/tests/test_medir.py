@@ -66,6 +66,32 @@ def test_caso_normal_completa() -> None:
     assert fila["segundos_operacion"] >= 0.2
 
 
+CLAVES_RESULTADO = {
+    "motor",
+    "formato",
+    "filas",
+    "operacion",
+    "repeticion",
+    "segundos_abrir",
+    "segundos_operacion",
+    "memoria_base_mb",
+    "memoria_pico_mb",
+    "completo",
+    "motivo",
+    "limite_mb",
+    "duckdb_memoria",
+}
+
+
+def test_la_fila_de_resultado_solo_tiene_claves_conocidas() -> None:
+    # resultados.json se versiona en un repositorio público: una clave nueva (por ejemplo,
+    # la ruta del archivo o un mensaje de error con rutas) tiene que agregarse a propósito.
+    fila, _ = caso("_dormir:0.1")
+    assert set(fila) == CLAVES_RESULTADO
+    textos = [v for v in fila.values() if isinstance(v, str)]
+    assert not [t for t in textos if "\\" in t or "/" in t or ":" in t[1:3]]
+
+
 def test_operacion_interna_rechazada_sin_permiso() -> None:
     fila = medir.correr_caso(
         "pandas_c",
@@ -84,3 +110,6 @@ def test_error_del_hijo_se_registra() -> None:
     fila = medir.correr_caso("pandas_c", "csv", 1, "filas", 1, ruta=Path("no_existe.csv"))
     assert fila["completo"] is False
     assert fila["motivo"].startswith("error")
+    # El mensaje del error trae la ruta del archivo; en el resultado solo queda el tipo.
+    assert "no_existe" not in fila["motivo"]
+    assert fila["motivo"] == "error: FileNotFoundError"
