@@ -47,6 +47,10 @@ CREDENCIALES.md
 .env.*
 !.env.example
 
+# Spikes: archivos generados y resultados crudos (los resultados resumidos van en el README)
+spikes/*/archivos/
+spikes/*/resultados/*.json
+
 # Python
 __pycache__/
 *.pyc
