@@ -235,6 +235,8 @@ label {
 
 .panel-cuerpo {
   margin-top: var(--espacio-3);
+  /* En celular el panel está sobre el contenido: se reserva su alto para que no lo desplace al llegar la lista. */
+  min-height: 16rem;
 }
 
 .panel-cuerpo[data-plegado='true'] {
@@ -242,6 +244,10 @@ label {
 }
 
 @media (min-width: 1024px) {
+  .panel-cuerpo {
+    min-height: 0;
+  }
+
   .panel-cuerpo[data-plegado='true'] {
     display: block;
   }
@@ -253,8 +259,15 @@ label {
   padding: 0;
   display: grid;
   gap: var(--espacio-2);
-  max-height: 60vh;
+  /* En celular la lista tiene el mismo alto que el espacio reservado y se desplaza por dentro. */
+  max-height: 16rem;
   overflow-y: auto;
+}
+
+@media (min-width: 1024px) {
+  .lista-archivos {
+    max-height: 60vh;
+  }
 }
 
 .archivo {
@@ -719,6 +732,22 @@ button.orden {
   margin-bottom: var(--espacio-3);
   color: var(--texto-secundario);
   font-size: 0.9rem;
+}
+
+.figura-cuerpo {
+  position: relative;
+}
+
+/* Aviso de actualización superpuesto en la esquina: no mueve el gráfico. */
+.figura-actualizando {
+  position: absolute;
+  top: var(--espacio-2);
+  left: var(--espacio-2);
+  z-index: 2;
+  padding: 0 var(--espacio-3);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  background: var(--superficie);
 }
 
 .lienzo-grafico {

@@ -1,5 +1,6 @@
 import { api } from '../api/cliente.ts'
 import type { PerfilColumna } from '../api/tipos.ts'
+import { useAnunciarCuando } from '../hooks/useAnunciar.ts'
 import { useCarga } from '../hooks/useCarga.ts'
 import {
   ETIQUETA_TIPO,
@@ -13,6 +14,7 @@ import { MiniHistograma } from './MiniHistograma.tsx'
 
 export function PerfilVista() {
   const carga = useCarga('perfil', (senal) => api.perfil(senal))
+  useAnunciarCuando(carga.datos !== null ? 'Perfil listo' : null)
   if (carga.error) return <MensajeError error={carga.error} alReintentar={carga.recargar} />
   if (carga.datos === null) return <Cargando texto="Calculando el perfil de las columnas…" />
   const { filas, columnas } = carga.datos

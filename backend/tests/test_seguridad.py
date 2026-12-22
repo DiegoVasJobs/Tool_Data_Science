@@ -198,3 +198,13 @@ def test_inicio_inyecta_token_y_no_se_guarda_en_cache(cliente: TestClient) -> No
     assert f'content="{TOKEN_PRUEBA}"' in r.text
     assert "%TDS_TOKEN%" not in r.text
     assert r.headers["cache-control"] == "no-store"
+
+
+def test_assets_con_cache_larga_y_pagina_sin_cache(cliente: TestClient) -> None:
+    # Los archivos de /assets/ llevan un hash en el nombre: pueden guardarse un año (P-5 de la
+    # auditoría de rendimiento). La página y la API no: la página trae el token de la sesión.
+    activo = cliente.get("/assets/app.js")
+    assert activo.status_code == 200
+    assert activo.headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert "default-src 'self'" in activo.headers["content-security-policy"]
+    assert cliente.get("/").headers["cache-control"] == "no-store"

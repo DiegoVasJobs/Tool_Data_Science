@@ -1,11 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ErrorApi, MENSAJE_SIN_CONEXION } from './api/cliente.ts'
 import type { Archivo, InfoArchivo } from './api/tipos.ts'
 import { Cargando, MensajeError, Vacio } from './componentes/Estado.tsx'
 import { PanelArchivos } from './componentes/PanelArchivos.tsx'
 import { Pestanas } from './componentes/Pestanas.tsx'
+import { AnunciosContexto } from './hooks/useAnunciar.ts'
 import { useCarga } from './hooks/useCarga.ts'
 import { formatearEntero } from './lib/formato.ts'
+
+/** Espera antes de anunciar el fin de una carga de las vistas; agrupa cambios seguidos. */
+const RETARDO_ANUNCIO_MS = 400
 
 interface Abierto {
   /** Cambia con cada apertura, para reiniciar las vistas aunque se abra el mismo archivo. */
@@ -28,6 +32,15 @@ function App() {
   const titulo = useRef<HTMLHeadingElement>(null)
   const numeroAbierto = abierto?.numero
 
+  // Los anuncios de las vistas esperan un momento: si llegan varios seguidos (por ejemplo, al
+  // recorrer una lista de opciones con el teclado), solo se anuncia el último.
+  const temporizador = useRef<number | undefined>(undefined)
+  const anunciar = useCallback((texto: string) => {
+    window.clearTimeout(temporizador.current)
+    temporizador.current = window.setTimeout(() => setAnuncio(texto), RETARDO_ANUNCIO_MS)
+  }, [])
+  useEffect(() => () => window.clearTimeout(temporizador.current), [])
+
   // Al terminar de abrir, el foco pasa al encabezado del archivo (el botón pulsado ya no es el contexto).
   useEffect(() => {
     if (numeroAbierto !== undefined) titulo.current?.focus()
@@ -40,6 +53,7 @@ function App() {
 
   async function abrir(archivo: Archivo, hoja?: string) {
     setApertura({ estado: 'abriendo', nombre: archivo.nombre })
+    window.clearTimeout(temporizador.current)
     setAnuncio(`Abriendo ${archivo.nombre}…`)
     try {
       const info = await api.abrir({ archivo_id: archivo.id, hoja })
@@ -97,7 +111,9 @@ function App() {
               <p className="resumen">
                 {formatearEntero(abierto.info.filas)} filas · {formatearEntero(abierto.info.columnas.length)} columnas
               </p>
-              <Pestanas key={abierto.numero} info={abierto.info} />
+              <AnunciosContexto.Provider value={anunciar}>
+                <Pestanas key={abierto.numero} info={abierto.info} />
+              </AnunciosContexto.Provider>
             </section>
           )}
         </main>

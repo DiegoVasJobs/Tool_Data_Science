@@ -33,7 +33,10 @@ def main() -> None:
         "--abrir", action="store_true", help="abre el navegador al iniciar (por defecto, no)"
     )
     args = parser.parse_args()
-    config = cargar_config(args.datos, args.puerto)
+    try:
+        config = cargar_config(args.datos, args.puerto)
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
     print(f"Tool Data Science en http://{HOST}:{config.puerto}")
     servidor = uvicorn.Server(
         uvicorn.Config(crear_app(config), host=HOST, port=config.puerto, log_level="warning")

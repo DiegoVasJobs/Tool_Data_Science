@@ -1,6 +1,7 @@
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { api } from '../api/cliente.ts'
 import type { Grafico, InfoArchivo, TipoColumna } from '../api/tipos.ts'
+import { useAnunciarCuando } from '../hooks/useAnunciar.ts'
 import { useCarga } from '../hooks/useCarga.ts'
 import { useAnchoVentana } from '../hooks/useAnchoVentana.ts'
 import { usePaleta } from '../hooks/usePaleta.ts'
@@ -21,7 +22,8 @@ import {
 import { construirOpciones, descripcionGrafico, etiquetaY, tituloGrafico } from '../lib/opcionesGrafico.ts'
 import { Cargando, MensajeError, Vacio } from './Estado.tsx'
 
-const LienzoEcharts = lazy(() => import('./LienzoEcharts.tsx'))
+const cargarLienzo = () => import('./LienzoEcharts.tsx')
+const LienzoEcharts = lazy(cargarLienzo)
 
 const MAX_FILAS_TABLA = 500
 
@@ -40,6 +42,12 @@ export function GraficosVista({ info }: { info: InfoArchivo }) {
   )
   const [comoTabla, setComoTabla] = useState(false)
 
+  // Precarga el trozo de ECharts: viaja en paralelo con la petición de datos y no después de ella.
+  // `import()` repetido devuelve el mismo módulo, así que `lazy` lo encuentra ya cargado.
+  useEffect(() => {
+    void cargarLienzo()
+  }, [])
+
   const falta = explicarFalta(controles.tipo, info.columnas)
   const valido = falta === null && esValido(controles, info.columnas)
   const usaAgregacion = usaYOpcional(controles.tipo)
@@ -54,6 +62,12 @@ export function GraficosVista({ info }: { info: InfoArchivo }) {
       },
       senal,
     ),
+  )
+
+  useAnunciarCuando(
+    falta === null && carga.datos !== null && !carga.cargando
+      ? `Gráfico listo: ${ETIQUETA_GRAFICO[controles.tipo].toLowerCase()} de ${controles.x}`
+      : null,
   )
 
   function cambiar(cambio: Partial<Controles>) {
@@ -167,15 +181,22 @@ function ResultadoGrafico({
           {comoTabla ? 'Ver gráfico' : 'Ver como tabla'}
         </button>
       </div>
-      {cargando && <Cargando texto="Actualizando el gráfico…" />}
       {grafico.nota && <p className="nota">{grafico.nota}</p>}
-      {comoTabla ? (
-        <TablaPuntos grafico={grafico} tipoX={tipoX} />
-      ) : (
-        <Suspense fallback={<Cargando texto="Preparando el gráfico…" />}>
-          <LienzoEcharts opciones={opciones} etiqueta={descripcionGrafico(grafico)} className="lienzo-grafico" />
-        </Suspense>
-      )}
+      {/* El aviso de actualización se superpone: no desplaza el gráfico. */}
+      <div className="figura-cuerpo">
+        {cargando && (
+          <div className="figura-actualizando">
+            <Cargando texto="Actualizando el gráfico…" />
+          </div>
+        )}
+        {comoTabla ? (
+          <TablaPuntos grafico={grafico} tipoX={tipoX} />
+        ) : (
+          <Suspense fallback={<Cargando texto="Preparando el gráfico…" />}>
+            <LienzoEcharts opciones={opciones} etiqueta={descripcionGrafico(grafico)} className="lienzo-grafico" />
+          </Suspense>
+        )}
+      </div>
     </figure>
   )
 }

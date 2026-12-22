@@ -122,11 +122,14 @@ Un servidor local sigue siendo un blanco: cualquier página abierta en el mismo 
 | Rutas del equipo en mensajes de error | Los errores dicen qué pasó y qué hacer, sin la ruta | `test_dataset.py` |
 | Datos reales o claves en el repositorio | `datos/` ignorada; hook local `.githooks/pre-commit`; gitleaks sobre todo el historial en el CI | job `secretos` del CI |
 
-**Límite conocido:** si el equipo tiene varias cuentas de Windows, otra cuenta puede conectarse al puerto local y obtener el token de la página. La herramienta está pensada para una sola persona por equipo.
+**Límites conocidos:**
+- Si el equipo tiene varias cuentas de Windows, otra cuenta puede conectarse al puerto local y obtener el token de la página. La herramienta está pensada para una sola persona por equipo.
+- El tope de tamaño de los Excel usa el tamaño que declara el propio archivo comprimido: protege contra libros enormes, no contra un archivo preparado para engañar ese dato.
+- La carpeta de datos no puede tener `*`, `?`, `[` ni `]` en su ruta (DuckDB los toma como patrón); el programa lo avisa al iniciar.
 
 ## Calidad
 
-- **Pruebas:** 196 de backend (pytest, `backend/tests/`), 75 unitarias de frontend (Vitest, `frontend/tests/unit/`) y 46 E2E con Playwright (23 en celular de 360 px y 23 en escritorio de 1280 px, `frontend/tests/e2e/`). Cada prueba E2E exige 0 errores de consola, 0 violaciones de CSP y 0 peticiones a otros sitios.
+- **Pruebas:** 202 de backend (pytest, `backend/tests/`), 75 unitarias de frontend (Vitest, `frontend/tests/unit/`) y 56 E2E con Playwright (28 en celular de 360 px y 28 en escritorio de 1280 px, `frontend/tests/e2e/`). Cada prueba E2E exige 0 errores de consola, 0 violaciones de CSP y 0 peticiones a otros sitios; también se miden el salto de diseño (CLS menor de 0,02 en la carga) y la estabilidad del gráfico al actualizarse.
 - **Verificaciones estáticas:** ruff (lint y formato) y mypy en el backend; ESLint y `tsc` en el frontend.
 - **CI** (GitHub Actions, `.github/workflows/ci.yml`), 4 jobs: `backend` (instalación con `uv sync --locked`, lint, formato, tipos, pytest y `pip-audit`), `frontend` (lint, tipos, pruebas, build y `npm audit --audit-level=high`), `e2e` (Playwright con Chromium) y `secretos` (gitleaks sobre todo el historial). Las acciones están fijadas por SHA de commit y el binario de gitleaks se descarga y verifica con su SHA256.
 - **Dependabot** semanal para Python, npm y GitHub Actions, hacia `dev`. DuckDB 2.0.1 está excluida porque Smart App Control de Windows bloquea su binario nativo.

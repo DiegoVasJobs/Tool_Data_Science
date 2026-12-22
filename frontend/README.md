@@ -25,7 +25,7 @@ npm run e2e         # Playwright; ver tests/e2e/ y los comentarios de playwright
 |---|---|
 | `api/` | `cliente.ts` (llamadas al backend con el token del `<meta name="tds-token">`; errores como `ErrorApi`), `tipos.ts` (nombres cortos), `esquema.ts` y `openapi.json` (generados) |
 | `lib/` | Lógica pura con pruebas en `tests/unit/`: `formato.ts` (números, fechas, tamaños), `graficos.ts` (combinaciones válidas según el tipo de columna), `opcionesGrafico.ts` (opciones de ECharts), `paleta.ts` (colores de los gráficos) |
-| `hooks/` | `useCarga` (cargar datos con estados de carga y error), `usePaleta` (colores según modo claro u oscuro) |
+| `hooks/` | `useCarga` (cargar datos con estados de carga y error, descartando respuestas viejas), `usePaleta` (colores según modo claro u oscuro), `useAnchoVentana` (etiquetas del eje inclinadas en pantallas angostas), `useAnunciar` (anuncios para lectores de pantalla en una sola región viva, con 400 ms de espera para anunciar solo el último) |
 | `componentes/` | `PanelArchivos`, `Pestanas`, `TablaDatos`, `PerfilVista`, `GraficosVista`, `MiniHistograma`, `LienzoEcharts`, `Estado` |
 | `index.css` | Estilos y variables de color (claro y oscuro, según el sistema) |
 

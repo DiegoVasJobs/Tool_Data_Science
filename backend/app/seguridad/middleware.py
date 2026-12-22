@@ -7,6 +7,7 @@ de la aplicación (main.py), que
 - exige que `Host` (con puerto) sea uno de `hosts` (400): protege contra DNS rebinding;
 - convierte una excepción no controlada en un 500 con mensaje genérico, sin trazas ni rutas;
 - en /api/*: agrega `Cache-Control: no-store` (son datos de la persona usuaria);
+- en /assets/*: caché de un año (`immutable`): los nombres llevan un hash del contenido;
 - en /api/*: exige la cabecera X-TDS-Token igual a `token` (401 si falta o no coincide);
 - en métodos que no son GET, HEAD ni OPTIONS: exige Origin dentro de `origenes` (403);
 - nunca agrega cabeceras CORS.
@@ -59,6 +60,7 @@ class ProteccionLocal:
 
         iniciada = False
         en_api = scope["path"] == "/api" or scope["path"].startswith("/api/")
+        en_assets = scope["path"].startswith("/assets/")
 
         async def enviar(mensaje: Message) -> None:
             nonlocal iniciada
@@ -69,6 +71,8 @@ class ProteccionLocal:
                     cabeceras[nombre] = valor
                 if en_api:
                     cabeceras["Cache-Control"] = "no-store"
+                elif en_assets and mensaje.get("status") == 200:
+                    cabeceras["Cache-Control"] = "public, max-age=31536000, immutable"
             await send(mensaje)
 
         rechazo = self._rechazo(scope)

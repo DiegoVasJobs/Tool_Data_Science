@@ -3,6 +3,7 @@ import type { ColumnDef, SortingState } from '@tanstack/react-table'
 import { useMemo, useState } from 'react'
 import { api } from '../api/cliente.ts'
 import type { Fila, InfoArchivo, TipoColumna } from '../api/tipos.ts'
+import { useAnunciarCuando } from '../hooks/useAnunciar.ts'
 import { useCarga } from '../hooks/useCarga.ts'
 import { formatearCelda, formatearEntero } from '../lib/formato.ts'
 import { MensajeError } from './Estado.tsx'
@@ -30,6 +31,7 @@ function Celda({ valor, tipo }: { valor: Fila[string]; tipo: TipoColumna }) {
 export function TablaDatos({ info }: { info: InfoArchivo }) {
   const [pagina, setPagina] = useState(0)
   const [orden, setOrden] = useState<SortingState>([])
+  const [cambiada, setCambiada] = useState(false)
   const columnaOrden = orden[0]?.id
   const direccion = orden[0] ? (orden[0].desc ? 'desc' : 'asc') : undefined
 
@@ -63,6 +65,7 @@ export function TablaDatos({ info }: { info: InfoArchivo }) {
     onSortingChange: (cambio) => {
       setOrden(cambio)
       setPagina(0)
+      setCambiada(true)
     },
   })
 
@@ -70,6 +73,13 @@ export function TablaDatos({ info }: { info: InfoArchivo }) {
   const desde = total === 0 ? 0 : pagina * FILAS_POR_PAGINA + 1
   const hasta = Math.min(total, (pagina + 1) * FILAS_POR_PAGINA)
   const ultimaPagina = Math.max(0, Math.ceil(total / FILAS_POR_PAGINA) - 1)
+
+  // La primera carga ya se anunció al abrir el archivo; después se anuncia cada página u orden nuevo.
+  useAnunciarCuando(
+    cambiada && carga.datos !== null && !carga.cargando
+      ? `Tabla actualizada${columnaOrden ? `, ordenada por ${columnaOrden}` : ''}: filas ${formatearEntero(desde)}–${formatearEntero(hasta)} de ${formatearEntero(total)}`
+      : null,
+  )
 
   return (
     <div>
@@ -127,7 +137,7 @@ export function TablaDatos({ info }: { info: InfoArchivo }) {
         </table>
       </div>
       <div className="paginacion">
-        <p className="paginacion-texto" aria-live="polite">
+        <p className="paginacion-texto">
           {carga.cargando && carga.datos === null ? 'Cargando filas…' : (
             <>
               Filas {formatearEntero(desde)}–{formatearEntero(hasta)} de {formatearEntero(total)}
@@ -140,7 +150,11 @@ export function TablaDatos({ info }: { info: InfoArchivo }) {
             type="button"
             className="boton boton-secundario"
             aria-disabled={pagina === 0}
-            onClick={() => pagina > 0 && setPagina(pagina - 1)}
+            onClick={() => {
+              if (pagina === 0) return
+              setPagina(pagina - 1)
+              setCambiada(true)
+            }}
           >
             Anterior
           </button>
@@ -148,7 +162,11 @@ export function TablaDatos({ info }: { info: InfoArchivo }) {
             type="button"
             className="boton boton-secundario"
             aria-disabled={pagina >= ultimaPagina}
-            onClick={() => pagina < ultimaPagina && setPagina(pagina + 1)}
+            onClick={() => {
+              if (pagina >= ultimaPagina) return
+              setPagina(pagina + 1)
+              setCambiada(true)
+            }}
           >
             Siguiente
           </button>

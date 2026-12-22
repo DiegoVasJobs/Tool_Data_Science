@@ -45,14 +45,29 @@ def _entero_env(nombre: str, defecto: int) -> int:
     return int(texto) if texto.isascii() and texto.isdecimal() and int(texto) > 0 else defecto
 
 
+def _tiene_comodines(ruta: Path) -> bool:
+    """DuckDB interpreta * ? [ ] en la ruta de un archivo como patrón: esas carpetas no sirven."""
+    return any(c in str(ruta) for c in "*?[]")
+
+
 def cargar_config(carpeta_datos: Path | None = None, puerto: int = PUERTO) -> Config:
-    """Arma la configuración. `TDS_CARPETAS_EXTRA` agrega carpetas separadas por `os.pathsep`."""
-    datos = (carpeta_datos or RAIZ_REPO / "datos").resolve()
+    """Arma la configuración. `TDS_CARPETAS_EXTRA` agrega carpetas separadas por `os.pathsep`.
+
+    Lanza ValueError si la carpeta de datos tiene * ? [ ] en su ruta; las carpetas extra con
+    esos caracteres se ignoran.
+    """
+    datos = (carpeta_datos or RAIZ_REPO / "datos").absolute()
+    if _tiene_comodines(datos):
+        raise ValueError(
+            f"La carpeta de datos «{datos.name}» no puede usarse porque su ruta tiene alguno de "
+            "estos caracteres: * ? [ ]. Elija o cree otra carpeta."
+        )
     datos.mkdir(parents=True, exist_ok=True)
+    datos = datos.resolve()
     extras = [
         Path(p).resolve()
         for p in os.environ.get("TDS_CARPETAS_EXTRA", "").split(os.pathsep)
-        if p.strip()
+        if p.strip() and not _tiene_comodines(Path(p))
     ]
     return Config(
         carpetas=(datos, *[p for p in extras if p.is_dir()]),
