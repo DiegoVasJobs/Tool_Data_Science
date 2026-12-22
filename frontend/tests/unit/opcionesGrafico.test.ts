@@ -5,6 +5,7 @@ import {
   construirOpciones,
   construirOpcionesMini,
   descripcionGrafico,
+  esAnchoEstrecho,
   tituloGrafico,
 } from '../../src/lib/opcionesGrafico.ts'
 import { PALETA_CLARA, PALETA_OSCURA, VARIABLES_CSS } from '../../src/lib/paleta.ts'
@@ -147,5 +148,40 @@ describe('paleta y index.css', () => {
     const k = clave as keyof typeof PALETA_CLARA
     expect(claro).toContain(`${variable}: ${PALETA_CLARA[k]};`)
     expect(oscuro).toContain(`${variable}: ${PALETA_OSCURA[k]};`)
+  })
+})
+
+describe('etiquetas del eje horizontal de las barras según el ancho', () => {
+  const seis: Grafico = {
+    ...base,
+    tipo: 'barras',
+    x: 'region',
+    puntos: ['Norte', 'Sur', 'Este', 'Oeste', 'Centro', 'Costa'].map((r, i) => [r, i + 1]),
+  }
+  const eje = (g: Grafico, ancho?: number) =>
+    (construirOpciones(g, PALETA_CLARA, 'texto', ancho) as unknown as Opcion).xAxis
+
+  it('con ancho menor de 500 px muestra todas las etiquetas, rotadas 45 grados', () => {
+    expect(esAnchoEstrecho(360)).toBe(true)
+    const e = eje(seis, 360)
+    expect(e.axisLabel.interval).toBe(0)
+    expect(e.axisLabel.rotate).toBe(45)
+  })
+
+  it('con ancho de escritorio no rota las etiquetas', () => {
+    expect(esAnchoEstrecho(1280)).toBe(false)
+    expect(eje(seis, 1280).axisLabel.rotate).toBe(0)
+    expect(eje(seis).axisLabel.rotate).toBe(0)
+  })
+
+  it('el histograma no cambia con el ancho', () => {
+    const e = construirOpciones(histograma, PALETA_CLARA, 'entero', 360) as unknown as Opcion
+    expect(e.xAxis.axisLabel.rotate).toBe(0)
+  })
+
+  it('el límite de grosor de la barra se mantiene en ancho estrecho', () => {
+    const s = (construirOpciones(seis, PALETA_CLARA, 'texto', 360) as unknown as Opcion).series[0]
+    expect(s.barMaxWidth).toBe(24)
+    expect(s.itemStyle.borderRadius).toEqual([4, 4, 0, 0])
   })
 })

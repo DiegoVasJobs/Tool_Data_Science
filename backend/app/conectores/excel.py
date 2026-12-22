@@ -13,6 +13,7 @@ no vacía de esa columna con su tipo nativo.
 # sin pasar por un parámetro o por ident().
 
 import datetime
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,8 +34,28 @@ _MSG_SIN_EXTENSION = (
 )
 
 
-def hojas(ruta: Path) -> list[str]:
-    """Nombres de las hojas, en orden. ArchivoInvalido si no es un Excel."""
+def _comprobar_tamano(ruta: Path, max_descomprimido: int) -> None:
+    """Rechaza un .xlsx cuyo contenido descomprimido (suma declarada en el zip) pasa el tope.
+
+    python-calamine lee el libro completo en memoria; esto se mide antes de abrirlo.
+    """
+    try:
+        with zipfile.ZipFile(ruta) as zip_xlsx:
+            total = sum(entrada.file_size for entrada in zip_xlsx.infolist())
+    except (zipfile.BadZipFile, OSError) as error:
+        raise ArchivoInvalido(
+            f"No se pudo leer el archivo «{ruta.name}»: no es un Excel válido."
+        ) from error
+    if total > max_descomprimido:
+        raise ArchivoInvalido(
+            f"El archivo Excel es demasiado grande para abrirlo: ocupa {total // 1024**2} MB "
+            f"descomprimido y el máximo es {max_descomprimido // 1024**2} MB."
+        )
+
+
+def hojas(ruta: Path, max_descomprimido: int) -> list[str]:
+    """Nombres de las hojas, en orden. ArchivoInvalido si no es un Excel o es demasiado grande."""
+    _comprobar_tamano(ruta, max_descomprimido)
     try:
         with CalamineWorkbook.from_path(ruta) as libro:
             nombres = list(libro.sheet_names)
@@ -175,12 +196,15 @@ def _expresion(nombre: str, c: _Columna, marca: str | None) -> str:
     return _texto(col)
 
 
-def cargar(con: duckdb.DuckDBPyConnection, ruta: Path, hoja: str | None) -> str:
+def cargar(
+    con: duckdb.DuckDBPyConnection, ruta: Path, hoja: str | None, max_descomprimido: int
+) -> str:
     """Crea la tabla `datos` con la hoja pedida (la primera por defecto) y devuelve su nombre.
 
-    Lanza ArchivoInvalido si el archivo no es un Excel, la hoja no existe o falta la extensión.
+    Lanza ArchivoInvalido si el archivo no es un Excel o es demasiado grande, si la hoja no
+    existe o si falta la extensión.
     """
-    nombres_hojas = hojas(ruta)
+    nombres_hojas = hojas(ruta, max_descomprimido)
     if hoja is None:
         hoja = nombres_hojas[0]
     elif hoja not in nombres_hojas:

@@ -204,3 +204,24 @@ def test_api_hojas_resuelve_antes_de_leer(cliente: TestClient, fuera: Path) -> N
     )
     assert r.status_code == 403
     assert str(fuera) not in r.text
+
+
+@pytest.mark.parametrize("segmento", ["a*.csv", "a?.csv", "[ab].csv", "a].csv", "*", "d[1]/x.csv"])
+def test_resolver_rechaza_patrones_glob(
+    config_prueba: Config, carpeta_datos: Path, segmento: str
+) -> None:
+    # Aunque exista un archivo que coincida con el patrón, no se abre con glob.
+    _crear(carpeta_datos, "ab.csv", "a1.csv")
+    with pytest.raises(RutaNoPermitida):
+        archivos.resolver(config_prueba, f"0/{segmento}")
+
+
+def test_listar_no_ofrece_archivos_con_caracteres_de_glob(
+    config_prueba: Config, carpeta_datos: Path
+) -> None:
+    _crear(carpeta_datos, "ok.csv", "d[1]/x.csv")
+    try:
+        _crear(carpeta_datos, "[ab].csv")
+    except OSError:
+        pass
+    assert [a.id for a in archivos.listar(config_prueba)] == ["0/ok.csv"]

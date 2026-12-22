@@ -6,8 +6,8 @@
 
 import duckdb
 
-from app.api.esquemas import Agregacion, Columna, Grafico, InfoDataset, TipoGrafico, Valor
 from app.errores import ParametroInvalido
+from app.esquemas import Agregacion, Columna, Grafico, InfoDataset, TipoGrafico, Valor
 from app.motor.conexion import ident, normalizar
 from app.servicios.perfil import TRAMOS, histograma, numerico
 

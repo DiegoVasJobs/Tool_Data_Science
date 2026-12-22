@@ -11,9 +11,9 @@ from typing import Any
 import numpy as np
 import pytest
 
-from app.api.esquemas import PerfilColumna
 from app.config import Config
 from app.errores import ArchivoInvalido, ParametroInvalido, SinDataset
+from app.esquemas import PerfilColumna
 from app.servicios.dataset import GestorDataset
 from tests.datos import (
     Tabla,

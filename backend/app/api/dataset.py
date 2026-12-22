@@ -2,7 +2,8 @@
 
 from fastapi import APIRouter, Query, Request
 
-from app.api.esquemas import (
+from app.conectores import archivos
+from app.esquemas import (
     MAX_CANTIDAD_FILAS,
     AbrirDataset,
     Agregacion,
@@ -14,7 +15,6 @@ from app.api.esquemas import (
     TipoGrafico,
     respuestas_error,
 )
-from app.conectores import archivos
 from app.servicios.dataset import GestorDataset
 
 router = APIRouter(prefix="/api/dataset", tags=["dataset"])

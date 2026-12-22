@@ -1,10 +1,9 @@
 import { useState } from 'react'
-import { api } from '../api/cliente.ts'
+import { api, type ErrorApi } from '../api/cliente.ts'
 import type { Archivo } from '../api/tipos.ts'
 import { useCarga } from '../hooks/useCarga.ts'
 import { formatearTamano } from '../lib/formato.ts'
 import { Cargando, MensajeError, Vacio } from './Estado.tsx'
-import type { ErrorApi } from '../api/cliente.ts'
 
 const FORMATO: Record<Archivo['formato'], string> = { csv: 'CSV', xlsx: 'Excel', parquet: 'Parquet' }
 
@@ -15,6 +14,8 @@ interface Props {
   abriendo: boolean
   /** Id del archivo abierto ahora. */
   abiertoId: string | null
+  /** Hoja del archivo abierto (null si no es un Excel). */
+  abiertaHoja: string | null
   plegado: boolean
   alActualizar: () => void
   alAbrir: (archivo: Archivo, hoja?: string) => void
@@ -27,6 +28,7 @@ export function PanelArchivos({
   error,
   abriendo,
   abiertoId,
+  abiertaHoja,
   plegado,
   alActualizar,
   alAbrir,
@@ -35,15 +37,24 @@ export function PanelArchivos({
   const [elegido, setElegido] = useState<string | null>(null)
 
   function alElegir(archivo: Archivo) {
+    if (abriendo) return
     if (archivo.formato === 'xlsx') setElegido((actual) => (actual === archivo.id ? null : archivo.id))
-    else alAbrir(archivo)
+    else {
+      setElegido(null)
+      alAbrir(archivo)
+    }
   }
 
   return (
     <section className="panel" aria-labelledby="titulo-archivos">
       <div className="panel-cabecera">
         <h2 id="titulo-archivos">Archivos</h2>
-        <button type="button" className="boton boton-secundario" onClick={alActualizar} disabled={cargando}>
+        <button
+          type="button"
+          className="boton boton-secundario"
+          aria-disabled={cargando}
+          onClick={() => !cargando && alActualizar()}
+        >
           Actualizar
         </button>
         <button
@@ -71,7 +82,7 @@ export function PanelArchivos({
                 <button
                   type="button"
                   className="archivo"
-                  disabled={abriendo}
+                  aria-disabled={abriendo}
                   aria-current={archivo.id === abiertoId ? 'true' : undefined}
                   aria-expanded={archivo.formato === 'xlsx' ? elegido === archivo.id : undefined}
                   onClick={() => alElegir(archivo)}
@@ -79,11 +90,16 @@ export function PanelArchivos({
                   <span className="archivo-nombre">{archivo.nombre}</span>
                   <span className="archivo-meta">
                     {archivo.carpeta} · {FORMATO[archivo.formato]} · {formatearTamano(archivo.tamano_bytes)}
-                    {archivo.id === abiertoId && ' · Abierto'}
+                    {archivo.id === abiertoId && ` · Abierto${abiertaHoja !== null ? ` · Hoja ${abiertaHoja}` : ''}`}
                   </span>
                 </button>
                 {elegido === archivo.id && (
-                  <SelectorHoja archivo={archivo} abriendo={abriendo} alAbrir={alAbrir} />
+                  <SelectorHoja
+                    archivo={archivo}
+                    abriendo={abriendo}
+                    abiertaHoja={archivo.id === abiertoId ? abiertaHoja : null}
+                    alAbrir={alAbrir}
+                  />
                 )}
               </li>
             ))}
@@ -97,10 +113,13 @@ export function PanelArchivos({
 function SelectorHoja({
   archivo,
   abriendo,
+  abiertaHoja,
   alAbrir,
 }: {
   archivo: Archivo
   abriendo: boolean
+  /** Hoja abierta de este archivo, si este archivo es el abierto. */
+  abiertaHoja: string | null
   alAbrir: (archivo: Archivo, hoja?: string) => void
 }) {
   const hojas = useCarga(`hojas:${archivo.id}`, (senal) => api.hojas(archivo.id, senal))
@@ -112,18 +131,24 @@ function SelectorHoja({
   return (
     <div className="selector-hoja">
       <label htmlFor={`hoja-${archivo.id}`}>Hoja</label>
-      <select id={`hoja-${archivo.id}`} value={actual} onChange={(e) => setHoja(e.target.value)}>
+      <select
+        id={`hoja-${archivo.id}`}
+        aria-label={`Hoja de ${archivo.nombre}`}
+        value={actual}
+        onChange={(e) => setHoja(e.target.value)}
+      >
         {hojas.datos.map((nombre) => (
           <option key={nombre} value={nombre}>
             {nombre}
+            {nombre === abiertaHoja && ' (abierta)'}
           </option>
         ))}
       </select>
       <button
         type="button"
         className="boton"
-        disabled={abriendo || actual === ''}
-        onClick={() => alAbrir(archivo, actual)}
+        aria-disabled={abriendo || actual === ''}
+        onClick={() => !abriendo && actual !== '' && alAbrir(archivo, actual)}
       >
         Abrir
       </button>

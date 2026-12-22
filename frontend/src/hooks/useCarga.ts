@@ -9,7 +9,8 @@ interface Resultado<T> {
 
 /**
  * Carga datos cuando cambia `clave` (null = no cargar). Mientras llega la respuesta nueva se
- * conservan los datos anteriores, para que la pantalla no parpadee. `recargar` repite la petición.
+ * conservan los datos anteriores, para que la pantalla no parpadee; si la petición falla, no se
+ * devuelven datos (solo el error). `recargar` repite la petición.
  */
 export function useCarga<T>(clave: string | null, cargar: (senal: AbortSignal) => Promise<T>) {
   const [intento, setIntento] = useState(0)
@@ -27,11 +28,16 @@ export function useCarga<T>(clave: string | null, cargar: (senal: AbortSignal) =
     const control = new AbortController()
     cargarRef
       .current(control.signal)
-      .then((datos) => setResultado({ clave: claveCompleta, datos, error: null }))
+      .then((datos) => {
+        // Una respuesta que llega después de cancelar la petición no debe reemplazar a la vigente.
+        if (control.signal.aborted) return
+        setResultado({ clave: claveCompleta, datos, error: null })
+      })
       .catch((e: unknown) => {
         if (control.signal.aborted) return
         const error = e instanceof ErrorApi ? e : new ErrorApi(MENSAJE_SIN_CONEXION, 0)
-        setResultado((previo) => ({ clave: claveCompleta, datos: previo?.datos ?? null, error }))
+        // Con error no se conservan datos: pertenecerían a otra configuración.
+        setResultado({ clave: claveCompleta, datos: null, error })
       })
     return () => control.abort()
   }, [claveCompleta])

@@ -75,6 +75,9 @@ export function TablaDatos({ info }: { info: InfoArchivo }) {
     <div>
       {carga.error && <MensajeError error={carga.error} alReintentar={carga.recargar} />}
       <div className="tabla-contenedor" tabIndex={0} role="region" aria-label="Tabla de datos, con desplazamiento">
+        <span id="ayuda-orden" className="solo-lectores">
+          Pulse el encabezado para ordenar por esta columna.
+        </span>
         <table className="tabla" aria-busy={carga.cargando}>
           <caption className="solo-lectores">Filas de {info.nombre}</caption>
           <thead>
@@ -94,10 +97,10 @@ export function TablaDatos({ info }: { info: InfoArchivo }) {
                         type="button"
                         className="orden"
                         onClick={cabecera.column.getToggleSortingHandler()}
-                        title="Ordenar por esta columna"
+                        aria-describedby="ayuda-orden"
                       >
                         <tabla.FlexRender header={cabecera} />
-                        <span className="orden-flecha" aria-hidden="true">
+                        <span className="orden-flecha" data-orden={orden || undefined} aria-hidden="true">
                           {orden === 'asc' ? '▲' : orden === 'desc' ? '▼' : ''}
                         </span>
                       </button>
@@ -133,14 +136,19 @@ export function TablaDatos({ info }: { info: InfoArchivo }) {
           )}
         </p>
         <div className="paginacion-botones">
-          <button type="button" className="boton boton-secundario" disabled={pagina === 0} onClick={() => setPagina(pagina - 1)}>
+          <button
+            type="button"
+            className="boton boton-secundario"
+            aria-disabled={pagina === 0}
+            onClick={() => pagina > 0 && setPagina(pagina - 1)}
+          >
             Anterior
           </button>
           <button
             type="button"
             className="boton boton-secundario"
-            disabled={pagina >= ultimaPagina}
-            onClick={() => setPagina(pagina + 1)}
+            aria-disabled={pagina >= ultimaPagina}
+            onClick={() => pagina < ultimaPagina && setPagina(pagina + 1)}
           >
             Siguiente
           </button>

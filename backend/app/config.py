@@ -8,6 +8,7 @@ from pathlib import Path
 RAIZ_REPO = Path(__file__).resolve().parents[2]
 HOST = "127.0.0.1"
 PUERTO = 8765
+MAX_EXCEL_DESCOMPRIMIDO = 2 * 1024**3  # 2 GB
 
 
 @dataclass(frozen=True)
@@ -24,11 +25,24 @@ class Config:
     token: str = field(default_factory=lambda: secrets.token_urlsafe(32))
     memoria_duckdb: str = "2GB"
     max_temp_duckdb: str = "20GB"
+    # Tope de bytes descomprimidos de un .xlsx (python-calamine lo lee entero en memoria).
+    max_excel_descomprimido: int = MAX_EXCEL_DESCOMPRIMIDO
+
+    @property
+    def hosts(self) -> tuple[str, ...]:
+        """Valores válidos de la cabecera Host: dirección y puerto del propio servidor."""
+        return (f"{HOST}:{self.puerto}", f"localhost:{self.puerto}")
 
     @property
     def origenes(self) -> tuple[str, ...]:
         """Orígenes del propio servidor, los únicos aceptados en peticiones que cambian estado."""
         return (f"http://{HOST}:{self.puerto}", f"http://localhost:{self.puerto}")
+
+
+def _entero_env(nombre: str, defecto: int) -> int:
+    """Entero positivo de una variable de entorno; si falta o no es válido, el valor por defecto."""
+    texto = os.environ.get(nombre, "").strip()
+    return int(texto) if texto.isascii() and texto.isdecimal() and int(texto) > 0 else defecto
 
 
 def cargar_config(carpeta_datos: Path | None = None, puerto: int = PUERTO) -> Config:
@@ -47,4 +61,5 @@ def cargar_config(carpeta_datos: Path | None = None, puerto: int = PUERTO) -> Co
         puerto=puerto,
         memoria_duckdb=os.environ.get("TDS_MEMORIA_DUCKDB", "2GB"),
         max_temp_duckdb=os.environ.get("TDS_MAX_TEMP_DUCKDB", "20GB"),
+        max_excel_descomprimido=_entero_env("TDS_MAX_EXCEL_DESCOMPRIMIDO", MAX_EXCEL_DESCOMPRIMIDO),
     )

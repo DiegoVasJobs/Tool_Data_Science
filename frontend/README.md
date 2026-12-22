@@ -10,12 +10,12 @@ npm run build       # tsc -b y vite build; deja frontend/dist, que sirve el back
 npm run dev         # servidor de Vite solo para desarrollo de la interfaz
 npm run lint
 npm run typecheck
-npm test            # 64 pruebas unitarias (Vitest)
+npm test            # 75 pruebas unitarias (Vitest)
 npm run tipos       # regenera src/api/openapi.json y src/api/esquema.ts desde el contrato del backend
 npm run e2e         # Playwright; ver tests/e2e/ y los comentarios de playwright.config.ts
 ```
 
-- `npm run tipos` necesita el backend instalado (`uv sync` en `../backend`). Ejecútelo cada vez que cambie `backend/app/api/esquemas.py`; no edite `esquema.ts` ni `openapi.json` a mano.
+- `npm run tipos` necesita el backend instalado (`uv sync` en `../backend`). Ejecútelo cada vez que cambie `backend/app/esquemas.py`; no edite `esquema.ts` ni `openapi.json` a mano.
 - El backend lee `dist/index.html` al iniciar: reinícielo después de cada `npm run build` (HANDOFF E-008).
 - Las pruebas E2E corren contra el build servido por el backend real, para tener las mismas cabeceras y la misma CSP que el uso real.
 

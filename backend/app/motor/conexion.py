@@ -11,8 +11,8 @@ from typing import Any
 
 import duckdb
 
-from app.api.esquemas import TipoColumna, Valor
 from app.config import Config
+from app.esquemas import TipoColumna, Valor
 
 
 def vaciar_temporal(config: Config) -> None:

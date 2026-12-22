@@ -6,7 +6,7 @@
 
 import duckdb
 
-from app.api.esquemas import Frecuente, Histograma, InfoDataset, Perfil, PerfilColumna
+from app.esquemas import Frecuente, Histograma, InfoDataset, Perfil, PerfilColumna
 from app.motor.conexion import ident, normalizar
 
 TRAMOS = 30

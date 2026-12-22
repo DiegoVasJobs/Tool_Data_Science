@@ -17,6 +17,8 @@ export const GROSOR_MAX_BARRA = 24
 export const GROSOR_LINEA = 2
 export const TAMANO_PUNTO = 10
 export const RADIO_BARRA = 4
+/** Por debajo de este ancho (px) las barras muestran todas las etiquetas, inclinadas. */
+export const ANCHO_ESTRECHO = 500
 const FUENTE = 'system-ui, -apple-system, "Segoe UI", sans-serif'
 
 export function etiquetaY(g: Grafico): string {
@@ -47,6 +49,8 @@ export function descripcionGrafico(g: Grafico): string {
   const n = g.puntos.length
   return `${tituloGrafico(g)}. Gráfico de ${NOMBRE_TIPO[g.tipo]} con ${formatearNumero(n)} ${n === 1 ? 'punto' : 'puntos'}. Use «Ver como tabla» para leer los valores.`
 }
+
+export const esAnchoEstrecho = (ancho: number): boolean => ancho < ANCHO_ESTRECHO
 
 const aNumero = (v: Valor): number | null => (typeof v === 'number' ? v : null)
 
@@ -130,16 +134,29 @@ const REJILLA = {
   outerBoundsContain: 'all',
 }
 
-function barras(nombres: string[], valores: (number | null)[], paleta: Paleta, nombreSerie: string, g: Grafico, tooltip: unknown, histograma: boolean) {
+function barras(
+  nombres: string[],
+  valores: (number | null)[],
+  paleta: Paleta,
+  nombreSerie: string,
+  g: Grafico,
+  tooltip: unknown,
+  histograma: boolean,
+  estrecho: boolean,
+) {
   const muchas = nombres.length > 8
+  // En ancho estrecho se muestran todas las etiquetas, inclinadas, para que ninguna categoría quede sin nombre.
+  const inclinada = !histograma && estrecho
   return {
     grid: REJILLA,
     tooltip,
     xAxis: ejeBase(paleta, histograma ? `${g.x} (inicio de cada tramo)` : g.x, {
       type: 'category',
       data: nombres,
-      axisLabel: { rotate: muchas && !histograma ? 30 : 0, interval: 'auto' },
-      nameGap: muchas && !histograma ? 52 : 36,
+      axisLabel: inclinada
+        ? { rotate: 45, interval: 0 }
+        : { rotate: muchas && !histograma ? 30 : 0, interval: 'auto' },
+      nameGap: inclinada ? 64 : muchas && !histograma ? 52 : 36,
     }),
     yAxis: ejeY(paleta, etiquetaY(g), g.tipo === 'histograma' || g.y === null),
     series: [
@@ -159,7 +176,9 @@ function barras(nombres: string[], valores: (number | null)[], paleta: Paleta, n
   }
 }
 
-export function construirOpciones(g: Grafico, paleta: Paleta, tipoX: TipoColumna): EChartsCoreOption {
+/** `ancho` es el ancho de la ventana en px; sin él se usan las opciones de escritorio. */
+export function construirOpciones(g: Grafico, paleta: Paleta, tipoX: TipoColumna, ancho?: number): EChartsCoreOption {
+  const estrecho = ancho !== undefined && esAnchoEstrecho(ancho)
   const nombreSerie = etiquetaY(g)
   switch (g.tipo) {
     case 'barras': {
@@ -168,7 +187,7 @@ export function construirOpciones(g: Grafico, paleta: Paleta, tipoX: TipoColumna
         const m = marca(p)
         return `${m.nombre}\n${m.serie}: ${textoNumero(m.valor)}`
       })
-      return barras(nombres, g.puntos.map(([, y]) => aNumero(y)), paleta, nombreSerie, g, tooltip, false)
+      return barras(nombres, g.puntos.map(([, y]) => aNumero(y)), paleta, nombreSerie, g, tooltip, false, estrecho)
     }
     case 'histograma': {
       const inicios = g.puntos.map(([x]) => aNumero(x) ?? 0)
@@ -179,7 +198,7 @@ export function construirOpciones(g: Grafico, paleta: Paleta, tipoX: TipoColumna
         const desde = inicios[indice] ?? 0
         return `${formatearNumero(desde)} a ${formatearNumero(desde + ancho)}\n${m.serie}: ${textoNumero(m.valor)}`
       })
-      return barras(inicios.map(formatearCompacto), g.puntos.map(([, y]) => aNumero(y)), paleta, nombreSerie, g, tooltip, true)
+      return barras(inicios.map(formatearCompacto), g.puntos.map(([, y]) => aNumero(y)), paleta, nombreSerie, g, tooltip, true, estrecho)
     }
     case 'lineas': {
       const esFecha = tipoX === 'fecha'

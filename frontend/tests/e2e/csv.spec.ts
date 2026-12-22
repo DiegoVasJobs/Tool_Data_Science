@@ -61,6 +61,39 @@ test.describe('lista de archivos y tabla', () => {
 
     await expect(page.getByText('Filas 1–100 de 200')).toBeVisible()
   })
+
+  test('al llegar a la última y a la primera página el foco no cae en el documento', async ({ page }) => {
+    await abrirArchivo(page, 'ventas_mini.csv')
+    const siguiente = page.getByRole('button', { name: 'Siguiente' })
+    const anterior = page.getByRole('button', { name: 'Anterior' })
+
+    await siguiente.click()
+    await expect(page.getByText('Filas 101–200 de 200')).toBeVisible()
+    await expect(siguiente).toHaveAttribute('aria-disabled', 'true')
+    await expect(siguiente).toBeFocused()
+
+    // Un clic en un botón sin función no cambia la página (force: Playwright no hace clic en aria-disabled).
+    await siguiente.click({ force: true })
+    await expect(page.getByText('Filas 101–200 de 200')).toBeVisible()
+
+    await anterior.click()
+    await expect(page.getByText('Filas 1–100 de 200')).toBeVisible()
+    await expect(anterior).toHaveAttribute('aria-disabled', 'true')
+    await expect(anterior).toBeFocused()
+  })
+
+  test('al abrir un archivo el foco pasa al título y se anuncia en la región viva', async ({ page }) => {
+    await irAlInicio(page)
+    const region = page.getByRole('status')
+    await expect(region).toHaveCount(1)
+
+    await page.getByRole('button', { name: /^ventas_mini\.csv/ }).click()
+
+    await expect(page.getByRole('heading', { level: 2, name: /^ventas_mini\.csv/ })).toBeFocused()
+    await expect(region).toHaveText('Se abrió ventas_mini.csv: 200 filas')
+    await expect(page).toHaveTitle('ventas_mini.csv — Tool Data Science')
+    await expect(page.getByRole('main', { name: 'Contenido' })).toBeVisible()
+  })
 })
 
 test.describe('perfil de columnas', () => {
@@ -84,6 +117,19 @@ test.describe('perfil de columnas', () => {
       const tarjeta = tarjetas.filter({ has: page.getByRole('heading', { level: 3, name: columna, exact: true }) })
       await expect(tarjeta.locator('div:has(> dt:text-is("Vacíos")) > dd')).toHaveText(new RegExp(`^${esperado}\\s\\(`))
     }
+    await sinDesplazamientoHorizontal(page)
+  })
+
+  test('el perfil no desplaza la página al reducir la ventana de 1280 a 320 px', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await abrirArchivo(page, 'ventas_mini.csv')
+    await page.getByRole('tab', { name: 'Perfil' }).click()
+    await expect(page.getByRole('list', { name: 'Perfil de cada columna' })).toBeVisible()
+    await sinDesplazamientoHorizontal(page)
+
+    await page.setViewportSize({ width: 320, height: 700 })
+
+    await expect(page.getByRole('list', { name: 'Perfil de cada columna' })).toBeVisible()
     await sinDesplazamientoHorizontal(page)
   })
 })

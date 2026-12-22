@@ -6,7 +6,6 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api import archivos, dataset
 from app.config import Config
@@ -63,7 +62,9 @@ def crear_app(config: Config) -> FastAPI:
     if (config.dist / "assets").is_dir():
         app.mount("/assets", StaticFiles(directory=config.dist / "assets"), name="assets")
 
-    # El último que se agrega es el más externo: primero se valida el Host, después el resto.
-    app.add_middleware(ProteccionLocal, token=config.token, origenes=config.origenes)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    # ProteccionLocal valida Host, token y Origin, agrega las cabeceras y convierte un error no
+    # controlado en un 500 genérico. Va dentro de ServerErrorMiddleware, que por eso nunca actúa.
+    app.add_middleware(
+        ProteccionLocal, token=config.token, origenes=config.origenes, hosts=config.hosts
+    )
     return app

@@ -1,5 +1,6 @@
 """Excel: hojas, elección de hoja y detección de tipos propia."""
 
+import dataclasses
 import datetime
 from collections.abc import Iterator
 from pathlib import Path
@@ -7,10 +8,10 @@ from pathlib import Path
 import duckdb
 import pytest
 
-from app.api.esquemas import InfoDataset
 from app.conectores import excel
-from app.config import Config
-from app.errores import ArchivoInvalido
+from app.config import Config, cargar_config
+from app.errores import ArchivoInvalido, SinDataset
+from app.esquemas import InfoDataset
 from app.servicios.dataset import GestorDataset
 from tests.datos import escribir_xlsx, hacer_config, tabla_ficticia, xlsx_con_filas
 
@@ -35,14 +36,14 @@ def test_hojas_en_orden(config: Config) -> None:
     ruta = escribir_xlsx(
         tabla_ficticia(5), config.carpetas[0] / "h.xlsx", "Zeta", ("Alfa", "Medio")
     )
-    assert excel.hojas(ruta) == ["Zeta", "Alfa", "Medio"]
+    assert excel.hojas(ruta, config.max_excel_descomprimido) == ["Zeta", "Alfa", "Medio"]
 
 
 def test_hojas_de_un_archivo_que_no_es_excel(config: Config) -> None:
     ruta = config.carpetas[0] / "no.xlsx"
     ruta.write_bytes(b"texto plano")
     with pytest.raises(ArchivoInvalido, match="no es un Excel válido") as error:
-        excel.hojas(ruta)
+        excel.hojas(ruta, config.max_excel_descomprimido)
     assert str(ruta.parent) not in error.value.detalle
 
 
@@ -233,6 +234,81 @@ def test_sin_la_extension_excel_el_mensaje_indica_como_prepararla(
     )
     try:
         with pytest.raises(ArchivoInvalido, match=r"uv run python -m app\.preparar"):
-            excel.cargar(con, ruta, None)
+            excel.cargar(con, ruta, None, config.max_excel_descomprimido)
     finally:
         con.close()
+
+
+def test_excel_que_pasa_el_tope_descomprimido_se_rechaza_antes_de_abrir(config: Config) -> None:
+    ruta = xlsx_con_filas(config.carpetas[0] / "grande.xlsx", ["a"], [[i] for i in range(500)])
+    tope_bajo = dataclasses.replace(config, max_excel_descomprimido=1000)
+    with pytest.raises(ArchivoInvalido, match="demasiado grande para abrirlo") as error:
+        excel.hojas(ruta, tope_bajo.max_excel_descomprimido)
+    assert str(ruta.parent) not in error.value.detalle
+    g = GestorDataset(tope_bajo)
+    try:
+        with pytest.raises(ArchivoInvalido, match="demasiado grande para abrirlo"):
+            g.abrir(ruta, None)
+        with pytest.raises(SinDataset):
+            g.info()
+    finally:
+        g.cerrar()
+
+
+def test_xlsx_que_no_es_zip_es_archivo_invalido(config: Config) -> None:
+    ruta = config.carpetas[0] / "falso.xlsx"
+    ruta.write_bytes(b"esto no es un zip")
+    with pytest.raises(ArchivoInvalido, match="no es un Excel válido"):
+        excel.hojas(ruta, config.max_excel_descomprimido)
+
+
+def test_tope_de_excel_por_variable_de_entorno(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("TDS_MAX_EXCEL_DESCOMPRIMIDO", "12345")
+    assert cargar_config(tmp_path / "d").max_excel_descomprimido == 12345
+    for invalido in ("", "abc", "-5", "0"):
+        monkeypatch.setenv("TDS_MAX_EXCEL_DESCOMPRIMIDO", invalido)
+        assert cargar_config(tmp_path / "d").max_excel_descomprimido == 2 * 1024**3
+
+
+# --- límites conscientes de la detección de tipos (_sondear); se fijan, no se cambian ---------
+
+
+def test_limite_fecha_se_decide_con_la_primera_celda_no_vacia(
+    gestor: GestorDataset, config: Config
+) -> None:
+    """Si la primera celda de la columna es un número y las siguientes fechas, queda entero."""
+    fecha = datetime.date(2024, 1, 5)
+    ruta = xlsx_con_filas(
+        config.carpetas[0] / "mixta.xlsx",
+        ["mixta", "solo_fechas"],
+        [[45296, fecha], [fecha, fecha], [fecha, fecha]],
+    )
+    tipos = _tipos(gestor.abrir(ruta, None))
+    assert tipos["solo_fechas"] == "fecha"
+    assert tipos["mixta"] != "fecha"
+
+
+def test_limite_solo_se_sondean_cuatro_filas_distintas(
+    gestor: GestorDataset, config: Config
+) -> None:
+    """Las columnas de fechas cuya primera celda está en una quinta fila distinta no se
+    sondean (_MAX_SONDEOS = 4) y quedan como números."""
+    assert excel._MAX_SONDEOS == 4
+    fecha = datetime.date(2024, 1, 5)
+    # La columna `c<i>` empieza en la fila i: 5 filas de inicio distintas.
+    filas = [[fecha if fila >= i else None for i in range(5)] for fila in range(5)]
+    ruta = xlsx_con_filas(config.carpetas[0] / "cinco.xlsx", [f"c{i}" for i in range(5)], filas)
+    tipos = _tipos(gestor.abrir(ruta, None))
+    assert [tipos[f"c{i}"] for i in range(5)] == ["fecha"] * 4 + ["entero"]
+
+
+def test_limite_columna_solo_con_no_y_si_es_booleana(gestor: GestorDataset, config: Config) -> None:
+    ruta = xlsx_con_filas(
+        config.carpetas[0] / "nosi.xlsx", ["respuesta"], [["no"], ["sí"], ["no"], [None]]
+    )
+    assert _tipos(gestor.abrir(ruta, None))["respuesta"] == "booleano"
+    gestor.cerrar()
+    solo_no = xlsx_con_filas(config.carpetas[0] / "solono.xlsx", ["respuesta"], [["no"], ["no"]])
+    assert _tipos(gestor.abrir(solo_no, None))["respuesta"] == "booleano"

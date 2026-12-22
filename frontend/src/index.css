@@ -9,6 +9,8 @@
   --texto: #191919;
   --texto-secundario: #5c5c5c;
   --borde: #dcdcdc;
+  /* Borde de controles (botones de archivo): contraste mínimo 3:1 contra la superficie y el fondo. */
+  --borde-control: #767676;
   --acento: #1a5fb4;
   --acento-texto: #ffffff;
   --acento-suave: #e8f1fc;
@@ -38,6 +40,7 @@
     --texto: #efefef;
     --texto-secundario: #a3a3a3;
     --borde: #303030;
+    --borde-control: #8a8a8a;
     --acento: #338ced;
     --acento-texto: #0b0b0b;
     --acento-suave: #12263b;
@@ -161,16 +164,18 @@ p {
   color: var(--acento);
 }
 
-.boton:disabled {
+/* Los botones usan aria-disabled (no disabled) para no perder el foco al deshabilitarse. */
+.boton:disabled,
+.boton[aria-disabled='true'] {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
-.boton:not(:disabled):hover {
+.boton:not(:disabled):not([aria-disabled='true']):hover {
   filter: brightness(1.08);
 }
 
-.boton-secundario:not(:disabled):hover {
+.boton-secundario:not(:disabled):not([aria-disabled='true']):hover {
   background: var(--acento-suave);
   filter: none;
 }
@@ -257,7 +262,7 @@ label {
   width: 100%;
   min-height: 44px;
   padding: var(--espacio-2) var(--espacio-3);
-  border: 1px solid var(--borde);
+  border: 1px solid var(--borde-control);
   border-radius: var(--radio);
   background: var(--fondo);
   color: inherit;
@@ -266,7 +271,7 @@ label {
   cursor: pointer;
 }
 
-.archivo:not(:disabled):hover {
+.archivo:hover {
   border-color: var(--acento);
 }
 
@@ -276,7 +281,7 @@ label {
   background: var(--acento-suave);
 }
 
-.archivo:disabled {
+.archivo[aria-disabled='true'] {
   cursor: progress;
 }
 
@@ -412,6 +417,12 @@ label {
   color: var(--texto);
 }
 
+/* El contenedor de las pestañas tiene overflow: el anillo va hacia dentro para que no se recorte. */
+.pestana:focus-visible,
+.orden:focus-visible {
+  outline-offset: -3px;
+}
+
 .panel-pestana {
   padding-top: var(--espacio-4);
 }
@@ -495,6 +506,16 @@ button.orden {
   font-size: 0.75rem;
 }
 
+/* Columna sin orden: indicador tenue de que el encabezado se puede ordenar. */
+.orden-flecha:not([data-orden])::before {
+  content: '↕';
+}
+
+.orden-flecha:not([data-orden]) {
+  color: var(--texto-secundario);
+  opacity: 0.7;
+}
+
 .celda-vacia {
   color: var(--texto-secundario);
 }
@@ -525,7 +546,11 @@ button.orden {
   padding: 0;
   display: grid;
   gap: var(--espacio-4);
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.rejilla-perfil > li {
+  min-width: 0;
 }
 
 @media (min-width: 700px) {
@@ -544,6 +569,7 @@ button.orden {
   display: grid;
   gap: var(--espacio-3);
   height: 100%;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   padding: var(--espacio-4);
   border: 1px solid var(--borde);
@@ -597,6 +623,8 @@ button.orden {
 }
 
 .mini-histograma {
+  min-width: 0;
+  overflow: hidden;
   width: 100%;
   height: 64px;
   background: var(--grafico-superficie);
@@ -626,9 +654,7 @@ button.orden {
 }
 
 .frecuente-valor {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .barra {

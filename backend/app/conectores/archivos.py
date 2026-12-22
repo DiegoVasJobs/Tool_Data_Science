@@ -4,9 +4,9 @@ import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import cast, get_args
 
-from app.api.esquemas import Archivo, Formato
 from app.config import Config
 from app.errores import ArchivoNoEncontrado, ParametroInvalido, RutaNoPermitida
+from app.esquemas import Archivo, Formato
 
 EXTENSIONES = frozenset(f".{f}" for f in get_args(Formato))
 
@@ -14,6 +14,14 @@ EXTENSIONES = frozenset(f".{f}" for f in get_args(Formato))
 def _es_absoluta(ruta: str) -> bool:
     """Detecta rutas absolutas de Windows (C:\\, \\\\servidor\\, C:x, \\) y de POSIX (/etc)."""
     return bool(PureWindowsPath(ruta).anchor) or PurePosixPath(ruta).is_absolute()
+
+
+# DuckDB interpreta estos caracteres de la ruta como patrón (glob) y abriría varios archivos.
+_GLOB = frozenset("*?[]")
+
+
+def _tiene_glob(texto: str) -> bool:
+    return any(c in _GLOB for c in texto)
 
 
 def _es_oculto_o_temporal(nombre: str) -> bool:
@@ -48,6 +56,8 @@ def listar(config: Config) -> list[Archivo]:
                 if not _dentro(ruta, raiz) or not ruta.is_file():
                     continue
                 relativa = ruta.relative_to(raiz).as_posix()
+                if _tiene_glob(relativa):
+                    continue  # no se podría abrir (resolver lo rechaza): no se ofrece
                 encontrados.append(
                     (
                         relativa,
@@ -82,7 +92,12 @@ def resolver(config: Config, archivo_id: str) -> Path:
     if any(not s for s in segmentos):
         raise ParametroInvalido("La ruta del archivo no es válida.")
     for segmento in segmentos:
-        if ":" in segmento or segmento.endswith((".", " ")) or segmento.startswith("."):
+        if (
+            _tiene_glob(segmento)
+            or ":" in segmento
+            or segmento.endswith((".", " "))
+            or segmento.startswith(".")
+        ):
             raise RutaNoPermitida("La ruta del archivo no está permitida.")
 
     raiz = config.carpetas[indice].resolve()

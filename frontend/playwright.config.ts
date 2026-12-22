@@ -66,7 +66,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `uv run python -m app --puerto ${PUERTO} --datos "${datos}"`,
+    command: `uv run --locked python -m app --puerto ${PUERTO} --datos "${datos}"`,
     cwd: '../backend',
     url: `${URL_BASE}/`,
     timeout: 120_000,

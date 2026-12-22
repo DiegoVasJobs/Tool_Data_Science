@@ -83,9 +83,7 @@ function Frecuentes({ columna }: { columna: PerfilColumna }) {
           const texto = formatearCelda(f.valor, columna.tipo) ?? '(vacío)'
           return (
             <li key={i} className="frecuente">
-              <span className="frecuente-valor" title={texto}>
-                {texto}
-              </span>
+              <span className="frecuente-valor">{texto}</span>
               <span className="barra" aria-hidden="true">
                 <span className="barra-relleno" style={{ width: `${(f.conteo / mayor) * 100}%` }} />
               </span>

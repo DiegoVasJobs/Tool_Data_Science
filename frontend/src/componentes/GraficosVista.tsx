@@ -2,6 +2,7 @@ import { lazy, Suspense, useMemo, useState } from 'react'
 import { api } from '../api/cliente.ts'
 import type { Grafico, InfoArchivo, TipoColumna } from '../api/tipos.ts'
 import { useCarga } from '../hooks/useCarga.ts'
+import { useAnchoVentana } from '../hooks/useAnchoVentana.ts'
 import { usePaleta } from '../hooks/usePaleta.ts'
 import { formatearCelda, formatearEntero } from '../lib/formato.ts'
 import {
@@ -154,14 +155,15 @@ function ResultadoGrafico({
   alAlternar: () => void
 }) {
   const paleta = usePaleta()
+  const ancho = useAnchoVentana()
   const tipoX: TipoColumna = info.columnas.find((c) => c.nombre === grafico.x)?.tipo ?? 'texto'
-  const opciones = useMemo(() => construirOpciones(grafico, paleta, tipoX), [grafico, paleta, tipoX])
+  const opciones = useMemo(() => construirOpciones(grafico, paleta, tipoX, ancho), [grafico, paleta, tipoX, ancho])
 
   return (
     <figure className="figura-grafico" aria-busy={cargando}>
       <div className="figura-cabecera">
         <h3>{tituloGrafico(grafico)}</h3>
-        <button type="button" className="boton boton-secundario" aria-pressed={comoTabla} onClick={alAlternar}>
+        <button type="button" className="boton boton-secundario" onClick={alAlternar}>
           {comoTabla ? 'Ver gráfico' : 'Ver como tabla'}
         </button>
       </div>

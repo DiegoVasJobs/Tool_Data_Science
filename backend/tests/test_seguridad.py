@@ -3,7 +3,9 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.conftest import ORIGEN_PROPIO, TOKEN_PRUEBA
+from app.config import Config
+from app.main import crear_app
+from tests.conftest import BASE_URL, ORIGEN_PROPIO, TOKEN_PRUEBA
 
 CON_TOKEN = {"X-TDS-Token": TOKEN_PRUEBA}
 CABECERAS = {
@@ -16,6 +18,8 @@ CABECERAS = {
     "referrer-policy": "no-referrer",
     "cross-origin-opener-policy": "same-origin",
     "x-frame-options": "DENY",
+    "cross-origin-resource-policy": "same-origin",
+    "permissions-policy": "camera=(), microphone=(), geolocation=()",
 }
 
 
@@ -24,12 +28,26 @@ def _tiene_cabeceras(respuesta) -> None:  # type: ignore[no-untyped-def]
         assert respuesta.headers.get(nombre) == valor, nombre
 
 
-@pytest.mark.parametrize("host", ["evil.com", "127.0.0.1.evil.com"])
-def test_host_ajeno_es_400(cliente: TestClient, host: str) -> None:
-    assert cliente.get("/", headers={"Host": host}).status_code == 400
+@pytest.mark.parametrize(
+    "host",
+    [
+        "evil.com",
+        "evil.com:8765",
+        "127.0.0.1.evil.com",
+        "localhost:1",
+        "127.0.0.1:1",
+        "127.0.0.1",
+        "localhost",
+        "localhost:8765.evil.com",
+    ],
+)
+def test_host_ajeno_o_con_otro_puerto_es_400(cliente: TestClient, host: str) -> None:
+    r = cliente.get("/", headers={"Host": host})
+    assert r.status_code == 400
+    assert "dirección" in r.json()["detalle"]
 
 
-@pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "localhost:8765"])
+@pytest.mark.parametrize("host", ["127.0.0.1:8765", "localhost:8765", "LocalHost:8765"])
 def test_host_propio_pasa(cliente: TestClient, host: str) -> None:
     assert cliente.get("/", headers={"Host": host}).status_code == 200
 
@@ -116,13 +134,37 @@ def test_cabeceras_en_assets(cliente: TestClient) -> None:
     _tiene_cabeceras(r)
 
 
-def test_400_de_host_no_lleva_cabeceras_porque_responde_antes(cliente: TestClient) -> None:
-    """TrustedHostMiddleware es el más externo (main.py): su 400 sale sin pasar por
-    ProteccionLocal, así que no lleva las cabeceras. Es una respuesta de texto plano sin
-    contenido activo; se documenta aquí y no se cambia main.py (contrato de Opus)."""
+def test_cabeceras_en_400_de_host(cliente: TestClient) -> None:
     r = cliente.get("/", headers={"Host": "evil.com"})
     assert r.status_code == 400
-    assert "content-security-policy" not in r.headers
+    _tiene_cabeceras(r)
+
+
+def test_error_no_controlado_es_500_generico_con_cabeceras(config_prueba: Config) -> None:
+    app = crear_app(config_prueba)
+
+    @app.get("/api/prueba-falla")
+    def falla() -> None:  # solo existe en la app de esta prueba
+        raise RuntimeError("detalle interno C:\\secreto\\ruta.csv")
+
+    with TestClient(app, base_url=BASE_URL) as c:
+        r = c.get("/api/prueba-falla", headers=CON_TOKEN)
+    assert r.status_code == 500
+    assert r.json() == {
+        "detalle": "Ocurrió un error inesperado. Intente de nuevo; si sigue, reinicie el programa."
+    }
+    assert "secreto" not in r.text
+    _tiene_cabeceras(r)
+    assert r.headers["cache-control"] == "no-store"
+
+
+def test_api_no_se_guarda_en_cache(cliente: TestClient) -> None:
+    for r in (
+        cliente.get("/api/archivos", headers=CON_TOKEN),
+        cliente.get("/api/archivos"),  # el 401 tampoco
+        cliente.get("/api/dataset", headers=CON_TOKEN),  # ni un error de la API
+    ):
+        assert r.headers["cache-control"] == "no-store", r.status_code
 
 
 def test_sin_cors(cliente: TestClient) -> None:

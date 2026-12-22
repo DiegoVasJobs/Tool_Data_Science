@@ -4,7 +4,7 @@ Herramienta local de análisis de datos. Abre un archivo (CSV, Excel o Parquet),
 
 **Nada sale de la computadora.** El servidor escucha solo en `127.0.0.1`. La interfaz no usa CDN, fuentes externas ni telemetría. Los archivos se abren por ruta desde carpetas permitidas, sin subirlos. Después de cargar un archivo, la conexión de DuckDB se bloquea: no puede leer ni escribir otros archivos ni cambiar su configuración. El repositorio solo contiene datos ficticios (`datos_ejemplo/`).
 
-> Estado: versión simple (Fase 2) terminada en la rama de trabajo; las pruebas E2E y la unión a `dev` están en curso. Ver [lo que viene](#lo-que-viene).
+> Estado: versión simple (Fase 2) terminada. Ver [lo que viene](#lo-que-viene).
 
 ## Capturas
 
@@ -67,6 +67,7 @@ El servidor lee `frontend/dist/index.html` al iniciar: después de cada `npm run
 | `TDS_CARPETAS_EXTRA` | Carpetas adicionales desde las que se pueden abrir archivos, separadas por `;` en Windows. Solo se define aquí, nunca desde la interfaz | ninguna |
 | `TDS_MEMORIA_DUCKDB` | Tope de memoria de DuckDB; al pasarlo, DuckDB usa disco | `2GB` |
 | `TDS_MAX_TEMP_DUCKDB` | Tope del disco temporal de DuckDB (`datos/.tmp_duckdb`, se vacía al iniciar y al cerrar) | `20GB` |
+| `TDS_MAX_EXCEL_DESCOMPRIMIDO` | Tamaño descomprimido máximo de un `.xlsx`, en bytes; uno más grande se rechaza antes de abrirlo | `2147483648` (2 GB) |
 
 ## Arquitectura
 
@@ -82,7 +83,7 @@ flowchart LR
 ```
 
 - **Backend por capas** (`backend/app/`): `api` solo recibe, valida y responde; `servicios` no conoce HTTP; `conectores` lista y resuelve rutas y lee Excel; `motor` arma la conexión de DuckDB (límites, bloqueo, tipos). `seguridad` es un middleware ASGI propio.
-- **Contrato único:** los modelos de `api/esquemas.py` generan el OpenAPI y de él salen los tipos del frontend (`npm run tipos`), así que ambos lados no pueden desalinearse sin que falle la verificación de tipos.
+- **Contrato único:** los modelos de `app/esquemas.py` generan el OpenAPI y de él salen los tipos del frontend (`npm run tipos`), así que ambos lados no pueden desalinearse sin que falle la verificación de tipos.
 - **Frontend por responsabilidades** (`frontend/src/`): `api` (cliente tipado), `lib` (lógica pura con pruebas), `hooks` y `componentes`. No calcula estadísticas: las pide al servidor.
 - **Un solo proceso:** FastAPI sirve el build del frontend. Node solo hace falta para compilar.
 
@@ -110,19 +111,22 @@ Un servidor local sigue siendo un blanco: cualquier página abierta en el mismo 
 
 | Amenaza | Control | Prueba |
 |---|---|---|
-| Página ajena que llega al servidor por DNS rebinding | Se rechaza todo `Host` que no sea `127.0.0.1` o `localhost` (400) | `test_seguridad.py` |
+| Página ajena que llega al servidor por DNS rebinding | Se rechaza todo `Host` que no sea `127.0.0.1:<puerto>` o `localhost:<puerto>` (400) | `test_seguridad.py` |
 | Página ajena que envía peticiones (CSRF) | Token aleatorio por arranque en la cabecera `X-TDS-Token` (401); `Origin` propio obligatorio en métodos que cambian estado (403); sin cabeceras CORS | `test_seguridad.py` |
-| Scripts o recursos inyectados o externos | CSP sin `unsafe-inline` ni `unsafe-eval` (`connect-src 'self'`), `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy: no-referrer`; la interfaz no usa estilos en línea | `test_seguridad.py` |
+| Scripts o recursos inyectados o externos | CSP sin `unsafe-inline` ni `unsafe-eval` (`connect-src 'self'`), `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy`, `Permissions-Policy`, en todas las respuestas, incluidos los errores 400 y 500; la página no tiene `<style>` ni atributos `style` en el HTML (los estilos que aplica React o ECharts por JavaScript sí los permite la CSP) | `test_seguridad.py` |
 | Abrir archivos fuera de las carpetas permitidas | La interfaz solo envía ids generados por el servidor; se rechazan rutas absolutas, `..`, byte nulo, `:` (flujos NTFS) y nombres que terminan en punto o espacio; los enlaces simbólicos y junctions que salen de la carpeta se ignoran | `test_archivos.py` (la prueba de junction solo corre en Windows) |
 | Leer o escribir archivos desde SQL, adjuntar bases, cambiar la configuración o cargar extensiones | `enable_external_access = false` y `lock_configuration = true` después de cargar; la ruta del archivo va como parámetro | `test_motor.py`, `test_dataset.py` |
 | Inyección SQL por nombre de columna | El nombre se valida contra las columnas de la tabla y se cita como identificador | `test_dataset.py`, `test_excel.py` |
-| Agotar memoria o disco con un archivo grande | `memory_limit` y `max_temp_directory_size` de DuckDB; carpeta temporal vaciada al iniciar y al cerrar | `test_motor.py` |
+| Agotar memoria o disco con un archivo grande | `memory_limit` y `max_temp_directory_size` de DuckDB; tope de tamaño descomprimido para Excel; carpeta temporal vaciada al iniciar y al cerrar | `test_motor.py`, `test_excel.py` |
+| Datos del usuario en la caché del navegador | `Cache-Control: no-store` en la página y en toda la API | `test_seguridad.py` |
 | Rutas del equipo en mensajes de error | Los errores dicen qué pasó y qué hacer, sin la ruta | `test_dataset.py` |
 | Datos reales o claves en el repositorio | `datos/` ignorada; hook local `.githooks/pre-commit`; gitleaks sobre todo el historial en el CI | job `secretos` del CI |
 
+**Límite conocido:** si el equipo tiene varias cuentas de Windows, otra cuenta puede conectarse al puerto local y obtener el token de la página. La herramienta está pensada para una sola persona por equipo.
+
 ## Calidad
 
-- **Pruebas:** 170 de backend (pytest, `backend/tests/`) y 64 de frontend (Vitest, `frontend/tests/unit/`). Pruebas E2E con Playwright (celular de 360 px y escritorio de 1280 px): ver `frontend/tests/e2e/`.
+- **Pruebas:** 196 de backend (pytest, `backend/tests/`), 75 unitarias de frontend (Vitest, `frontend/tests/unit/`) y 46 E2E con Playwright (23 en celular de 360 px y 23 en escritorio de 1280 px, `frontend/tests/e2e/`). Cada prueba E2E exige 0 errores de consola, 0 violaciones de CSP y 0 peticiones a otros sitios.
 - **Verificaciones estáticas:** ruff (lint y formato) y mypy en el backend; ESLint y `tsc` en el frontend.
 - **CI** (GitHub Actions, `.github/workflows/ci.yml`), 4 jobs: `backend` (instalación con `uv sync --locked`, lint, formato, tipos, pytest y `pip-audit`), `frontend` (lint, tipos, pruebas, build y `npm audit --audit-level=high`), `e2e` (Playwright con Chromium) y `secretos` (gitleaks sobre todo el historial). Las acciones están fijadas por SHA de commit y el binario de gitleaks se descarga y verifica con su SHA256.
 - **Dependabot** semanal para Python, npm y GitHub Actions, hacia `dev`. DuckDB 2.0.1 está excluida porque Smart App Control de Windows bloquea su binario nativo.
