@@ -1,7 +1,7 @@
 # ADR 0003 — Abrir archivos por ruta desde carpetas permitidas
 
 - Fecha: 2026-12-22
-- Estado: propuesta (pendiente de aprobación en el PR del spike 01)
+- Estado: aceptada (2026-12-22, con el PR del spike 01)
 
 ## Contexto
 

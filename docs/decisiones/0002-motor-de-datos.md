@@ -1,7 +1,7 @@
 # ADR 0002 — Motor de datos: DuckDB con tabla de trabajo
 
 - Fecha: 2026-12-22
-- Estado: propuesta (pendiente de aprobación en el PR del spike 01)
+- Estado: aceptada (2026-12-22, con el PR del spike 01)
 - Reemplaza: la parte "pandas + DuckDB, a confirmar" del ADR 0001
 
 ## Contexto
