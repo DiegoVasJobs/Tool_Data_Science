@@ -1,0 +1,36 @@
+version: 2
+updates:
+  - package-ecosystem: "uv"
+    directory: "/backend"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      python-menores-y-parches:
+        update-types: ["minor", "patch"]
+    ignore:
+      # DuckDB 2.0.1: Smart App Control de Windows bloquea su binario (HANDOFF E-002).
+      # Se mantiene 2.0.0 hasta comprobar a mano que una versión nueva carga en el equipo de desarrollo.
+      - dependency-name: "duckdb"
+        versions: ["2.0.1"]
+
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      npm-menores-y-parches:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      actions-menores-y-parches:
+        update-types: ["minor", "patch"]

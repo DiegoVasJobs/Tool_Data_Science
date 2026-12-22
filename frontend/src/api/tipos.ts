@@ -1,0 +1,21 @@
+// Nombres cortos para los tipos del contrato (generados en esquema.ts; no se editan a mano).
+import type { components } from './esquema.ts'
+
+type Esquemas = components['schemas']
+
+export type Archivo = Esquemas['Archivo']
+export type Columna = Esquemas['Columna']
+export type InfoArchivo = Esquemas['InfoDataset']
+export type PaginaFilas = Esquemas['PaginaFilas']
+export type Perfil = Esquemas['Perfil']
+export type PerfilColumna = Esquemas['PerfilColumna']
+export type Grafico = Esquemas['Grafico']
+export type Frecuente = Esquemas['Frecuente']
+export type Histograma = Esquemas['Histograma']
+
+export type TipoColumna = Columna['tipo']
+export type TipoGrafico = Grafico['tipo']
+export type Agregacion = Grafico['agregacion']
+export type Direccion = 'asc' | 'desc'
+export type Valor = Esquemas['Frecuente']['valor']
+export type Fila = PaginaFilas['filas'][number]

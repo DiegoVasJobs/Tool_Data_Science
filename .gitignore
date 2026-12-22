@@ -110,3 +110,6 @@ Thumbs.db
 *.MOV
 !frontend/public/**
 !docs/capturas/**
+
+# Carpeta de trabajo de Playwright MCP (capturas de revisión manual)
+.playwright-mcp/
