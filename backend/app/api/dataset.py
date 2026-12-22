@@ -7,18 +7,18 @@ from app.api.esquemas import (
     AbrirDataset,
     Agregacion,
     Direccion,
-    ErrorRespuesta,
     Grafico,
     InfoDataset,
     PaginaFilas,
     Perfil,
     TipoGrafico,
+    respuestas_error,
 )
 from app.conectores import archivos
 from app.servicios.dataset import GestorDataset
 
 router = APIRouter(prefix="/api/dataset", tags=["dataset"])
-ERRORES = {c: {"model": ErrorRespuesta} for c in (400, 401, 403, 404, 409, 422)}
+ERRORES = respuestas_error(400, 401, 403, 404, 409, 422)
 
 
 def _gestor(request: Request) -> GestorDataset:

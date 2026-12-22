@@ -2,12 +2,12 @@
 
 from fastapi import APIRouter, Query, Request
 
-from app.api.esquemas import Archivo, ErrorRespuesta
+from app.api.esquemas import Archivo, respuestas_error
 from app.conectores import archivos, excel
 from app.config import Config
 
 router = APIRouter(prefix="/api/archivos", tags=["archivos"])
-ERRORES = {c: {"model": ErrorRespuesta} for c in (400, 401, 403, 404, 422)}
+ERRORES = respuestas_error(400, 401, 403, 404, 422)
 
 
 def _config(request: Request) -> Config:

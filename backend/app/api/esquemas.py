@@ -1,6 +1,6 @@
 """Contrato de la API. Los tipos del frontend se generan de aquí (npm run tipos)."""
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -17,6 +17,11 @@ MAX_CANTIDAD_FILAS = 500
 
 class ErrorRespuesta(BaseModel):
     detalle: str
+
+
+def respuestas_error(*codigos: int) -> dict[int | str, dict[str, Any]]:
+    """Documenta en el OpenAPI que esos códigos responden con ErrorRespuesta."""
+    return {c: {"model": ErrorRespuesta} for c in codigos}
 
 
 class Archivo(BaseModel):
