@@ -57,7 +57,7 @@ else
 fi
 
 if [ "$fallo" -ne 0 ]; then
-  echo "Commit cancelado. Corrige lo indicado o, si es un falso positivo, revísalo con Diego."
+  echo "Commit cancelado. Corrige lo indicado o, si es un falso positivo, revísalo antes de continuar."
   exit 1
 fi
 exit 0

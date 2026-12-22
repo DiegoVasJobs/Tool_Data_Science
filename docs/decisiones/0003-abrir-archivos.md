@@ -1,7 +1,7 @@
 # ADR 0003 — Abrir archivos por ruta desde carpetas permitidas
 
 - Fecha: 2026-12-22
-- Estado: propuesta (pendiente de aprobación de Diego en el PR del spike 01)
+- Estado: propuesta (pendiente de aprobación en el PR del spike 01)
 
 ## Contexto
 
@@ -13,7 +13,7 @@ El [spike 01](../../spikes/01-motor-datos/README.md) midió los dos caminos con 
 
 ## Decisión
 
-1. **La herramienta abre archivos por ruta** dentro de una lista de **carpetas permitidas**. Por defecto es solo `datos/`; Diego puede agregar otras en la configuración local (por ejemplo, Descargas).
+1. **La herramienta abre archivos por ruta** dentro de una lista de **carpetas permitidas**. Por defecto es solo `datos/`; la persona usuaria puede agregar otras en la configuración local (por ejemplo, Descargas).
 2. La interfaz pide al backend la **lista de archivos** de esas carpetas. Nunca envía una ruta escrita a mano fuera de ellas.
 3. **Reglas de seguridad** de cada ruta, **probadas en el spike** (`tests/test_subida.py`):
    - rechazar rutas vacías, absolutas o con byte nulo;

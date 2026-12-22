@@ -1,12 +1,12 @@
 # ADR 0002 — Motor de datos: DuckDB con tabla de trabajo
 
 - Fecha: 2026-12-22
-- Estado: propuesta (pendiente de aprobación de Diego en el PR del spike 01)
+- Estado: propuesta (pendiente de aprobación en el PR del spike 01)
 - Reemplaza: la parte "pandas + DuckDB, a confirmar" del ADR 0001
 
 ## Contexto
 
-La herramienta tiene que abrir archivos de tamaño desconocido, desde miles hasta millones de filas, en el portátil de Diego. Ese equipo tiene 15,7 GB de RAM, pero suele tener unos 2 GB disponibles. El ADR 0001 dejaba el motor a confirmar con una medición. El [spike 01](../../spikes/01-motor-datos/README.md) comparó 6 variantes de pandas, Polars y DuckDB con criterios fijados antes de medir.
+La herramienta tiene que abrir archivos de tamaño desconocido, desde miles hasta millones de filas, en el equipo de desarrollo: un portátil con procesador Intel Core i5-12450HX (8 núcleos, 12 hilos), 15,7 GB de RAM y Windows 11 con Smart App Control, que suele tener unos 2 GB de memoria disponibles. El ADR 0001 dejaba el motor a confirmar con una medición. El [spike 01](../../spikes/01-motor-datos/README.md) comparó 6 variantes de pandas, Polars y DuckDB con criterios fijados antes de medir.
 
 ## Decisión
 
@@ -33,7 +33,7 @@ La herramienta tiene que abrir archivos de tamaño desconocido, desde miles hast
 
 ## Alternativas descartadas
 
-- **pandas como motor principal** (la propuesta original de Diego): no escala a 10 millones de filas en este equipo y es el más lento con Excel.
+- **pandas como motor principal** (la propuesta original del proyecto): no escala a 10 millones de filas en este equipo y es el más lento con Excel.
 - **Polars lazy:** competitivo, pero sin control de memoria. Además, `pl.read_excel` necesita otra dependencia (`fastexcel`).
 - **DuckDB sobre una vista del archivo**, sin copiarlo: relee el archivo en cada operación. Con Excel es inviable: el perfil tarda 19,9 s y cada página 3,3 s.
 
