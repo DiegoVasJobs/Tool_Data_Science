@@ -1,0 +1,43 @@
+# Frontend
+
+React 19 + TypeScript 5.9 + Vite 8. Una sola pantalla, sin router: lista de archivos, archivo abierto y tres pestañas (Tabla, Perfil, Gráficos). Todos los comandos se ejecutan en esta carpeta.
+
+## Correr y probar
+
+```bash
+npm ci
+npm run build       # tsc -b y vite build; deja frontend/dist, que sirve el backend
+npm run dev         # servidor de Vite solo para desarrollo de la interfaz
+npm run lint
+npm run typecheck
+npm test            # 64 pruebas unitarias (Vitest)
+npm run tipos       # regenera src/api/openapi.json y src/api/esquema.ts desde el contrato del backend
+npm run e2e         # Playwright; ver tests/e2e/ y los comentarios de playwright.config.ts
+```
+
+- `npm run tipos` necesita el backend instalado (`uv sync` en `../backend`). Ejecútelo cada vez que cambie `backend/app/api/esquemas.py`; no edite `esquema.ts` ni `openapi.json` a mano.
+- El backend lee `dist/index.html` al iniciar: reinícielo después de cada `npm run build` (HANDOFF E-008).
+- Las pruebas E2E corren contra el build servido por el backend real, para tener las mismas cabeceras y la misma CSP que el uso real.
+
+## Estructura (`src/`)
+
+| Carpeta | Contenido |
+|---|---|
+| `api/` | `cliente.ts` (llamadas al backend con el token del `<meta name="tds-token">`; errores como `ErrorApi`), `tipos.ts` (nombres cortos), `esquema.ts` y `openapi.json` (generados) |
+| `lib/` | Lógica pura con pruebas en `tests/unit/`: `formato.ts` (números, fechas, tamaños), `graficos.ts` (combinaciones válidas según el tipo de columna), `opcionesGrafico.ts` (opciones de ECharts), `paleta.ts` (colores de los gráficos) |
+| `hooks/` | `useCarga` (cargar datos con estados de carga y error), `usePaleta` (colores según modo claro u oscuro) |
+| `componentes/` | `PanelArchivos`, `Pestanas`, `TablaDatos`, `PerfilVista`, `GraficosVista`, `MiniHistograma`, `LienzoEcharts`, `Estado` |
+| `index.css` | Estilos y variables de color (claro y oscuro, según el sistema) |
+
+Los datos de prueba están en `tests/fixtures/` (ficticios; los genera `../scripts/generar_ejemplos.py`).
+
+## Decisiones
+
+- **Sin librerías de estado ni de estilos**: hooks de React y CSS propio con variables.
+- **Orden y páginas en el servidor**: la tabla (TanStack Table con `manualSorting`) muestra solo la página de 100 filas recibida. No hay virtualización porque nunca hay más de 500 filas en pantalla.
+- **ECharts por módulos** (`echarts/core`) y cargado bajo demanda; `vite.config.ts` separa `zrender` para que ningún trozo pase de 500 kB.
+- **Colores de los gráficos**: viven en `index.css` (`--grafico-*`); `paleta.ts` los lee con `getComputedStyle` y se vuelven a leer cuando cambia el modo. Una prueba comprueba que `PALETA_CLARA` y `PALETA_OSCURA` coinciden con `index.css`.
+- **Acento de la interfaz `#1a5fb4`**, distinto del azul de la serie de los gráficos, para cumplir contraste 4,5:1 sobre el fondo.
+- **Tooltips con `renderMode: 'richText'`**: ECharts dibuja el texto en el lienzo. El modo HTML inyecta `style` en la página y la CSP (`style-src 'self'`) lo bloquearía.
+- **Icono**: `main.tsx` agrega el enlace al icono, porque el backend solo sirve `/assets` y `index.html` no se modifica.
+- **Contenedores con desplazamiento**: todo contenedor con `overflow: auto` que tenga hijos con `position: absolute` lleva `position: relative`; si no, en 360 px la página se desplaza en horizontal (HANDOFF E-007).

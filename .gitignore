@@ -113,3 +113,6 @@ Thumbs.db
 
 # Carpeta de trabajo de Playwright MCP (capturas de revisión manual)
 .playwright-mcp/
+
+# Carpeta temporal de DuckDB (dentro de la carpeta de datos que se use, incluso datos_ejemplo/)
+.tmp_duckdb/
