@@ -5,14 +5,14 @@
 
 ## Contexto
 
-Diego quiere una herramienta de análisis de datos que:
+El equipo de desarrollo quiere una herramienta de análisis de datos que:
 - abra cualquier tipo de archivo de datos y cualquier base de datos;
 - muestre tablas, gráficos y el viaje visual de los datos;
 - corra solo en local: ningún dato sale de la computadora;
 - se use desde el navegador;
 - sirva como portafolio para empresas de análisis de datos y como herramienta propia.
 
-Diego propuso Python con FastAPI y pandas, con backend y frontend separados.
+El equipo de desarrollo propuso Python con FastAPI y pandas, con backend y frontend separados.
 
 ## Decisión
 
@@ -26,8 +26,8 @@ Diego propuso Python con FastAPI y pandas, con backend y frontend separados.
 
 ## Alternativas descartadas
 
-- **Streamlit / Dash**: mezclan interfaz y lógica; no permiten la separación backend/frontend que pide Diego y que se valora en un portafolio; menos control de la interfaz.
-- **Electron**: pesado, y Diego prefiere el navegador. Si después se quiere ventana propia: pywebview o Tauri sobre el mismo frontend.
+- **Streamlit / Dash**: mezclan interfaz y lógica; no permiten la separación backend/frontend que pide el proyecto y que se valora en un portafolio; menos control de la interfaz.
+- **Electron**: pesado, y se prefiere el navegador. Si después se quiere ventana propia: pywebview o Tauri sobre el mismo frontend.
 - **Plotly.js**: válido, pero más pesado que ECharts y sin la misma facilidad para Sankey + gráficos grandes en el mismo paquete.
 
 ## Consecuencias

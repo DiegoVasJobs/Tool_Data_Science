@@ -47,6 +47,12 @@ CREDENCIALES.md
 .env.*
 !.env.example
 
+# Spikes: archivos generados (datos ficticios grandes y binarios de prueba).
+# Los resultados (resultados/*.json) SÍ se versionan: son mediciones de datos ficticios.
+spikes/*/archivos/
+*.bin
+*.tmp
+
 # Python
 __pycache__/
 *.pyc

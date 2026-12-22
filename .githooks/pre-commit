@@ -22,6 +22,8 @@ while IFS= read -r f; do
     datos/*|privado/*|CREDENCIALES.md|.env|*.env|.env.*)
       case "$f" in *.env.example) continue ;; esac
       echo "BLOQUEADO: $f contiene datos reales o secretos y no se puede versionar."; fallo=1 ;;
+    spikes/*/archivos/*|*.bin|*.log)
+      echo "BLOQUEADO: $f es un archivo generado (datos de prueba, binario o registro) y no se versiona."; fallo=1 ;;
     datos_ejemplo/*|backend/tests/fixtures/*|frontend/tests/fixtures/*|frontend/public/*|docs/capturas/*) ;;
     *.csv|*.tsv|*.xlsx|*.xlsm|*.xls|*.ods|*.parquet|*.feather|*.arrow|*.db|*.sqlite|*.sqlite3|*.duckdb|*.sav|*.dta|*.sas7bdat|*.pkl|*.pickle|*.CSV|*.TSV|*.XLSX|*.XLS|*.PARQUET)
       echo "BLOQUEADO: $f es un archivo de datos fuera de datos_ejemplo/ o de los fixtures de pruebas."; fallo=1 ;;
@@ -55,7 +57,7 @@ else
 fi
 
 if [ "$fallo" -ne 0 ]; then
-  echo "Commit cancelado. Corrige lo indicado o, si es un falso positivo, revísalo con Diego."
+  echo "Commit cancelado. Corrige lo indicado o, si es un falso positivo, revísalo antes de continuar."
   exit 1
 fi
 exit 0
