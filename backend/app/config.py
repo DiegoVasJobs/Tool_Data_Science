@@ -1,0 +1,80 @@
+"""Configuración local. Las carpetas permitidas salen solo de este equipo, nunca de la interfaz."""
+
+import os
+import secrets
+from dataclasses import dataclass, field
+from pathlib import Path
+
+RAIZ_REPO = Path(__file__).resolve().parents[2]
+HOST = "127.0.0.1"
+PUERTO = 8765
+MAX_EXCEL_DESCOMPRIMIDO = 2 * 1024**3  # 2 GB
+
+
+@dataclass(frozen=True)
+class Config:
+    # Carpetas desde las que se pueden abrir archivos, ya resueltas. El id de un archivo es
+    # "<índice de la carpeta>/<ruta relativa con />" (ver app/conectores/archivos.py).
+    carpetas: tuple[Path, ...]
+    # Carpeta temporal de DuckDB (se vacía al arrancar y al cerrar).
+    carpeta_temporal: Path
+    # Build del frontend (frontend/dist).
+    dist: Path
+    puerto: int = PUERTO
+    # Token aleatorio por arranque; se inyecta en index.html y se exige en /api/*.
+    token: str = field(default_factory=lambda: secrets.token_urlsafe(32))
+    memoria_duckdb: str = "2GB"
+    max_temp_duckdb: str = "20GB"
+    # Tope de bytes descomprimidos de un .xlsx (python-calamine lo lee entero en memoria).
+    max_excel_descomprimido: int = MAX_EXCEL_DESCOMPRIMIDO
+
+    @property
+    def hosts(self) -> tuple[str, ...]:
+        """Valores válidos de la cabecera Host: dirección y puerto del propio servidor."""
+        return (f"{HOST}:{self.puerto}", f"localhost:{self.puerto}")
+
+    @property
+    def origenes(self) -> tuple[str, ...]:
+        """Orígenes del propio servidor, los únicos aceptados en peticiones que cambian estado."""
+        return (f"http://{HOST}:{self.puerto}", f"http://localhost:{self.puerto}")
+
+
+def _entero_env(nombre: str, defecto: int) -> int:
+    """Entero positivo de una variable de entorno; si falta o no es válido, el valor por defecto."""
+    texto = os.environ.get(nombre, "").strip()
+    return int(texto) if texto.isascii() and texto.isdecimal() and int(texto) > 0 else defecto
+
+
+def _tiene_comodines(ruta: Path) -> bool:
+    """DuckDB interpreta * ? [ ] en la ruta de un archivo como patrón: esas carpetas no sirven."""
+    return any(c in str(ruta) for c in "*?[]")
+
+
+def cargar_config(carpeta_datos: Path | None = None, puerto: int = PUERTO) -> Config:
+    """Arma la configuración. `TDS_CARPETAS_EXTRA` agrega carpetas separadas por `os.pathsep`.
+
+    Lanza ValueError si la carpeta de datos tiene * ? [ ] en su ruta; las carpetas extra con
+    esos caracteres se ignoran.
+    """
+    datos = (carpeta_datos or RAIZ_REPO / "datos").absolute()
+    if _tiene_comodines(datos):
+        raise ValueError(
+            f"La carpeta de datos «{datos.name}» no puede usarse porque su ruta tiene alguno de "
+            "estos caracteres: * ? [ ]. Elija o cree otra carpeta."
+        )
+    datos.mkdir(parents=True, exist_ok=True)
+    datos = datos.resolve()
+    extras = [
+        Path(p).resolve()
+        for p in os.environ.get("TDS_CARPETAS_EXTRA", "").split(os.pathsep)
+        if p.strip() and not _tiene_comodines(Path(p))
+    ]
+    return Config(
+        carpetas=(datos, *[p for p in extras if p.is_dir()]),
+        carpeta_temporal=datos / ".tmp_duckdb",
+        dist=RAIZ_REPO / "frontend" / "dist",
+        puerto=puerto,
+        memoria_duckdb=os.environ.get("TDS_MEMORIA_DUCKDB", "2GB"),
+        max_temp_duckdb=os.environ.get("TDS_MAX_TEMP_DUCKDB", "20GB"),
+        max_excel_descomprimido=_entero_env("TDS_MAX_EXCEL_DESCOMPRIMIDO", MAX_EXCEL_DESCOMPRIMIDO),
+    )

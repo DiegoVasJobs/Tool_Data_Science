@@ -21,7 +21,7 @@ El equipo de desarrollo propuso Python con FastAPI y pandas, con backend y front
 - **Frontend**: React + TypeScript + Vite. El build se compila a archivos fijos que sirve el mismo FastAPI: un solo proceso en `127.0.0.1`. Node solo hace falta para compilar.
 - **Gráficos**: Apache ECharts (canvas para grandes volúmenes, modo `large`, Sankey nativo, todo empaquetado sin CDN).
 - **Viaje de los datos**: React Flow.
-- **Tablas**: TanStack Table + TanStack Virtual.
+- **Tablas**: TanStack Table + TanStack Virtual. *Nota (2026-12-22, Fase 2): TanStack Virtual no se usa; la tabla pide al servidor páginas de 100 filas, así que no hace falta virtualizar.*
 - **Bases de datos**: SQLAlchemy; drivers como dependencias opcionales.
 
 ## Alternativas descartadas

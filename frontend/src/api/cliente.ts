@@ -1,0 +1,92 @@
+// Cliente de la API local. Pone el token de sesión y convierte los errores en ErrorApi.
+import type { components } from './esquema.ts'
+import type { Agregacion, Archivo, Direccion, Grafico, InfoArchivo, PaginaFilas, Perfil, TipoGrafico } from './tipos.ts'
+
+export const MENSAJE_SESION_VENCIDA = 'La sesión venció: recargue la página.'
+export const MENSAJE_SIN_CONEXION =
+  'No se pudo conectar con el programa. Compruebe que sigue abierto e intente de nuevo.'
+const MENSAJE_GENERICO = 'Ocurrió un error inesperado. Intente de nuevo.'
+
+export class ErrorApi extends Error {
+  readonly detalle: string
+  readonly estado: number
+
+  constructor(detalle: string, estado: number) {
+    super(detalle)
+    this.name = 'ErrorApi'
+    this.detalle = detalle
+    this.estado = estado
+  }
+}
+
+/** Lee el token que el servidor puso en `<meta name="tds-token">`. Vacío si no está. */
+export function leerToken(documento: Document = document): string {
+  const contenido = documento.querySelector('meta[name="tds-token"]')?.getAttribute('content') ?? ''
+  // En el servidor de desarrollo la marca no se reemplaza: no es un token.
+  return contenido.startsWith('%') ? '' : contenido
+}
+
+type Consulta = Record<string, string | number | undefined | null>
+
+function armarRuta(ruta: string, consulta?: Consulta): string {
+  const params = new URLSearchParams()
+  for (const [clave, valor] of Object.entries(consulta ?? {})) {
+    if (valor !== undefined && valor !== null) params.set(clave, String(valor))
+  }
+  const texto = params.toString()
+  return texto ? `${ruta}?${texto}` : ruta
+}
+
+async function detalleDeError(respuesta: Response): Promise<string> {
+  if (respuesta.status === 401) return MENSAJE_SESION_VENCIDA
+  try {
+    const cuerpo: unknown = await respuesta.json()
+    if (typeof cuerpo === 'object' && cuerpo !== null && 'detalle' in cuerpo) {
+      const detalle = (cuerpo as { detalle: unknown }).detalle
+      if (typeof detalle === 'string' && detalle !== '') return detalle
+    }
+  } catch {
+    // El cuerpo no era JSON: se usa el mensaje genérico.
+  }
+  return MENSAJE_GENERICO
+}
+
+async function pedir<T>(
+  ruta: string,
+  opciones: { consulta?: Consulta; cuerpo?: unknown; senal?: AbortSignal } = {},
+): Promise<T> {
+  const cabeceras: Record<string, string> = { 'X-TDS-Token': leerToken() }
+  const init: RequestInit = { headers: cabeceras, signal: opciones.senal }
+  if (opciones.cuerpo !== undefined) {
+    init.method = 'POST'
+    init.body = JSON.stringify(opciones.cuerpo)
+    cabeceras['Content-Type'] = 'application/json'
+  }
+  let respuesta: Response
+  try {
+    respuesta = await fetch(armarRuta(ruta, opciones.consulta), init)
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    throw new ErrorApi(MENSAJE_SIN_CONEXION, 0)
+  }
+  if (!respuesta.ok) throw new ErrorApi(await detalleDeError(respuesta), respuesta.status)
+  return (await respuesta.json()) as T
+}
+
+type CuerpoAbrir = components['schemas']['AbrirDataset']
+
+export const api = {
+  archivos: (senal?: AbortSignal) => pedir<Archivo[]>('/api/archivos', { senal }),
+  hojas: (id: string, senal?: AbortSignal) =>
+    pedir<string[]>('/api/archivos/hojas', { consulta: { id }, senal }),
+  abrir: (cuerpo: CuerpoAbrir) => pedir<InfoArchivo>('/api/dataset', { cuerpo }),
+  filas: (
+    p: { desde: number; cantidad: number; orden?: string; direccion?: Direccion },
+    senal?: AbortSignal,
+  ) => pedir<PaginaFilas>('/api/dataset/filas', { consulta: p, senal }),
+  perfil: (senal?: AbortSignal) => pedir<Perfil>('/api/dataset/perfil', { senal }),
+  grafico: (
+    p: { tipo: TipoGrafico; x: string; y?: string; agregacion?: Agregacion },
+    senal?: AbortSignal,
+  ) => pedir<Grafico>('/api/dataset/grafico', { consulta: p, senal }),
+}
