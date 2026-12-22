@@ -1,0 +1,50 @@
+"""Configuración local. Las carpetas permitidas salen solo de este equipo, nunca de la interfaz."""
+
+import os
+import secrets
+from dataclasses import dataclass, field
+from pathlib import Path
+
+RAIZ_REPO = Path(__file__).resolve().parents[2]
+HOST = "127.0.0.1"
+PUERTO = 8765
+
+
+@dataclass(frozen=True)
+class Config:
+    # Carpetas desde las que se pueden abrir archivos, ya resueltas. El id de un archivo es
+    # "<índice de la carpeta>/<ruta relativa con />" (ver app/conectores/archivos.py).
+    carpetas: tuple[Path, ...]
+    # Carpeta temporal de DuckDB (se vacía al arrancar y al cerrar).
+    carpeta_temporal: Path
+    # Build del frontend (frontend/dist).
+    dist: Path
+    puerto: int = PUERTO
+    # Token aleatorio por arranque; se inyecta en index.html y se exige en /api/*.
+    token: str = field(default_factory=lambda: secrets.token_urlsafe(32))
+    memoria_duckdb: str = "2GB"
+    max_temp_duckdb: str = "20GB"
+
+    @property
+    def origenes(self) -> tuple[str, ...]:
+        """Orígenes del propio servidor, los únicos aceptados en peticiones que cambian estado."""
+        return (f"http://{HOST}:{self.puerto}", f"http://localhost:{self.puerto}")
+
+
+def cargar_config(carpeta_datos: Path | None = None, puerto: int = PUERTO) -> Config:
+    """Arma la configuración. `TDS_CARPETAS_EXTRA` agrega carpetas separadas por `os.pathsep`."""
+    datos = (carpeta_datos or RAIZ_REPO / "datos").resolve()
+    datos.mkdir(parents=True, exist_ok=True)
+    extras = [
+        Path(p).resolve()
+        for p in os.environ.get("TDS_CARPETAS_EXTRA", "").split(os.pathsep)
+        if p.strip()
+    ]
+    return Config(
+        carpetas=(datos, *[p for p in extras if p.is_dir()]),
+        carpeta_temporal=datos / ".tmp_duckdb",
+        dist=RAIZ_REPO / "frontend" / "dist",
+        puerto=puerto,
+        memoria_duckdb=os.environ.get("TDS_MEMORIA_DUCKDB", "2GB"),
+        max_temp_duckdb=os.environ.get("TDS_MAX_TEMP_DUCKDB", "20GB"),
+    )
