@@ -20,6 +20,8 @@ Todas con los datos ficticios de `datos_ejemplo/`.
 | Gráfico en celular, tema oscuro | Excel en celular, tema oscuro |
 | ![Base SQLite abierta en escritorio: selector de tabla con «pedidos» elegida y sus 3000 filas](docs/capturas/escritorio-sqlite.png) | ![Tabla de PostgreSQL abierta en escritorio: conexión guardada, lista de tablas, opción «Una parte: las primeras 1000 filas» y la nota de que la tabla tiene más filas](docs/capturas/escritorio-bases-datos.png) |
 | SQLite con elección de tabla | PostgreSQL: las primeras 1000 filas de una tabla |
+| ![Viaje de los datos en escritorio: diagrama con el origen y tres pasos (filtrar, columna calculada y agrupar), lista de pasos y detalle del paso elegido con filas antes y después](docs/capturas/escritorio-viaje.png) | |
+| Viaje de los datos: cada transformación es un paso | |
 
 ## Qué hace hoy
 
@@ -142,6 +144,11 @@ En la pestaña «Viaje» hay:
 | `TDS_MAX_EXCEL_DESCOMPRIMIDO` | Tamaño descomprimido máximo de un `.xlsx`, en bytes; uno más grande se rechaza antes de abrirlo | `2147483648` (2 GB) |
 | `TDS_FILAS_BD` | Filas que se copian al elegir «Una parte» de una tabla de una base de datos | `1000000` |
 | `TDS_SEGUNDOS_CONSULTA_BD` | Tiempo máximo, en segundos, de la consulta que copia una tabla de una base de datos | `3600` |
+| `TDS_SEGUNDOS_PASO` | Tiempo máximo, en segundos, para crear un paso del viaje (por ejemplo, una unión) | `60` |
+| `TDS_SEGUNDOS_CONSULTA` | Tiempo máximo, en segundos, de una página, un perfil o un gráfico de un paso | `60` |
+| `TDS_SEGUNDOS_COLUMNAS` | Tiempo máximo, en segundos, para leer las columnas de otro archivo al unir | `15` |
+| `TDS_MAX_FILAS_UNION` | Filas máximas que puede dar una unión | `50000000` |
+| `TDS_MAX_FILAS_ARCHIVO_UNION` | Filas máximas del archivo que se une | `10000000` |
 
 ## Arquitectura
 
@@ -212,7 +219,7 @@ Un servidor local sigue siendo un blanco: cualquier página abierta en el mismo 
 
 ## Calidad
 
-- **Pruebas:** 922 de backend recolectadas (pytest, `backend/tests/`; 811 corren sin Docker y 111 se saltan: las del marcador `bd` necesitan Docker y otras se saltan por diseño, por ejemplo IPv6 en SQL Server), 184 unitarias de frontend (Vitest, `frontend/tests/unit/`) y 102 E2E con Playwright (51 en celular de 360 px y 51 en escritorio de 1280 px, `frontend/tests/e2e/`; las 12 de bases de datos necesitan PostgreSQL en Docker: `uv run python ../scripts/bd_pruebas.py e2e` desde `backend/`). Cada prueba E2E exige 0 errores de consola, 0 violaciones de CSP y 0 peticiones a otros sitios; también se miden el salto de diseño (CLS menor de 0,02 en la carga) y la estabilidad del gráfico al actualizarse.
+- **Pruebas:** 1020 de backend recolectadas (pytest, `backend/tests/`; 909 corren sin Docker y 111 se saltan: las del marcador `bd` necesitan Docker y otras se saltan por diseño, por ejemplo IPv6 en SQL Server), 209 unitarias de frontend (Vitest, `frontend/tests/unit/`) y 106 E2E con Playwright (53 en celular de 360 px y 53 en escritorio de 1280 px, `frontend/tests/e2e/`; las 12 de bases de datos necesitan PostgreSQL en Docker: `uv run python ../scripts/bd_pruebas.py e2e` desde `backend/`). Cada prueba E2E exige 0 errores de consola, 0 violaciones de CSP y 0 peticiones a otros sitios; también se miden el salto de diseño (CLS menor de 0,02 en la carga) y la estabilidad del gráfico al actualizarse.
 - **Verificaciones estáticas:** ruff (lint y formato) y mypy en el backend; ESLint y `tsc` en el frontend.
 - **CI** (GitHub Actions, `.github/workflows/ci.yml`), 5 jobs: `backend` (instalación con `uv sync --locked`, lint, formato, tipos, pytest y `pip-audit`, instalado con hashes desde `.github/auditoria/pip-audit.txt`), `frontend` (lint, tipos, pruebas, build y `npm audit --audit-level=high`), `bases-datos` (pruebas `bd` con PostgreSQL, MariaDB y SQL Server en contenedores de Docker), `e2e` (Playwright con Chromium) y `secretos` (gitleaks sobre todo el historial). Las acciones están fijadas por SHA de commit y el binario de gitleaks se descarga y verifica con su SHA256.
 - **Dependabot** semanal para Python, npm y GitHub Actions, hacia `dev`. DuckDB 2.0.1 está excluida porque Smart App Control de Windows bloquea su binario nativo.

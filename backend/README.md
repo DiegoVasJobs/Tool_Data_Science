@@ -11,12 +11,12 @@ uv run python -m app              # http://127.0.0.1:8765; opciones: --puerto, -
                                   # (es la única forma de arranque prevista: ignora PYTHON_KEYRING_BACKEND salvo con TDS_PERMITIR_KEYRING_PRUEBAS=1)
 ```
 
-Sirve `../frontend/dist`: compile antes el frontend y reinicie el servidor después de cada `npm run build` (lee `index.html` al iniciar). Variables `TDS_CARPETAS_EXTRA`, `TDS_MEMORIA_DUCKDB`, `TDS_MAX_TEMP_DUCKDB` `TDS_MAX_EXCEL_DESCOMPRIMIDO` (bytes descomprimidos máximos de un .xlsx, por defecto 2 GB = 2147483648; más que eso se rechaza antes de abrirlo), `TDS_FILAS_BD` (filas de «Una parte» al abrir una tabla de una base en un servidor; 1000000) y `TDS_SEGUNDOS_CONSULTA_BD` (tiempo máximo de la consulta que copia la tabla; 3600): ver el [README raíz](../README.md) y `app/config.py`.
+Sirve `../frontend/dist`: compile antes el frontend y reinicie el servidor después de cada `npm run build` (lee `index.html` al iniciar). Variables `TDS_SEGUNDOS_PASO`, `TDS_SEGUNDOS_CONSULTA`, `TDS_SEGUNDOS_COLUMNAS`, `TDS_MAX_FILAS_UNION`, `TDS_MAX_FILAS_ARCHIVO_UNION` (Fase 4, ver el README principal), `TDS_CARPETAS_EXTRA`, `TDS_MEMORIA_DUCKDB`, `TDS_MAX_TEMP_DUCKDB` `TDS_MAX_EXCEL_DESCOMPRIMIDO` (bytes descomprimidos máximos de un .xlsx, por defecto 2 GB = 2147483648; más que eso se rechaza antes de abrirlo), `TDS_FILAS_BD` (filas de «Una parte» al abrir una tabla de una base en un servidor; 1000000) y `TDS_SEGUNDOS_CONSULTA_BD` (tiempo máximo de la consulta que copia la tabla; 3600): ver el [README raíz](../README.md) y `app/config.py`.
 
 ## Probar
 
 ```bash
-uv run pytest                     # 922 pruebas recolectadas (811 corren sin Docker y 111 se saltan: marcador `bd` y las que se saltan por diseño); incluye una medición de 10 millones de filas que se salta si falta el parquet del spike 01
+uv run pytest                     # 1020 pruebas recolectadas (909 corren sin Docker y 111 se saltan: marcador `bd` y las que se saltan por diseño); incluye una medición de 10 millones de filas que se salta si falta el parquet del spike 01
 uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
 uv run python -c "import duckdb, python_calamine"   # comprueba que Smart App Control no bloquea las librerías nativas (HANDOFF E-002)
 ```

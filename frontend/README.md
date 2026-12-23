@@ -10,7 +10,7 @@ npm run build       # tsc -b y vite build; deja frontend/dist, que sirve el back
 npm run dev         # servidor de Vite solo para desarrollo de la interfaz
 npm run lint
 npm run typecheck
-npm test            # 184 pruebas unitarias (Vitest)
+npm test            # 209 pruebas unitarias (Vitest)
 npm run tipos       # regenera src/api/openapi.json y src/api/esquema.ts desde el contrato del backend
 npm run e2e         # Playwright; ver tests/e2e/ y los comentarios de playwright.config.ts
 ```
