@@ -1,6 +1,6 @@
 // Diagrama del viaje con React Flow. Es una vista, no un editor: nada se arrastra ni se conecta.
 // Se carga bajo demanda (React.lazy) para no sumar su peso a la pantalla de entrada.
-import { Handle, MarkerType, Position, ReactFlow, useReactFlow, type Node, type NodeProps } from '@xyflow/react'
+import { Handle, MarkerType, Position, ReactFlow, useNodesInitialized, useReactFlow, type Node, type NodeProps } from '@xyflow/react'
 import '@xyflow/react/style.css'
 import { useEffect, useMemo, useRef, type RefObject } from 'react'
 import { altoDiagrama, type ArcoDiagrama, type DatosNodo, type NodoDiagrama } from '../lib/viaje.ts'
@@ -25,9 +25,14 @@ const tiposDeNodo = { paso: NodoDelPaso }
 // Zoom fijo en 1: el texto de los nodos mide siempre 12 px. Si hay muchos pasos, la página se desplaza.
 const opcionesAjuste = { padding: 0.1, minZoom: 1, maxZoom: 1 }
 
-/** Vuelve a ajustar la vista cuando cambia el ancho del contenedor (por ejemplo, al girar el celular). */
-function AjusteAlTamano({ contenedor }: { contenedor: RefObject<HTMLDivElement | null> }) {
+/** Vuelve a ajustar la vista cuando cambia el ancho del contenedor (por ejemplo, al girar el celular) o la cantidad de pasos. */
+function AjusteAlTamano({ contenedor, cantidad }: { contenedor: RefObject<HTMLDivElement | null>; cantidad: number }) {
   const { fitView } = useReactFlow()
+  const medidos = useNodesInitialized()
+  // Con pasos nuevos, espera a que estén medidos y reajusta sin rehacer el diagrama.
+  useEffect(() => {
+    if (medidos) void fitView(opcionesAjuste)
+  }, [cantidad, medidos, fitView])
   useEffect(() => {
     const elemento = contenedor.current
     if (!elemento) return
@@ -63,8 +68,6 @@ export default function DiagramaViaje({ nodos, arcos, alElegir }: Props) {
     // Los lectores de pantalla usan la lista de pasos, que dice lo mismo: el diagrama se oculta para ellos.
     <div className="diagrama-viaje" ref={contenedor} aria-hidden="true" style={{ height: alto }}>
       <ReactFlow
-        // Al cambiar la cantidad de pasos se vuelve a ajustar la vista.
-        key={nodos.length}
         nodes={nodosConAccion}
         edges={aristas}
         nodeTypes={tiposDeNodo}
@@ -85,7 +88,7 @@ export default function DiagramaViaje({ nodos, arcos, alElegir }: Props) {
         preventScrolling={false}
         proOptions={{ hideAttribution: true }}
       >
-        <AjusteAlTamano contenedor={contenedor} />
+        <AjusteAlTamano contenedor={contenedor} cantidad={nodos.length} />
       </ReactFlow>
     </div>
   )

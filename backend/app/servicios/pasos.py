@@ -4,11 +4,8 @@ El archivo que se une nunca se adjunta ni se lee con la conexión de trabajo (E-
 una conexión desechable propia y sus filas pasan por un lector de Arrow a la tabla `aux_N`.
 """
 
-import contextlib
 import dataclasses
 import shutil
-import threading
-from collections.abc import Iterator
 from pathlib import Path
 
 import duckdb
@@ -21,66 +18,10 @@ from app.dominio.sql import ident
 from app.errores import ArchivoInvalido, ParametroInvalido
 from app.esquemas import Columna, PasoUnir
 from app.motor.conexion import abrir_conexion, tipo_contrato
+from app.motor.corte import Corte
 from app.servicios.formato import miles
 
 MSG_UNION_MULTIPLICA = "La unión multiplica las filas: revise las columnas de unión."
-
-
-class Construccion:
-    """Las conexiones que trabajan en crear un paso, para poder interrumpirlas desde otro hilo.
-
-    La interrupción de DuckDB se ignora si la consulta todavía no empezó: quien interrumpe repite
-    el aviso hasta que la construcción termina.
-    """
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._conexiones: list[duckdb.DuckDBPyConnection] = []
-        self.cancelada = False  # abrir o cerrar pidieron cortar el paso
-        self.vencida = False  # pasó el tiempo máximo
-
-    @contextlib.contextmanager
-    def registrar(self, con: duckdb.DuckDBPyConnection) -> Iterator[None]:
-        with self._lock:
-            self._conexiones.append(con)
-        try:
-            yield
-        finally:
-            with self._lock:
-                self._conexiones.remove(con)
-
-    def interrumpir(self) -> None:
-        with self._lock:
-            for con in self._conexiones:
-                with contextlib.suppress(duckdb.Error):
-                    con.interrupt()
-
-    def cancelar(self) -> None:
-        self.cancelada = True
-        self.interrumpir()
-
-    @contextlib.contextmanager
-    def vigilar(self, segundos: int, intervalo: float) -> Iterator[None]:
-        """Pasado `segundos`, marca la construcción como vencida y la interrumpe (repitiendo el
-        aviso cada `intervalo`) hasta que el bloque termina."""
-        fin = threading.Event()
-
-        def vigilante() -> None:
-            if fin.wait(segundos):
-                return
-            self.vencida = True
-            while True:
-                self.interrumpir()
-                if fin.wait(intervalo):
-                    return
-
-        hilo = threading.Thread(target=vigilante, name="vigilante-paso", daemon=True)
-        hilo.start()
-        try:
-            yield
-        finally:
-            fin.set()
-            hilo.join()
 
 
 def describir(cursor: duckdb.DuckDBPyConnection, relacion: str) -> list[Columna]:
@@ -124,21 +65,25 @@ def copiar_archivo(
     paso: PasoUnir,
     columnas_izquierda: list[Columna],
     destino: str,
-    construccion: Construccion | None = None,
+    construccion: Corte | None = None,
 ) -> list[Columna]:
     """Crea la tabla `destino` en `con` con las filas del archivo y devuelve sus columnas.
 
     Valida las columnas de unión antes de copiar. `con` es la conexión de trabajo, ya bloqueada:
     registrar un lector de Arrow y crear una tabla desde él funciona sin acceso a archivos.
-    La conexión que lee el archivo usa la mitad de la memoria configurada y el archivo no puede
-    pasar de `config.max_filas_archivo_union` filas. `construccion` permite interrumpir la copia.
+    La conexión que lee el archivo usa la mitad de la memoria configurada, y también la conexión
+    desechable que adjunta un SQLite o DuckDB (N-6). El archivo no puede pasar de
+    `config.max_filas_archivo_union` filas. `construccion` registra todas esas conexiones y
+    permite interrumpir la copia (N-7).
     """
-    construccion = construccion or Construccion()
+    construccion = construccion or Corte()
     config_union = dataclasses.replace(config, carpeta_temporal=_carpeta_union(config))
     fuente = abrir_conexion(config_union, fraccion_memoria=0.5)
     try:
         with construccion.registrar(fuente), construccion.registrar(con):
-            cargar.cargar(fuente, ruta, paso.tabla, config)
+            cargar.cargar(
+                fuente, ruta, paso.tabla, config, corte=construccion, fraccion_memoria=0.5
+            )
             columnas = describir(fuente, "datos")
             if not columnas:
                 raise ArchivoInvalido(
@@ -161,6 +106,8 @@ def copiar_archivo(
             finally:
                 con.unregister("origen_union")
     except pyarrow.ArrowException:
+        # Si el lector de Arrow falló porque se cortó el paso, se informa como corte.
+        construccion.comprobar()
         raise ArchivoInvalido(
             f"No se pudo leer el archivo «{ruta.name}» para unirlo: el contenido no es válido."
         ) from None

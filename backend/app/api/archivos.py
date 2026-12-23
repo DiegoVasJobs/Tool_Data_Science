@@ -7,7 +7,7 @@ from app.config import Config
 from app.esquemas import Archivo, Columna, respuestas_error
 
 router = APIRouter(prefix="/api/archivos", tags=["archivos"])
-ERRORES = respuestas_error(400, 401, 403, 404, 422)
+ERRORES = respuestas_error(400, 401, 403, 404, 422, 429)
 
 
 def _config(request: Request) -> Config:

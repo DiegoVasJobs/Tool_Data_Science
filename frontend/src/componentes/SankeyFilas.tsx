@@ -23,10 +23,14 @@ export function SankeyFilas({ viaje }: { viaje: Viaje }) {
     <figure className="figura-grafico">
       <div className="figura-cabecera">
         <h3>Filas que pasan por cada paso</h3>
-        <button type="button" className="boton boton-secundario" onClick={() => {
+        <button
+          type="button"
+          className="boton boton-secundario"
+          onClick={() => {
             setComoTabla(!comoTabla)
             anunciar(comoTabla ? 'Se muestra el gráfico' : 'Se muestra la tabla')
-          }}>
+          }}
+        >
           {comoTabla ? 'Ver gráfico' : 'Ver como tabla'}
         </button>
       </div>

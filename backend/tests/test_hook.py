@@ -172,3 +172,121 @@ def test_el_hook_borra_su_archivo_temporal_al_terminar(tmp_path: Path) -> None:
     resultado = _correr_hook(tmp_path / "r", {"app/x.py": b"x = 1\n"}, entorno=entorno)
     assert resultado.returncode == 0
     assert list(temporal.iterdir()) == []
+
+
+# --- N-2: nombres con mayúsculas y tildes (grep -i no pliega letras no ASCII en Git Bash) ------
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "x = 'Ñandú Pérez'",  # igual al patrón
+        "x = 'ÑANDÚ PÉREZ'",  # mayúsculas con tilde
+        "x = 'nandu perez'",  # sin tildes
+        "x = 'NANDU PEREZ'",  # mayúsculas sin tildes
+        "x = 'ñandú pérez'",  # minúsculas con tilde
+    ],
+)
+def test_encuentra_un_nombre_sin_importar_mayusculas_ni_tildes(tmp_path: Path, texto: str) -> None:
+    resultado = _correr_hook(
+        tmp_path, {"app/n.py": (texto + "\n").encode()}, patrones="Ñandú Pérez\n"
+    )
+    assert resultado.returncode == 1, resultado.stdout + resultado.stderr
+    assert "nombre real" in resultado.stdout
+
+
+@pytest.mark.parametrize("texto", ["x = 'GARCÍA'", "x = 'GARCIA'", "x = 'garcía'", "x = 'García'"])
+def test_encuentra_un_nombre_con_tilde_escrito_de_otra_forma(tmp_path: Path, texto: str) -> None:
+    resultado = _correr_hook(tmp_path, {"app/n.py": (texto + "\n").encode()}, patrones="García\n")
+    assert resultado.returncode == 1, resultado.stdout + resultado.stderr
+    assert "nombre real" in resultado.stdout
+
+
+def test_un_nombre_distinto_no_se_bloquea(tmp_path: Path) -> None:
+    resultado = _correr_hook(
+        tmp_path, {"app/n.py": b"x = 'Garza Perea'\n"}, patrones="García\nÑandú Pérez\n"
+    )
+    assert resultado.returncode == 0, resultado.stdout + resultado.stderr
+
+
+def test_los_patrones_con_escapes_de_regex_no_cambian_al_plegar(tmp_path: Path) -> None:
+    # «\D» (no dígito) no debe volverse «\d» (dígito) al pasar a minúsculas.
+    patrones = "cliente\\D\n"
+    sin = _correr_hook(tmp_path / "a", {"app/n.py": b"x = 'cliente7'\n"}, patrones=patrones)
+    assert sin.returncode == 0, sin.stdout + sin.stderr
+    con = _correr_hook(tmp_path / "b", {"app/n.py": b"x = 'cliente_'\n"}, patrones=patrones)
+    assert con.returncode == 1
+
+
+def test_un_patron_invalido_cancela_el_commit(tmp_path: Path) -> None:
+    resultado = _correr_hook(tmp_path, {"app/n.py": b"x = 1\n"}, patrones="abc(\n")
+    assert resultado.returncode == 1
+    assert "BLOQUEADO" in resultado.stdout and "patrón" in resultado.stdout
+
+
+def _sin_python(tmp_path: Path) -> dict[str, str]:
+    """Entorno con una carpeta de atajos `python3`, `python` y `py` que fallan: simula un equipo
+    sin Python 3. El resto de las herramientas (bash, git, grep, awk) siguen en el PATH."""
+    atajos = tmp_path / "atajos"
+    atajos.mkdir()
+    for nombre in ("python3", "python", "py"):
+        (atajos / nombre).write_text(
+            "#!/usr/bin/env bash\nexit 127\n", encoding="utf-8", newline="\n"
+        )
+        (atajos / nombre).chmod(0o755)
+    return {**os.environ, "PATH": f"{atajos}{os.pathsep}{os.environ['PATH']}"}
+
+
+def test_sin_python_el_hook_falla_cerrado_si_hay_patrones(tmp_path: Path) -> None:
+    resultado = _correr_hook(
+        tmp_path / "r", {"app/n.py": b"x = 1\n"}, "Nombre\n", entorno=_sin_python(tmp_path)
+    )
+    assert resultado.returncode == 1
+    assert "BLOQUEADO" in resultado.stdout and "Python" in resultado.stdout
+
+
+# --- N-3: el temporal de nombres no se confunde con los patrones ------------------------------
+
+
+def test_con_patrones_no_queda_ningun_temporal_ni_se_borra_un_archivo_de_trabajo(
+    tmp_path: Path,
+) -> None:
+    temporal = tmp_path / "tmp_hook"
+    temporal.mkdir()
+    entorno = {**os.environ, "TMPDIR": str(temporal), "TMP": str(temporal), "TEMP": str(temporal)}
+    # El archivo de trabajo se llama igual que el patrón: antes, el «trap» borraba «$lista», que
+    # contenía el texto del patrón, y no los temporales.
+    resultado = _correr_hook(
+        tmp_path / "r",
+        {"NombreInventadoXq9": b"x = 1\n"},
+        patrones="NombreInventadoXq9\n",
+        entorno=entorno,
+    )
+    assert resultado.returncode == 0, resultado.stdout + resultado.stderr
+    assert list(temporal.iterdir()) == []
+    assert (tmp_path / "r" / "NombreInventadoXq9").is_file()
+
+
+# --- N-4: una señal de terminar corta el hook ------------------------------------------------
+
+
+def test_una_senal_de_terminar_corta_el_hook_con_error(tmp_path: Path) -> None:
+    """Un `python3` de prueba le manda TERM al hook mientras revisa los nombres. Antes, el «trap»
+    solo borraba los temporales y el hook seguía hasta salir con 0 sin haber revisado."""
+    atajos = tmp_path / "atajos"
+    atajos.mkdir()
+    atajo = atajos / "python3"
+    atajo.write_text(
+        "#!/usr/bin/env bash\n"
+        'case "$*" in *version_info*) exit 0 ;; esac\n'
+        'kill -TERM "$PPID"\n'
+        "exit 0\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    atajo.chmod(0o755)
+    entorno = {**os.environ, "PATH": f"{atajos}{os.pathsep}{os.environ['PATH']}"}
+    resultado = _correr_hook(
+        tmp_path / "r", {"app/n.py": b"x = 1\n"}, patrones="Nombre\n", entorno=entorno
+    )
+    assert resultado.returncode != 0, resultado.stdout + resultado.stderr

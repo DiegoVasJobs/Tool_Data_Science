@@ -14,6 +14,7 @@ Orden de seguridad (el mismo en `tablas` y en `cargar`):
 # Justificación: el SQL usa solo identificadores que salen de `duckdb_tables()` y se citan con
 # dominio.sql.ident. El texto que escribe la persona usuaria nunca se pega en una sentencia.
 
+import contextlib
 import dataclasses
 import shutil
 import threading
@@ -25,9 +26,10 @@ import duckdb
 
 from app.config import Config
 from app.dominio.sql import ident
-from app.errores import ArchivoInvalido, ParametroInvalido
+from app.errores import ArchivoInvalido, Ocupado, ParametroInvalido
 from app.esquemas import Formato
 from app.motor.conexion import abrir_conexion
+from app.motor.corte import Corte
 
 _MOTIVO_BASE_INVALIDA = (
     "no es una base de datos válida, está dañada o es de una versión no compatible."
@@ -41,6 +43,10 @@ _MSG_SIN_EXTENSION = (
 # Una sola conexión desechable a la vez: cada una tiene su propio tope de memoria, así que sin
 # esto un pedido de tablas y una apertura en paralelo podrían sumar el doble de memoria.
 _DESECHABLES = threading.Semaphore(1)
+# Segundos que se espera la conexión desechable antes de responder «hay otra lectura en curso»: sin
+# límite, una lectura larga (por ejemplo, copiar una tabla grande) dejaría esperando a las demás.
+ESPERA_DESECHABLE = 10.0
+MSG_DESECHABLE_OCUPADA = "Hay otra lectura en curso; intente de nuevo en un momento."
 
 
 def _carpeta_desechable(config: Config) -> Path:
@@ -56,20 +62,32 @@ def limpiar_desechable(config: Config) -> None:
 
 
 @contextmanager
-def desechable(config: Config) -> Iterator[duckdb.DuckDBPyConnection]:
+def desechable(
+    config: Config, corte: Corte | None = None, fraccion_memoria: float = 1.0
+) -> Iterator[duckdb.DuckDBPyConnection]:
     """Conexión aparte para leer el archivo, con su propia carpeta temporal.
 
     La carpeta es hermana de la del archivo abierto: cerrar o abrir un archivo vacía aquella y no
-    toca esta, que se vacía al terminar (solo hay una conexión desechable a la vez).
+    toca esta, que se vacía al terminar (solo hay una conexión desechable a la vez). Si otra
+    lectura la tiene más de `ESPERA_DESECHABLE` segundos, lanza `Ocupado`. Con `corte`, la
+    conexión queda registrada para poder interrumpirla desde otro hilo. `fraccion_memoria` es la
+    parte del límite de memoria configurado que usa (una unión usa la mitad).
     """
     carpeta = _carpeta_desechable(config)
-    with _DESECHABLES:
-        con = abrir_conexion(dataclasses.replace(config, carpeta_temporal=carpeta))
+    if not _DESECHABLES.acquire(timeout=ESPERA_DESECHABLE):
+        raise Ocupado(MSG_DESECHABLE_OCUPADA)
+    try:
+        con = abrir_conexion(
+            dataclasses.replace(config, carpeta_temporal=carpeta), fraccion_memoria=fraccion_memoria
+        )
         try:
-            yield con
+            with corte.registrar(con) if corte is not None else contextlib.nullcontext():
+                yield con
         finally:
             con.close()
             limpiar_desechable(config)
+    finally:
+        _DESECHABLES.release()
 
 
 def _no_se_pudo(ruta: Path, motivo: str) -> ArchivoInvalido:
@@ -150,14 +168,17 @@ def cargar(
     formato: Formato,
     tabla: str | None,
     config: Config,
+    corte: Corte | None = None,
+    fraccion_memoria: float = 1.0,
 ) -> str:
     """Crea `datos` con la tabla pedida (la primera por defecto) y devuelve su nombre.
 
     El archivo del usuario nunca se adjunta a `con`: se adjunta a una conexión desechable, y a
     `con` solo llegan las filas, por lotes de Arrow. Así `con`, ya bloqueada, no tiene el archivo
     en su lista de rutas permitidas y no se puede volver a adjuntar (con escritura, por ejemplo).
+    `corte` y `fraccion_memoria` son los de `desechable`.
     """
-    with desechable(config) as fuente:
+    with desechable(config, corte, fraccion_memoria) as fuente:
         try:
             _adjuntar(fuente, ruta, formato)
             encontradas = _listar(fuente, ruta, formato)
@@ -176,17 +197,19 @@ def cargar(
                 crear_datos(con, "origen_base", [])
             finally:
                 con.unregister("origen_base")
+        except duckdb.InterruptException:
+            raise
         except duckdb.Error as error:
             raise _no_se_pudo(ruta, f"no se pudo leer la tabla «{tabla}».") from error
     return tabla
 
 
 def columnas(
-    ruta: Path, formato: Formato, tabla: str | None, config: Config
+    ruta: Path, formato: Formato, tabla: str | None, config: Config, corte: Corte | None = None
 ) -> list[tuple[str, str]]:
     """(nombre, tipo de DuckDB) de las columnas de la tabla pedida (la primera por defecto), sin
     copiar sus filas. Mismas reglas de seguridad y de nombres que `cargar`."""
-    with desechable(config) as fuente:
+    with desechable(config, corte) as fuente:
         try:
             _adjuntar(fuente, ruta, formato)
             encontradas = _listar(fuente, ruta, formato)
@@ -200,6 +223,8 @@ def columnas(
             descripcion = fuente.execute(
                 f"DESCRIBE SELECT * FROM fuente.{ident(esquema)}.{ident(nombre)}"
             ).fetchall()
+        except duckdb.InterruptException:
+            raise
         except duckdb.Error as error:
             raise _no_se_pudo(ruta, f"no se pudo leer la tabla «{tabla}».") from error
     return [(str(f[0]), str(f[1])) for f in descripcion]

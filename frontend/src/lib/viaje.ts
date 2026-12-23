@@ -185,12 +185,12 @@ export function descripcionSankey(viaje: Viaje): string {
   return `Diagrama de flujo de filas por paso: ${viaje.pasos.length} ${viaje.pasos.length === 1 ? 'paso' : 'pasos'}, ${formatearNumero(fuera)} filas descartadas en total. Use «Ver como tabla» para leer los valores.`
 }
 
-/**
- * Opciones del Sankey. Las filas conservadas usan el color de las series; las descartadas, un gris oscuro (`descartadas`), y también se distinguen por su nombre (el color no es la única señal).
- */
 /** Pasos desde los que el nombre completo ya no cabe entre las columnas del Sankey y se pisan. */
 const PASOS_CON_ETIQUETA_LARGA = 3
 
+/**
+ * Opciones del Sankey. Las filas conservadas usan el color de las series; las descartadas, un gris oscuro (`descartadas`), y también se distinguen por su nombre (el color no es la única señal).
+ */
 export function opcionesSankey(datos: DatosSankey, paleta: Paleta, estrecho: boolean): EChartsCoreOption {
   // Etiqueta corta ("Paso 1") en celular o con muchos pasos; el nombre completo está en la lista,
   // en el tooltip y en «Ver como tabla».

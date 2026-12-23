@@ -18,7 +18,11 @@ fallo=0
 # hook se interrumpe con Ctrl+C o se corta.
 lista=$(mktemp)
 agregado=$(mktemp)
-trap 'rm -f "$lista" "$agregado"' EXIT INT TERM HUP
+# El «trap» de EXIT borra los temporales; el de las señales termina el hook con error (N-4): sin
+# «exit», una señal de terminar solo ejecutaba el «rm» y el hook seguía hasta salir con 0 sin
+# haber revisado. Los nombres de variable de cada cosa son distintos: nunca se reutilizan (N-3).
+trap 'rm -f "$lista" "$agregado"' EXIT
+trap 'exit 1' INT TERM HUP
 # core.quotepath=false y -z: los nombres con letras no ASCII (ñ, tildes) salen tal cual y no entre
 # comillas y en octal, que no coincidiría con ningún patrón de abajo.
 git -c core.quotepath=false diff --cached --name-only -z --diff-filter=ACMR > "$lista"
@@ -68,11 +72,71 @@ if grep -qE '[a-z0-9+]+://[^/:@[:space:]"'"'"']+:[^@/[:space:]"'"'"']+@' "$agreg
 fi
 
 # 5. Nombres reales (patrones locales)
+# La comparación la hace Python y no «grep -i»: en Git Bash, «-i» no pliega las letras no ASCII
+# («ÑANDÚ» no coincidía con «Ñandú») y tampoco ignora las tildes («GARCIA» frente a «García»).
+# Texto y patrones se pasan a minúsculas con casefold y se les quitan las tildes (NFKD) antes de
+# comparar. Los patrones son expresiones regulares de Python (una por línea). Si falta Python 3 o un
+# patrón no es válido, el commit se cancela: nunca se deja pasar sin revisar.
 patrones="privado/patrones-nombres.txt"
 if [ -f "$patrones" ]; then
-  lista=$(tr -d '\r' < "$patrones" | grep -v '^[[:space:]]*$' || true)
-  if [ -n "$lista" ] && grep -qiE -f <(printf '%s\n' "$lista") "$agregado"; then
-    echo "BLOQUEADO: el cambio contiene un nombre real (ver $patrones; no se muestra cuál)."; fallo=1
+  interprete=""
+  for candidato in python3 python py; do
+    if command -v "$candidato" > /dev/null 2>&1 \
+      && "$candidato" -c 'import sys; sys.exit(0 if sys.version_info[0] >= 3 else 1)' > /dev/null 2>&1; then
+      interprete="$candidato"
+      break
+    fi
+  done
+  if [ -z "$interprete" ]; then
+    echo "BLOQUEADO: falta Python 3 (python3, python o py) para revisar los nombres reales de $patrones."; fallo=1
+  else
+    comparar=$(cat <<'PY'
+import re
+import sys
+import unicodedata
+
+ruta_patrones, ruta_texto = sys.argv[1], sys.argv[2]
+
+
+def plegar(texto):
+    """Minúsculas y sin tildes. Un escape de regex («\\D», «\\S») se deja tal cual."""
+    salida, i = [], 0
+    while i < len(texto):
+        if texto[i] == "\\" and i + 1 < len(texto):
+            salida.append(texto[i : i + 2])
+            i += 2
+            continue
+        d = unicodedata.normalize("NFKD", texto[i].casefold())
+        salida.append("".join(c for c in d if not unicodedata.combining(c)).casefold())
+        i += 1
+    return "".join(salida)
+
+
+with open(ruta_patrones, encoding="utf-8-sig", errors="replace") as f:
+    lineas = [x.strip() for x in f.read().splitlines()]
+with open(ruta_texto, encoding="utf-8", errors="replace") as f:
+    texto = plegar(f.read())
+encontrado = False
+for numero, linea in enumerate(lineas, 1):
+    if not linea:
+        continue
+    try:
+        regex = re.compile(plegar(linea), re.MULTILINE)
+    except re.error:
+        print(f"patron no valido en la linea {numero}", file=sys.stderr)
+        sys.exit(2)
+    if regex.search(texto):
+        encontrado = True
+sys.exit(1 if encontrado else 0)
+PY
+)
+    resultado=0
+    "$interprete" -I -c "$comparar" "$patrones" "$agregado" || resultado=$?
+    if [ "$resultado" -eq 1 ]; then
+      echo "BLOQUEADO: el cambio contiene un nombre real (ver $patrones; no se muestra cuál)."; fallo=1
+    elif [ "$resultado" -ne 0 ]; then
+      echo "BLOQUEADO: no se pudo revisar los nombres reales: algún patrón de $patrones no es válido o Python falló."; fallo=1
+    fi
   fi
 else
   echo "AVISO: falta $patrones; no se revisaron nombres reales."

@@ -19,6 +19,9 @@ from app.config import Config
 from app.errores import ArchivoInvalido, ParametroInvalido
 from app.esquemas import Columna, Formato
 from app.motor.conexion import tipo_contrato
+from app.motor.corte import Corte, CorteSolicitado
+
+INTERVALO_CORTE = 0.2  # cada cuánto se repite la interrupción de una lectura que venció
 
 # Extensión (en minúsculas) → formato del contrato.
 FORMATOS: dict[str, Formato] = {
@@ -72,9 +75,20 @@ def tablas(ruta: Path, config: Config) -> list[str]:
 
 
 def cargar(
-    con: duckdb.DuckDBPyConnection, ruta: Path, tabla: str | None, config: Config
+    con: duckdb.DuckDBPyConnection,
+    ruta: Path,
+    tabla: str | None,
+    config: Config,
+    corte: Corte | None = None,
+    fraccion_memoria: float = 1.0,
 ) -> str | None:
-    """Crea la tabla `datos` con el contenido del archivo. Devuelve la hoja o tabla abierta."""
+    """Crea la tabla `datos` con el contenido del archivo. Devuelve la hoja o tabla abierta.
+
+    `corte` y `fraccion_memoria` son para una unión: la conexión desechable que adjunta un SQLite
+    o DuckDB queda registrada en el corte (para interrumpirla) y usa esa parte de la memoria, y la
+    lectura del zip de un Excel se detiene si se pide cortar. Una interrupción (`InterruptException`
+    o `CorteSolicitado`) sale tal cual: quien interrumpió sabe por qué.
+    """
     formato = FORMATOS.get(ruta.suffix.lower())
     if formato is None:
         raise no_se_pudo(ruta, "ese tipo de archivo no se puede abrir.")
@@ -82,7 +96,7 @@ def cargar(
         if not ruta.is_file() or ruta.stat().st_size == 0:
             raise no_se_pudo(ruta, "el archivo está vacío o no existe.")
         if formato == "xlsx":
-            return excel.cargar(con, ruta, tabla, config.max_excel_descomprimido)
+            return excel.cargar(con, ruta, tabla, config.max_excel_descomprimido, corte)
         # La ruta va como parámetro preparado, nunca dentro del texto del SQL.
         if formato in ("csv", "tsv", "parquet"):
             con.execute(f"CREATE TABLE datos AS SELECT * FROM {_LECTORES[formato]}", [str(ruta)])
@@ -92,8 +106,16 @@ def cargar(
             _cargar_feather(con, ruta)
         else:  # sqlite o duckdb
             return base_archivo.cargar(
-                con, ruta, base_archivo.tipo_de_base(ruta, formato), tabla, config
+                con,
+                ruta,
+                base_archivo.tipo_de_base(ruta, formato),
+                tabla,
+                config,
+                corte,
+                fraccion_memoria,
             )
+    except duckdb.InterruptException:
+        raise
     except duckdb.Error as error:
         raise no_se_pudo(ruta, "el formato no es válido o el archivo está dañado.") from error
     except OSError as error:
@@ -106,34 +128,50 @@ def cargar(
 def columnas(ruta: Path, tabla: str | None, config: Config) -> list[Columna]:
     """Columnas y tipos que tendría el archivo (y su hoja o tabla) al abrirlo, sin abrirlo.
 
-    Los formatos que DuckDB lee directo solo describen la consulta (no copian filas); un Excel se
-    lee en una conexión desechable porque sus tipos salen de analizar las celdas. Lanza
-    ArchivoInvalido (una frase, sin la ruta completa) si el archivo no se puede leer.
+    Los formatos que DuckDB lee directo solo describen la consulta (no copian filas). Un Excel se
+    describe con una muestra de sus primeras filas (`excel.columnas`: los tipos pueden diferir de
+    los de abrir la hoja entera; la unión valida con los reales). Todo tiene un tiempo máximo
+    (`config.segundos_columnas`) y, si otra lectura usa la conexión desechable más de unos
+    segundos, responde `Ocupado`. Lanza ArchivoInvalido (una frase, sin la ruta completa) si el
+    archivo no se puede leer.
     """
     formato = formato_de(ruta)
+    corte = Corte()
     try:
         if formato in ("sqlite", "duckdb"):
-            descripcion = base_archivo.columnas(
-                ruta, base_archivo.tipo_de_base(ruta, formato), tabla, config
-            )
+            with corte.vigilar(config.segundos_columnas, INTERVALO_CORTE):
+                descripcion = base_archivo.columnas(
+                    ruta, base_archivo.tipo_de_base(ruta, formato), tabla, config, corte
+                )
         else:
             if not ruta.is_file() or ruta.stat().st_size == 0:
                 raise no_se_pudo(ruta, "el archivo está vacío o no existe.")
-            with base_archivo.desechable(config) as con:
+            with (
+                base_archivo.desechable(config, corte) as con,
+                corte.vigilar(config.segundos_columnas, INTERVALO_CORTE),
+            ):
                 if formato == "xlsx":
-                    excel.cargar(con, ruta, tabla, config.max_excel_descomprimido)
-                    consulta, parametros = "datos", list[str]()
-                elif formato == "feather":
-                    try:
-                        origen = pyarrow.feather.read_table(str(ruta), memory_map=True)
-                    except (pyarrow.ArrowException, OSError) as error:
-                        raise no_se_pudo(ruta, "no es un archivo Feather válido.") from error
-                    con.register("origen_arrow", origen)
-                    consulta, parametros = "origen_arrow", list[str]()
+                    descripcion = excel.columnas(
+                        con, ruta, tabla, config.max_excel_descomprimido, corte
+                    )
                 else:
-                    consulta, parametros = _LECTORES[formato], [str(ruta)]
-                filas = con.execute(f"DESCRIBE SELECT * FROM {consulta}", parametros).fetchall()
-                descripcion = [(str(f[0]), str(f[1])) for f in filas]
+                    if formato == "feather":
+                        try:
+                            origen = pyarrow.feather.read_table(str(ruta), memory_map=True)
+                        except (pyarrow.ArrowException, OSError) as error:
+                            raise no_se_pudo(ruta, "no es un archivo Feather válido.") from error
+                        con.register("origen_arrow", origen)
+                        consulta, parametros = "origen_arrow", list[str]()
+                    else:
+                        consulta, parametros = _LECTORES[formato], [str(ruta)]
+                    filas = con.execute(f"DESCRIBE SELECT * FROM {consulta}", parametros).fetchall()
+                    descripcion = [(str(f[0]), str(f[1])) for f in filas]
+    except (duckdb.InterruptException, CorteSolicitado):
+        segundos = config.segundos_columnas
+        raise ParametroInvalido(
+            f"Leer las columnas tardó más de {segundos} segundo{'s' if segundos != 1 else ''} "
+            f"y se canceló. Abra el archivo para ver sus columnas."
+        ) from None
     except duckdb.Error as error:
         raise no_se_pudo(ruta, "el formato no es válido o el archivo está dañado.") from error
     except OSError as error:

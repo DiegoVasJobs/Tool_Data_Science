@@ -150,8 +150,11 @@ describe('Viaje', () => {
     // El detalle dice filas antes y después, con las descartadas.
     const detalle = screen.getByRole('region', { name: 'Paso 1' })
     expect(within(detalle).getByText('900 (100 filas descartadas)')).toBeTruthy()
-    // La tabla ya pidió el paso nuevo.
+    // La tabla, oculta, no pide nada hasta que se abre; entonces pide el paso nuevo.
+    expect(peticionesDe(llamadas, '/api/dataset/filas')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('tab', { name: 'Tabla' }))
     await waitFor(() => expect(peticionesDe(llamadas, '/api/dataset/filas').at(-1)).toContain('paso=1'))
+    fireEvent.click(screen.getByRole('tab', { name: 'Viaje' }))
     // El diagrama y la tabla del Sankey existen para el paso.
     expect(screen.getByTestId('diagrama').textContent).toBe('2 nodos')
     expect(await screen.findByRole('img', { name: /Diagrama de flujo de filas/ })).toBeTruthy()
@@ -174,8 +177,10 @@ describe('Viaje', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Viaje' }))
     fireEvent.click(screen.getByRole('button', { name: /^Origen/ }))
     expect(screen.getByText('Origen', { selector: '#titulo-detalle-paso' })).toBeTruthy()
+    // La tabla se cargó con el origen y no cambió de paso mientras estuvo oculta: no repite la petición (P-2).
     fireEvent.click(screen.getByRole('tab', { name: 'Tabla' }))
-    await waitFor(() => expect(peticionesDe(llamadas, '/api/dataset/filas').at(-1)).toContain('paso=0'))
+    await screen.findByRole('table')
+    expect(peticionesDe(llamadas, '/api/dataset/filas')).toHaveLength(1)
     expect(document.querySelector('.resumen')?.textContent).toBe('1000 filas · 2 columnas')
   })
 
@@ -381,6 +386,28 @@ describe('Viaje: correcciones de la revisión', () => {
     // Espera más que el retardo de los anuncios y la recarga de las pestañas ocultas.
     await new Promise((resolver) => setTimeout(resolver, 900))
     expect(regionViva()).toBe('Se muestra el paso 1: Paso de prueba 1')
+  })
+
+  it('las pestañas ocultas no piden al cambiar de paso: piden al abrirse y no repiten sin cambio (P-2)', async () => {
+    const { llamadas } = servidor()
+    await abrirYIrAViaje()
+    fireEvent.click(screen.getByRole('tab', { name: 'Perfil' }))
+    await waitFor(() => expect(peticionesDe(llamadas, '/api/dataset/perfil')).toHaveLength(1))
+    fireEvent.click(screen.getByRole('tab', { name: 'Viaje' }))
+    await agregarFiltro()
+    await screen.findByRole('button', { name: /^Paso 1:/ })
+    await new Promise((resolver) => setTimeout(resolver, 300))
+    // Tabla y Perfil visitadas pero ocultas: ninguna pidió el paso nuevo.
+    expect(peticionesDe(llamadas, '/api/dataset/filas')).toHaveLength(1)
+    expect(peticionesDe(llamadas, '/api/dataset/perfil')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('tab', { name: 'Perfil' }))
+    await waitFor(() => expect(peticionesDe(llamadas, '/api/dataset/perfil').at(-1)).toBe('/api/dataset/perfil?paso=1'))
+    expect(peticionesDe(llamadas, '/api/dataset/filas')).toHaveLength(1)
+    // Volver a una pestaña sin cambiar de paso no repite la petición.
+    fireEvent.click(screen.getByRole('tab', { name: 'Viaje' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Perfil' }))
+    await new Promise((resolver) => setTimeout(resolver, 300))
+    expect(peticionesDe(llamadas, '/api/dataset/perfil')).toHaveLength(2)
   })
 
   it('la tabla del Sankey usa encabezados de fila y anuncia el cambio de vista (B-6, M-3)', async () => {

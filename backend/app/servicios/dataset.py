@@ -42,6 +42,7 @@ from app.motor.conexion import (
     tipo_contrato,
     vaciar_temporal,
 )
+from app.motor.corte import Corte, CorteSolicitado
 from app.servicios import pasos as servicio_pasos
 from app.servicios.formato import miles
 from app.servicios.grafico import graficar
@@ -54,6 +55,11 @@ INTERVALO_INTERRUPCION = 0.2
 MSG_PASO_CORTADO = (
     "El archivo se cerró o se abrió otro mientras se creaba el paso. Vuelva a intentarlo."
 )
+MSG_PASO_CORTADO_AL_QUITAR = (
+    "Se quitaron pasos mientras se creaba este. El paso en creación se canceló: "
+    "vuelva a intentarlo."
+)
+MSG_QUITANDO = "Se está quitando un paso. Vuelva a intentarlo en un momento."
 MSG_QUITAR_FALLO = (
     "Una consulta sigue en curso y no se pudo quitar el paso. Vuelva a intentarlo en un momento."
 )
@@ -91,6 +97,10 @@ class _Registro:
     aux: str | None  # `aux_N`: tabla con el archivo que se unió
 
 
+class _Cortada(SinDataset):
+    """La consulta o el paso se interrumpió porque cambió el archivo o se quitó un paso."""
+
+
 class GestorDataset:
     """Mantiene el archivo abierto. Abrir otro cierra el anterior. Seguro entre hilos.
 
@@ -112,9 +122,13 @@ class GestorDataset:
         # Cada cursor en curso y el paso (0 = origen) que consulta.
         self._cursores: dict[duckdb.DuckDBPyConnection, int] = {}
         self._pasos: list[_Registro] = []
+        # Mientras se espera a que terminen las consultas de los pasos que se van a quitar, los
+        # pasos siguen en `_pasos` y este es el primero que se quita: los pedidos que los usan
+        # reciben 409 («se está quitando») en vez de «no existe el paso».
+        self._quitando: int | None = None
         # Paso que se está creando (agregar_paso lo tiene todo el tiempo), para que abrir y cerrar
         # puedan interrumpirlo sin esperar a que termine.
-        self._construccion: servicio_pasos.Construccion | None = None
+        self._construccion: Corte | None = None
         # El perfil de un paso no cambia mientras el paso exista: se calcula una vez (una sola
         # vez aunque lleguen varios pedidos juntos: los demás esperan el mismo resultado).
         # Se guarda por número de paso y se descarta al quitarlo.
@@ -148,14 +162,15 @@ class GestorDataset:
         return self._abrir(nombre, cargar_bd, sin_datos)
 
     @contextlib.contextmanager
-    def _exclusivo_cortando_el_paso(self) -> Iterator[None]:
-        """`_lock_abrir` para abrir y cerrar: mientras espera, corta el paso que se esté creando
-        (un paso caro mantiene el candado hasta terminar)."""
+    def _exclusivo_cortando_el_paso(self, motivo: str = MSG_PASO_CORTADO) -> Iterator[None]:
+        """`_lock_abrir` para abrir, cerrar, deshacer y quitar: mientras espera, corta el paso que
+        se esté creando (un paso caro mantiene el candado hasta terminar). `motivo` es lo que
+        verá quien pidió ese paso."""
         while not self._lock_abrir.acquire(timeout=INTERVALO_INTERRUPCION):
             with self._estado:
                 construccion = self._construccion
             if construccion is not None:
-                construccion.cancelar()
+                construccion.cancelar(motivo)
         try:
             yield
         finally:
@@ -205,6 +220,7 @@ class GestorDataset:
             self._con = None
             self._info = None
             self._pasos = []
+            self._quitando = None
             self._perfiles.clear()
             self._perfiles_futuros.clear()
             self._generacion += 1
@@ -255,6 +271,8 @@ class GestorDataset:
                     else "todavía no hay pasos, solo el origen (paso 0)."
                 )
             )
+        if self._quitando is not None and indice >= self._quitando:
+            raise SinDataset(MSG_QUITANDO)
         if indice == 0:
             assert self._info is not None
             return 0, self._info, "datos"
@@ -263,9 +281,12 @@ class GestorDataset:
 
     @contextlib.contextmanager
     def _consulta(
-        self, paso: int | None = None, registro: _Registro | None = None
+        self, paso: int | None = None, registro: _Registro | None = None, limitar: bool = True
     ) -> Iterator[tuple[duckdb.DuckDBPyConnection, InfoDataset, int, str]]:
         """Cursor propio del paso pedido (None: el último), registrado para poder interrumpirlo.
+
+        Con `limitar`, la consulta se interrumpe a los `segundos_consulta` y responde un error de
+        una frase (los pasos al crearse tienen su propio tiempo máximo y no lo usan).
 
         Entrega (cursor, columnas y filas del paso, generación, nombre de la relación). Si se pasa
         `registro`, el paso pedido tiene que seguir siendo ese: si se quitó y se agregó otro con el
@@ -282,8 +303,15 @@ class GestorDataset:
             cursor = self._con.cursor()
             generacion = self._generacion
             self._cursores[cursor] = indice
+        corte = Corte()
         try:
-            yield cursor, info, generacion, relacion
+            with contextlib.ExitStack() as pila:
+                if limitar:
+                    pila.enter_context(corte.registrar(cursor))
+                    pila.enter_context(
+                        corte.vigilar(self.config.segundos_consulta, INTERVALO_INTERRUPCION)
+                    )
+                yield cursor, info, generacion, relacion
             with self._estado:
                 cambio = self._generacion != generacion
             if cambio:
@@ -292,6 +320,12 @@ class GestorDataset:
         except duckdb.InterruptException:
             with self._estado:
                 archivo_cambio = self._generacion != generacion
+            if corte.vencida and not archivo_cambio:
+                segundos = self.config.segundos_consulta
+                raise ParametroInvalido(
+                    f"La consulta tardó más de {segundos} segundo{'s' if segundos != 1 else ''} "
+                    "y se canceló. Pruebe con un paso anterior o con menos filas."
+                ) from None
             raise _cortada(archivo_cambio) from None
         except duckdb.Error as error:
             if indice == 0:
@@ -437,7 +471,7 @@ class GestorDataset:
             relacion_anterior = registros[-1].vista if registros else "datos"
             vista = f"paso_{n}"
             aux = f"aux_{n}" if isinstance(paso, PasoUnir) else None
-            construccion = servicio_pasos.Construccion()
+            construccion = Corte()
             with self._estado:
                 self._construccion = construccion
             try:
@@ -456,14 +490,18 @@ class GestorDataset:
                 self._pasos.append(registro)
                 return self._viaje()
 
-    def _traducir_fallo(
-        self, error: BaseException, construccion: servicio_pasos.Construccion
-    ) -> None:
+    def _traducir_fallo(self, error: BaseException, construccion: Corte) -> None:
         """Convierte lo que salió mal al crear un paso en un error de una frase. Si no hay nada
-        que traducir, no lanza nada y quien llama relanza el original."""
+        que traducir, no lanza nada y quien llama relanza el original.
+
+        Un paso cortado por abrir, cerrar o quitar se informa como cortado. El tiempo agotado solo
+        se informa si el error es la interrupción: cualquier otro error (memoria, disco, datos)
+        conserva su propia frase aunque el tiempo ya hubiera vencido.
+        """
         if construccion.cancelada:
-            raise SinDataset(MSG_PASO_CORTADO) from None
-        if construccion.vencida:
+            raise SinDataset(construccion.motivo or MSG_PASO_CORTADO) from None
+        interrumpido = isinstance(error, duckdb.InterruptException | CorteSolicitado | _Cortada)
+        if construccion.vencida and interrumpido:
             segundos = self.config.segundos_paso
             plural = "s" if segundos != 1 else ""
             raise ParametroInvalido(
@@ -482,7 +520,7 @@ class GestorDataset:
         relacion_anterior: str,
         vista: str,
         aux: str | None,
-        construccion: servicio_pasos.Construccion,
+        construccion: Corte,
     ) -> _Registro:
         derecha = None
         if isinstance(paso, PasoUnir):
@@ -493,7 +531,10 @@ class GestorDataset:
             )
             derecha = (aux, columnas_derecha)
         sql = dominio_pasos.sql_de(paso, relacion_anterior, anterior.columnas, derecha)
-        with self._consulta(0) as (cursor, _, _, _), construccion.registrar(cursor):
+        with (
+            self._consulta(0, limitar=False) as (cursor, _, _, _),
+            construccion.registrar(cursor),
+        ):
             if isinstance(paso, PasoUnir):
                 servicio_pasos.comprobar_union(cursor, sql, self.config.max_filas_union)
             cursor.execute(f"CREATE VIEW {ident(vista)} AS {sql}")
@@ -547,12 +588,12 @@ class GestorDataset:
 
     def deshacer_paso(self) -> Viaje:
         """Quita el último paso: corta sus consultas en curso y borra su vista."""
-        with self._lock_abrir:
+        with self._exclusivo_cortando_el_paso(MSG_PASO_CORTADO_AL_QUITAR):
             return self._quitar_desde(solo_ultimo=True)
 
     def quitar_pasos(self) -> Viaje:
         """Quita todos los pasos; queda el origen."""
-        with self._lock_abrir:
+        with self._exclusivo_cortando_el_paso(MSG_PASO_CORTADO_AL_QUITAR):
             return self._quitar_desde(solo_ultimo=False)
 
     def _quitar_desde(self, solo_ultimo: bool) -> Viaje:
@@ -566,17 +607,20 @@ class GestorDataset:
                 return self._viaje()
             primero = len(self._pasos) if solo_ultimo else 1
             quitados = self._pasos[primero - 1 :]
+            con = self._con
+            # Los pasos siguen en `_pasos` mientras las consultas en curso se cortan: los pedidos
+            # que los usan reciben 409 (`_quitando`). Si alguna no terminó a tiempo, no se borra
+            # nada y se avisa. Si terminaron, recién entonces salen los pasos y se borran sus
+            # vistas.
+            self._quitando = primero
+            terminaron = self._cortar_cursores(primero)
+            self._quitando = None
+            if not terminaron:
+                raise SinDataset(MSG_QUITAR_FALLO)
             del self._pasos[primero - 1 :]
             for indice in range(primero, primero + len(quitados)):
                 self._perfiles.pop(indice, None)
                 self._perfiles_futuros.pop(indice, None)
-            con = self._con
-            # Los pedidos nuevos ya no ven estos pasos. Los que están en curso se cortan y
-            # responden 409; la vista se borra recién cuando terminaron. Si alguna no terminó
-            # a tiempo, los pasos se dejan como estaban (con sus vistas) y se avisa.
-            if not self._cortar_cursores(primero):
-                self._pasos.extend(quitados)
-                raise SinDataset(MSG_QUITAR_FALLO)
         for registro in reversed(quitados):
             self._borrar_relaciones(con, registro.vista, registro.aux)
         with self._estado:
@@ -585,7 +629,7 @@ class GestorDataset:
 
 def _cortada(archivo_cambio: bool = True) -> SinDataset:
     if archivo_cambio:
-        return SinDataset(
+        return _Cortada(
             "El archivo se cerró o se abrió otro mientras se calculaba. Vuelva a intentarlo."
         )
-    return SinDataset("Se quitó un paso mientras se calculaba. Vuelva a intentarlo.")
+    return _Cortada("Se quitó un paso mientras se calculaba. Vuelva a intentarlo.")

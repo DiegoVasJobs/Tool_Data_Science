@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from 'react'
+import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { InfoArchivo } from '../api/tipos.ts'
 import { AnunciosContexto, useAnunciar } from '../hooks/useAnunciar.ts'
 import { GraficosVista } from './GraficosVista.tsx'
@@ -21,9 +21,26 @@ type IdPestana = (typeof PESTANAS)[number]['id']
 interface Props {
   /** Forma del paso mostrado (columnas y filas); las pestañas Tabla, Perfil y Gráficos la usan. */
   info: InfoArchivo
-  /** Paso que se pide al servidor; sin valor, el último. Al cambiar se reinician Tabla, Perfil y Gráficos. */
+  /** Paso que se pide al servidor; sin valor, el último. Al cambiar se reinician Tabla, Perfil y Gráficos, pero cada una solo cuando se muestra. */
   paso: number | undefined
   viaje: PropsViaje
+}
+
+interface PropsPanel {
+  activo: boolean
+  info: InfoArchivo
+  paso: number | undefined
+  children: (info: InfoArchivo, paso: number | undefined) => ReactNode
+}
+
+/**
+ * Guarda el paso con el que se cargó el panel y solo lo actualiza cuando el panel está activo.
+ * Un panel oculto no cambia de paso, así que no repite sus peticiones ni pierde su página y orden.
+ */
+function PanelDelPaso({ activo, info, paso, children }: PropsPanel) {
+  const [visto, setVisto] = useState({ info, paso })
+  if (activo && (visto.paso !== paso || visto.info !== info)) setVisto({ info, paso })
+  return <>{children(visto.info, visto.paso)}</>
 }
 
 /** Pestañas con el patrón WAI-ARIA: flechas, Inicio y Fin; cada panel se crea al visitarlo. */
@@ -87,9 +104,21 @@ export function Pestanas({ info, paso, viaje }: Props) {
         >
           {/* Un panel oculto sigue cargando (por ejemplo, al elegir otro paso), pero no anuncia. */}
           <AnunciosContexto.Provider value={activa === p.id ? anunciar : SILENCIO}>
-            {visitadas.includes(p.id) && p.id === 'tabla' && <TablaDatos key={paso ?? 0} info={info} paso={paso} />}
-            {visitadas.includes(p.id) && p.id === 'perfil' && <PerfilVista key={paso ?? 0} paso={paso} />}
-            {visitadas.includes(p.id) && p.id === 'graficos' && <GraficosVista key={paso ?? 0} info={info} paso={paso} />}
+            {visitadas.includes(p.id) && p.id === 'tabla' && (
+              <PanelDelPaso activo={activa === p.id} info={info} paso={paso}>
+                {(i, s) => <TablaDatos key={s ?? 0} info={i} paso={s} />}
+              </PanelDelPaso>
+            )}
+            {visitadas.includes(p.id) && p.id === 'perfil' && (
+              <PanelDelPaso activo={activa === p.id} info={info} paso={paso}>
+                {(_i, s) => <PerfilVista key={s ?? 0} paso={s} />}
+              </PanelDelPaso>
+            )}
+            {visitadas.includes(p.id) && p.id === 'graficos' && (
+              <PanelDelPaso activo={activa === p.id} info={info} paso={paso}>
+                {(i, s) => <GraficosVista key={s ?? 0} info={i} paso={s} />}
+              </PanelDelPaso>
+            )}
             {visitadas.includes(p.id) && p.id === 'viaje' && <ViajeVista {...viaje} />}
           </AnunciosContexto.Provider>
         </div>
