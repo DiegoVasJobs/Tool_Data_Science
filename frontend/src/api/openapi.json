@@ -4512,6 +4512,25 @@
             "title": "Total",
             "description": "Pasos que tenía la sesión"
           },
+          "origen": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OrigenArchivo"
+              },
+              {
+                "$ref": "#/components/schemas/OrigenBD"
+              }
+            ],
+            "title": "Origen",
+            "description": "Lo que se abrió, con la hoja o tabla real",
+            "discriminator": {
+              "propertyName": "tipo",
+              "mapping": {
+                "archivo": "#/components/schemas/OrigenArchivo",
+                "bd": "#/components/schemas/OrigenBD"
+              }
+            }
+          },
           "aviso": {
             "anyOf": [
               {
@@ -4529,7 +4548,8 @@
         "required": [
           "info",
           "aplicados",
-          "total"
+          "total",
+          "origen"
         ],
         "title": "SesionAbierta",
         "description": "Resultado de reabrir una sesión: lo abierto y cuántos pasos se pudieron aplicar."

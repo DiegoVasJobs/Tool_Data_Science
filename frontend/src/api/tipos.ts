@@ -31,3 +31,7 @@ export type Valor = Esquemas['Frecuente']['valor']
 export type Fila = PaginaFilas['filas'][number]
 export type ScriptPython = Esquemas['ScriptPython']
 export type FormatoExportacion = 'csv' | 'parquet' | 'xlsx'
+
+export type Sesion = Esquemas['Sesion']
+export type SesionAbierta = Esquemas['SesionAbierta']
+export type ContenidoSesion = Esquemas['ContenidoSesion']

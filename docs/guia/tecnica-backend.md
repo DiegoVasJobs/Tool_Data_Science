@@ -903,6 +903,25 @@ Escritura de un paso a CSV, Parquet o Excel (ver 2.8).
 | `_seleccion_csv(esquema)` | Columnas del `SELECT` del CSV: nombres con `ident`; el encabezado que empieza con un carácter peligroso lleva `'`; encabezados repetidos se numeran (`_2`); en columnas de texto, `CASE WHEN left(col, 1) IN (...) THEN '''' \|\| col ELSE col END` |
 | `nombre_descarga(nombre, tabla, paso, formato)` | `<archivo>[_<tabla>]_paso<N>.<formato>`, saneado |
 
+### 3.25b `app/servicios/sesiones.py`
+
+Sesiones guardadas (ADR 0006). `Config.carpeta_sesiones` = `<primera carpeta permitida>/.tds/sesiones`.
+
+| Elemento | Qué hace |
+|---|---|
+| `MSG_NO_EXISTE`, `MSG_DANADA`, `SIN_CONEXION` | Frases de error y de la lista |
+| `_ID` | Expresión `[0-9a-f]{1,64}`: `_ruta` solo arma rutas con un id hexadecimal, así que un id no puede salir de la carpeta |
+| `GestorSesiones(config, dataset, conexiones)` | Tiene `_lock` (escrituras y borrados) y `_lock_abrir` (una reapertura a la vez) |
+| `_leer(ruta)` / `_leer_o_error(id)` | Validan el archivo con `ContenidoSesion`; el segundo lanza `ArchivoNoEncontrado` (no existe) o `ArchivoInvalido` (dañado, sin mostrar su contenido) |
+| `_escribir(id, contenido)` | Escritura atómica con `tempfile.mkstemp` en la misma carpeta y `replace`; LF; limpia el temporal si falla |
+| `_resumen(...)` | Arma `Sesion.origen` (archivo y hoja, o conexión y `esquema.tabla`) |
+| `listar()` | Recorre `*.json` con nombre hexadecimal, omite los dañados y ordena por `actualizada` descendente |
+| `guardar(nombre)` | `GestorDataset.receta()` + id nuevo. Sin archivo abierto: `SinDataset` |
+| `renombrar`, `borrar` | Reescriben o borran el archivo; inexistente: `ArchivoNoEncontrado` |
+| `exportar(id)` | Contenido y `<nombre saneado>.sesion.json` |
+| `importar(contenido)` | Guarda con id nuevo y `actualizada` = ahora (conserva `creada`) |
+| `abrir(id)` / `_abrir_origen` | Abre el origen y aplica los pasos; ver el README del backend |
+
 ### 3.26 `app/api/`
 
 Las rutas no tienen lógica. Todas devuelven JSON salvo `exportar`. Cada módulo define `ERRORES` con `respuestas_error(...)` para documentar los códigos en el OpenAPI.
@@ -929,6 +948,11 @@ Las rutas no tienen lógica. Todas devuelven JSON salvo `exportar`. Cada módulo
 | `DELETE /api/pasos` | `pasos.quitar_todos` | `GestorDataset.quitar_pasos` |
 | `GET /api/pasos/script` (`paso`) | `pasos.script` | `GestorDataset.script` |
 | `GET /api/exportar` (`formato`, `paso`) | `exportar.exportar` (`async`) | `GestorDataset.exportar` en un hilo (`correr_cancelable`), cancelado si el navegador corta; responde `FileResponse` con `BackgroundTask(archivo.terminar)` |
+| `GET /api/sesiones`, `POST /api/sesiones` (201) | `sesiones.listar`, `sesiones.guardar` | `GestorSesiones.listar`, `guardar` |
+| `PATCH /api/sesiones/{id}`, `DELETE /api/sesiones/{id}` (204) | `sesiones.renombrar`, `sesiones.borrar` | `GestorSesiones.renombrar`, `borrar` |
+| `GET /api/sesiones/{id}/archivo` | `sesiones.exportar` | `GestorSesiones.exportar`; `Content-Disposition` con `<nombre>.sesion.json` |
+| `POST /api/sesiones/importar` (201) | `sesiones.importar` (`async`) | Lee el cuerpo por partes con tope de 1 MB y valida con `ContenidoSesion`; llama a `GestorSesiones.importar` |
+| `POST /api/sesiones/{id}/abrir` | `sesiones.abrir` | `GestorSesiones.abrir` |
 | `GET /` y `/assets/*` | en `main.py` | `index.html` con el token y archivos estáticos |
 
 Constantes de las rutas: `PASO` (parámetro `paso` con `ge=0` y `le=MAX_PASOS`) y `ID` (id de conexión de 1 a 64 caracteres) en `dataset.py` y `conexiones.py`; `TIPOS_DE_ARCHIVO` en `exportar.py` (documenta los tres tipos de contenido en el OpenAPI). Los helpers `_config`, `_gestor` leen de `request.app.state`.

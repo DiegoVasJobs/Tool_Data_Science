@@ -1430,3 +1430,40 @@ button.orden {
     justify-content: start;
   }
 }
+
+/* ---------- Sesiones guardadas ---------- */
+
+/* «Descargar datos» y «Guardar sesión» en una fila; en celular, una debajo de la otra. */
+.barra-datos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--espacio-3) var(--espacio-5);
+  margin-bottom: var(--espacio-4);
+}
+
+.barra-datos .descarga-datos {
+  margin-bottom: 0;
+}
+
+.guardar-sesion {
+  display: grid;
+  gap: var(--espacio-2);
+  /* Alinea con el botón «Descargar datos», que tiene una etiqueta encima. */
+  align-self: flex-end;
+  min-width: 0;
+}
+
+.formulario-sesion {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espacio-2);
+  padding: var(--espacio-3);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  min-width: 0;
+}
+
+.guardar-sesion .aviso-panel:empty {
+  display: none;
+}

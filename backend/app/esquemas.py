@@ -372,6 +372,7 @@ class SesionAbierta(BaseModel):
     info: InfoDataset = Field(description="El origen abierto (como al abrir un archivo o tabla)")
     aplicados: int = Field(description="Pasos que se aplicaron, en orden")
     total: int = Field(description="Pasos que tenía la sesión")
+    origen: OrigenSesion = Field(description="Lo que se abrió, con la hoja o tabla real")
     aviso: str | None = Field(
         default=None,
         description="Si un paso no se pudo aplicar: cuál y por qué, en una frase",

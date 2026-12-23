@@ -439,6 +439,11 @@ Los servicios hacen el trabajo. No conocen HTTP.
 - `TIPOS`: el tipo de contenido de cada formato.
 - `SEGUNDOS_MAX_ENVIO` = 600 y `MINUTOS_RESTO` = 15: tiempo máximo de la descarga, y antigüedad desde la cual una carpeta de exportación se considera sobrante de una ejecución cortada.
 
+**`sesiones.py`**: guarda y reabre «sesiones». Una sesión es una receta: qué archivo o tabla se abrió y la lista de pasos, sin los datos ni las contraseñas. Cada una es un archivo `.json` en `datos/.tds/sesiones/`, con un nombre al azar.
+- `guardar()`, `listar()`, `renombrar()` y `borrar()`: lo que dicen. Si un archivo de la carpeta está dañado, la lista lo omite.
+- `exportar()` e `importar()`: sacan y meten la receta como archivo, para llevarla a otra computadora. Al importar no se comprueba nada del origen: se comprueba al abrir.
+- `abrir()`: vuelve a abrir el archivo (solo dentro de las carpetas permitidas) o la tabla de la base, y repite los pasos en orden. Si un paso ya no funciona (por ejemplo, el archivo cambió), se detiene y avisa cuántos pasos se aplicaron y por qué falló el siguiente.
+
 **`formato.py`**: `miles()` escribe un entero con punto de miles desde 5 cifras (`10.000`), igual que la interfaz.
 
 ### 4.7 Backend: rutas (`backend/app/api/`)
@@ -600,6 +605,9 @@ Un **componente** es una pieza de pantalla. Los datos que recibe se llaman **pro
 
 - **`Estado.tsx`**: tres piezas de estado. `Cargando` muestra «Cargando…» con una rueda decorativa. `MensajeError` muestra el error y el botón «Intentar de nuevo» (no si es error 401, porque recargar no ayuda). `Vacio` muestra un texto cuando no hay datos. `AvisoTardanza` aparece solo si una carga pasa de 1 segundo y explica que puede llevar unos segundos.
 - **`PanelArchivos.tsx`**: la lista de archivos del lateral. Cada archivo es un botón que muestra carpeta, formato y tamaño. `SelectorHoja` pide las hojas o tablas de un archivo y las ofrece antes de abrir. `FORMATO` traduce la extensión a un nombre legible.
+- **`PanelSesiones.tsx`**: la sección «Sesiones»: lista de sesiones guardadas con «Abrir», «Renombrar», «Exportar» y «Borrar» (con confirmación), y el botón «Importar sesión». Lleva el foco al lugar correcto después de cada acción.
+- **`GuardarSesion.tsx`**: el botón «Guardar sesión» que pide un nombre y guarda lo abierto con sus pasos.
+- **`lib/sesiones.ts`**: funciones simples: valida el nombre, comprueba que el archivo importado no pase de 1 MB y arma los textos de la lista.
 - **`PanelBasesDatos.tsx`**: la sección «Bases de datos»: lista de conexiones, botón «Nueva conexión», confirmación de borrado y aviso del resultado. Lleva el foco al lugar correcto después de cada acción.
 - **`FormularioConexion.tsx`**: formulario para crear una conexión. Guarda la contraseña solo en memoria mientras el formulario está abierto y la borra al guardar o cancelar. `validar()` revisa todos los campos, `probar()` y `guardar()` envían al servidor.
 - **`TablasConexion.tsx`**: lista de tablas de una conexión con buscador, y opciones «Toda la tabla» o «Una parte». `MAXIMO_VISIBLES` = 300 es el máximo de tablas dibujadas a la vez, para que la lista no se vuelva lenta. `RETARDO_CONTEO_MS` = 400 es la espera antes de actualizar el conteo anunciado.

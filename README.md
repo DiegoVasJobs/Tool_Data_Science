@@ -14,6 +14,7 @@ Herramienta local de análisis de datos para abrir un archivo o una tabla de una
 - [Conectarse a bases en servidores](#bases-de-datos): PostgreSQL, MySQL o MariaDB y SQL Server, en solo lectura y con la contraseña en el almacén de credenciales de Windows.
 - [Ver la tabla, el perfil y los gráficos](#tabla-perfil-y-gráficos): tabla paginada y ordenable en el servidor, perfil por columna, barras, líneas, dispersión e histograma.
 - [Seguir el viaje de los datos](#el-viaje-de-los-datos): siete tipos de paso, diagrama del recorrido y gráfico de flujo (Sankey) de las filas que pasan por cada paso.
+- [Guardar y reabrir sesiones](#sesiones-guardadas): lo abierto y sus pasos quedan en una lista para retomarlos después; se pueden exportar e importar como archivo.
 - [Exportar](#exportar): los datos de cualquier paso (CSV, Parquet o Excel), los gráficos (PNG o SVG) y el viaje como un script de Python que lo repite sin la herramienta.
 
 ## Capturas
@@ -143,6 +144,16 @@ En la pestaña «Viaje» hay:
 
 **Seguridad de los pasos:** no hay SQL escrito por la persona usuaria; cada paso es un formulario con campos cerrados. Las columnas se validan contra las del paso anterior y se citan como identificadores. Como una vista de DuckDB no acepta parámetros, los valores se escriben como literales con una sola función (`literal()`, en `backend/app/dominio/sql.py`) que tiene pruebas de inyección. Además, la conexión sigue bloqueada: aunque una inyección pasara, no puede leer ni escribir archivos. Ver [ADR 0005](docs/decisiones/0005-pasos-como-vistas.md).
 
+### Sesiones guardadas
+
+![Sesión «Ventas por región» reabierta en escritorio: panel «Sesiones» con dos sesiones (de un CSV y de una hoja de Excel), botón «Guardar sesión» junto a «Descargar datos» y el viaje con sus dos pasos](docs/capturas/escritorio-sesiones.png)
+
+- **Guardar sesión** (junto a «Descargar datos») guarda con un nombre **qué se abrió y qué pasos se aplicaron**. No guarda los datos ni contraseñas: es una receta. En un Excel o una base, guarda la hoja o tabla que realmente se abrió.
+- El panel **Sesiones** las lista con su origen, cantidad de pasos y fecha, y permite **Abrir**, **Renombrar**, **Exportar** (archivo `.json`) y **Borrar** (con confirmación). **Importar sesión** agrega un archivo exportado, por ejemplo desde otra computadora.
+- **Abrir** vuelve a abrir el archivo o la tabla y aplica los pasos en orden. Si el archivo cambió y un paso ya no se puede aplicar, se detiene ahí, conserva los anteriores y lo dice en una frase («Se aplicaron 2 de 3 pasos; el paso 3 (…) no se pudo aplicar: …»).
+- Se guardan en `datos/.tds/sesiones/`, en la computadora, nunca en el repositorio. Hasta 500 sesiones.
+- **Al importar** se valida todo: el archivo no puede tener más de 1 MB ni campos desconocidos, y al abrirlo la ruta tiene que estar dentro de las carpetas permitidas y la conexión tiene que existir. Ver [ADR 0006](docs/decisiones/0006-sesiones-guardadas.md).
+
 ### Exportar
 
 | Qué | Cómo | Dónde se genera |
@@ -227,6 +238,7 @@ El navegador solo habla con el servidor local. Los conectores copian los datos a
 - [ADR 0003: abrir archivos por ruta](docs/decisiones/0003-abrir-archivos.md): sin subida: abrir 1 GB por ruta tardó 0,4 s frente a 2,5 a 19 s subiéndolo, y la subida multipart deja una copia de los datos en `%TEMP%`; protección contra páginas web abiertas en el mismo navegador.
 - [ADR 0004: bases de datos en servidores](docs/decisiones/0004-bases-de-datos.md): SQLAlchemy con un driver por motor, copia por lotes a DuckDB (no se carga la tabla entera en memoria), solo lectura por motor y contraseña en el almacén de Windows (nunca en archivos).
 - [ADR 0005: pasos como vistas encadenadas](docs/decisiones/0005-pasos-como-vistas.md) (aceptada): cada transformación es una vista de DuckDB sobre la anterior: no copia datos, deshacer es borrar una vista y no hay SQL libre.
+- [ADR 0006: sesiones guardadas como recetas](docs/decisiones/0006-sesiones-guardadas.md): se guarda qué se abrió y qué pasos se aplicaron, no los datos; reabrir usa los mismos caminos y validaciones que la interfaz.
 - [Spike 01](spikes/01-motor-datos/README.md): se compararon pandas, pandas con pyarrow, Polars (lazy y en memoria) y DuckDB (vista y tabla) con 100 mil, 1 millón y 10 millones de filas y un tope de 2.000 MB. **Solo DuckDB con tabla de trabajo cumplió todos los criterios**: con 10 millones de filas en CSV calcula el perfil completo en 3,05 s (mediana de 3 repeticiones), mientras que pandas, con o sin pyarrow, superó el tope en las 12 repeticiones.
 
 ## Seguridad
@@ -302,6 +314,9 @@ Versión 1.0.0 publicada en `main` el 2026-12-23.
 | Final | Auditoría completa (seguridad, accesibilidad y rendimiento), con todo lo encontrado corregido | Hecha |
 | v1.0.0 | PR #8 de `dev` a `main` y etiqueta `v1.0.0` | Publicada |
 | Mejoras | Cortar en el servidor las consultas canceladas; aviso cuando un cálculo tarda; `httpx2` en las pruebas | Unidas en `dev` |
+| 6 | Sesiones guardadas: guardar, reabrir, renombrar, exportar e importar | En la rama `feat/fase-6-sesiones` |
+| 7 | Consultas SQL escritas a mano como un paso del viaje | Planificada |
+| 8 | Uso desde el celular con Tailscale y dispositivos emparejados; subir archivos | Planificada |
 
 Límites conocidos: un solo archivo abierto a la vez; Windows como sistema de uso (el almacén de credenciales es el de Windows); una persona por equipo (ver [Seguridad](#seguridad)). Ideas que no están hechas: ventana propia, guardar y reabrir sesiones y consultas SQL escritas a mano. El plan y el registro de trabajo son archivos locales; el repositorio versiona los README, los ADR y la [guía del proyecto](docs/guia/README.md) (técnica y en lenguaje simple).
 

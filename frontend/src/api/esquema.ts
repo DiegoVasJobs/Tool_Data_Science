@@ -1055,6 +1055,11 @@ export interface components {
              */
             total: number;
             /**
+             * Origen
+             * @description Lo que se abrió, con la hoja o tabla real
+             */
+            origen: components["schemas"]["OrigenArchivo"] | components["schemas"]["OrigenBD"];
+            /**
              * Aviso
              * @description Si un paso no se pudo aplicar: cuál y por qué, en una frase
              */
