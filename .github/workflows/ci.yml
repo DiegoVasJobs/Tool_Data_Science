@@ -51,6 +51,40 @@ jobs:
       - run: |
           "$RUNNER_TEMP/venv-audit/bin/pip-audit" --no-deps --disable-pip --strict -r "$RUNNER_TEMP/requirements-audit.txt"
 
+  bases-datos:
+    name: bases-datos
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          working-directory: backend
+      - run: uv sync --locked
+      # Instala la extensión `excel` de DuckDB (la misma preparación del job backend).
+      - run: uv run python -m app.preparar
+      # Contraseña al azar de esta corrida (con mayúscula, minúscula, número y símbolo, como pide
+      # SQL Server). Se enmascara en los logs antes de guardarla para los pasos siguientes.
+      - name: Generar la contraseña de las bases de prueba
+        run: |
+          P="$(python3 -c "import secrets; print('Aa1-' + secrets.token_hex(12))")"
+          echo "::add-mask::$P"
+          echo "TDS_PRUEBA_CONTRASENA=$P" >> "$GITHUB_ENV"
+      - name: Levantar PostgreSQL, MariaDB y SQL Server
+        working-directory: .
+        run: docker compose -f docker/bd-pruebas.yml up -d --wait --wait-timeout 600
+      - run: uv run pytest -m bd -v
+      - name: Bajar los contenedores
+        if: always()
+        working-directory: .
+        run: docker compose -f docker/bd-pruebas.yml down -v --remove-orphans
+
   frontend:
     name: frontend
     runs-on: ubuntu-latest

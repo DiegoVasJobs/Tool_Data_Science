@@ -3,7 +3,6 @@
 from fastapi import APIRouter, Query, Request
 
 from app.conectores import archivos
-from app.errores import SinImplementar
 from app.esquemas import (
     MAX_CANTIDAD_FILAS,
     AbrirDataset,
@@ -17,6 +16,7 @@ from app.esquemas import (
     TipoGrafico,
     respuestas_error,
 )
+from app.servicios.conexiones import GestorConexiones
 from app.servicios.dataset import GestorDataset
 
 router = APIRouter(prefix="/api/dataset", tags=["dataset"])
@@ -39,7 +39,9 @@ def abrir(request: Request, cuerpo: AbrirDataset) -> InfoDataset:
 @router.post("/bd", response_model=InfoDataset, responses=ERRORES_BD)
 def abrir_bd(request: Request, cuerpo: AbrirTablaBD) -> InfoDataset:
     """Copia una tabla de una base de datos (toda o sus primeras filas) y la abre."""
-    raise SinImplementar()
+    conexiones: GestorConexiones = request.app.state.conexiones
+    nombre, tabla, cargar = conexiones.preparar_carga(cuerpo)
+    return _gestor(request).abrir_bd(nombre, tabla, cargar)
 
 
 @router.get("", response_model=InfoDataset, responses=ERRORES)

@@ -11,6 +11,7 @@ from app.api import archivos, conexiones, dataset
 from app.config import Config
 from app.errores import ErrorUsuario
 from app.seguridad.middleware import ProteccionLocal
+from app.servicios.conexiones import GestorConexiones
 from app.servicios.dataset import GestorDataset
 
 MARCA_TOKEN = "%TDS_TOKEN%"  # noqa: S105 (marca que se reemplaza, no un secreto)
@@ -39,6 +40,7 @@ def crear_app(config: Config) -> FastAPI:
     )
     app.state.config = config
     app.state.gestor = gestor
+    app.state.conexiones = GestorConexiones(config)
 
     @app.exception_handler(ErrorUsuario)
     async def error_usuario(_: Request, error: ErrorUsuario) -> JSONResponse:
