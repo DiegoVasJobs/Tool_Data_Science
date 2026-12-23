@@ -32,14 +32,25 @@ export function nombreDescarga(archivo: string, sufijo: string, extension: strin
 /** Convierte una URL `data:` en base64 (la que da ECharts) en un Blob, sin usar `fetch` (la CSP no lo permite). */
 export function blobDeDataUrl(url: string): Blob {
   const coincide = /^data:([^;,]+);base64,(.*)$/s.exec(url)
-  if (!coincide) throw new Error('Formato de imagen no válido.')
+  if (!coincide) throw new ErrorDescarga('Formato de imagen no válido.')
   const binario = atob(coincide[2])
   const bytes = new Uint8Array(binario.length)
   for (let i = 0; i < binario.length; i++) bytes[i] = binario.charCodeAt(i)
   return new Blob([bytes], { type: coincide[1] })
 }
 
-/** Guarda un Blob con un enlace `blob:` que se crea y se libera al momento. */
+/** Error con un mensaje propio, pensado para mostrarse tal cual a la persona usuaria. */
+export class ErrorDescarga extends Error {
+  constructor(mensaje: string) {
+    super(mensaje)
+    this.name = 'ErrorDescarga'
+  }
+}
+
+/** Tiempo que el enlace `blob:` sigue vivo después del clic: algunos navegadores leen el Blob mientras descargan. */
+export const RETRASO_REVOCAR_MS = 10_000
+
+/** Guarda un Blob con un enlace `blob:` que se crea al momento y se libera pasado `RETRASO_REVOCAR_MS`. */
 export function guardarArchivo(blob: Blob, nombre: string): void {
   const url = URL.createObjectURL(blob)
   const enlace = document.createElement('a')
@@ -49,8 +60,8 @@ export function guardarArchivo(blob: Blob, nombre: string): void {
   document.body.append(enlace)
   enlace.click()
   enlace.remove()
-  // Se libera después del clic: el navegador ya tomó la referencia para iniciar la descarga.
-  setTimeout(() => URL.revokeObjectURL(url), 0)
+  // El temporizador se dispara una sola vez y no depende de ningún componente.
+  setTimeout(() => URL.revokeObjectURL(url), RETRASO_REVOCAR_MS)
 }
 
 /** Lo que un gráfico sabe entregar para guardarse; `fondo` es el color de la superficie. */

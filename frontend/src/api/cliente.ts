@@ -105,8 +105,9 @@ async function pedirArchivo(
   ruta: string,
   consulta: Consulta,
   nombreAlterno: string,
+  senal?: AbortSignal,
 ): Promise<{ blob: Blob; nombre: string }> {
-  const respuesta = await pedirRespuesta(ruta, { consulta })
+  const respuesta = await pedirRespuesta(ruta, { consulta, senal })
   const nombre = nombreDeContentDisposition(respuesta.headers.get('Content-Disposition')) ?? nombreAlterno
   return { blob: await respuesta.blob(), nombre }
 }
@@ -144,8 +145,8 @@ export const api = {
   deshacerPaso: () => pedir<Viaje>('/api/pasos/ultimo', { metodo: 'DELETE' }),
   quitarPasos: () => pedir<Viaje>('/api/pasos', { metodo: 'DELETE' }),
   /** Script de Python que repite el viaje hasta el paso `paso` (sin valor, el último). */
-  script: (paso?: number) => pedir<ScriptPython>('/api/pasos/script', { consulta: { paso } }),
+  script: (paso?: number, senal?: AbortSignal) => pedir<ScriptPython>('/api/pasos/script', { consulta: { paso }, senal }),
   /** Filas del paso `paso` (0 = origen; sin valor, el último) como archivo para guardar. */
-  exportar: (formato: FormatoExportacion, paso: number | undefined, nombreAlterno: string) =>
-    pedirArchivo('/api/exportar', { formato, paso }, nombreAlterno),
+  exportar: (formato: FormatoExportacion, paso: number | undefined, nombreAlterno: string, senal?: AbortSignal) =>
+    pedirArchivo('/api/exportar', { formato, paso }, nombreAlterno, senal),
 }

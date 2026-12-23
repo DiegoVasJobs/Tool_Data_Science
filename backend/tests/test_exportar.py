@@ -3,8 +3,11 @@
 Todos los datos son ficticios y se crean en `tmp_path`.
 """
 
+import csv
 import dataclasses
 import datetime
+import io
+import os
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -301,7 +304,7 @@ def test_exportar_no_desbloquea_la_conexion_principal(
     g = hacer_gestor(config)
     escribir_csv(TABLA, config.carpetas[0] / "t.csv")
     g.abrir(config.carpetas[0] / "t.csv", None)
-    g.exportar("csv", 0)
+    g.exportar("csv", 0).terminar()
     assert g._con is not None
     destino = str(tmp_path / "fuera.csv").replace("'", "''")
     with pytest.raises(duckdb.Error):
@@ -363,9 +366,9 @@ def test_solo_una_exportacion_a_la_vez(
     finally:
         soltar.set()
         hilo.join(timeout=30)
-    modulo_exportar.borrar_salida(resultado[0].carpeta)
+    resultado[0].terminar()
     # Cuando termina, se puede volver a exportar.
-    modulo_exportar.borrar_salida(g.exportar("csv", 0).carpeta)
+    g.exportar("csv", 0).terminar()
 
 
 # --- tiempo máximo y cancelación -------------------------------------------------------------
@@ -393,7 +396,7 @@ def test_la_exportacion_tiene_tiempo_maximo(
     assert g._cursores == {}
     assert not list(modulo_exportar.carpeta_exportar(config).glob("*"))
     monkeypatch.undo()
-    modulo_exportar.borrar_salida(g.exportar("csv", 0).carpeta)  # sigue funcionando
+    g.exportar("csv", 0).terminar()  # sigue funcionando
 
 
 @pytest.mark.parametrize("accion", ["cerrar", "abrir", "deshacer"])
@@ -468,3 +471,136 @@ def test_el_tiempo_maximo_corta_una_escritura_real_sin_dejar_archivos(
     assert g._cursores == {}
     assert not list(modulo_exportar.carpeta_exportar(config).glob("*"))
     assert g.filas(0, 3, None, "asc").total == 15_000_000  # la tabla sigue respondiendo
+
+
+# --- el cupo dura hasta borrar la carpeta (O-3) ------------------------------------------------
+
+
+def _abrir_t(config: Config, hacer_gestor: Callable[..., GestorDataset]) -> GestorDataset:
+    g = hacer_gestor(config)
+    escribir_csv(TABLA, config.carpetas[0] / "t.csv")
+    g.abrir(config.carpetas[0] / "t.csv", None)
+    return g
+
+
+def test_el_cupo_se_mantiene_hasta_terminar_y_terminar_es_idempotente(
+    config: Config, hacer_gestor: Callable[..., GestorDataset]
+) -> None:
+    g = _abrir_t(config, hacer_gestor)
+    archivo = g.exportar("csv", 0)
+    assert archivo.ruta.exists()
+    with pytest.raises(Ocupado):
+        g.exportar("csv", 0)  # el archivo sigue sin borrarse: el cupo sigue tomado
+    archivo.terminar()
+    archivo.terminar()  # repetirlo no libera un segundo cupo
+    assert not archivo.carpeta.exists()
+    primero = g.exportar("csv", 0)
+    with pytest.raises(Ocupado):
+        g.exportar("csv", 0)
+    primero.terminar()
+
+
+def test_un_envio_colgado_no_retiene_el_cupo_para_siempre(
+    config: Config, hacer_gestor: Callable[..., GestorDataset], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(modulo_exportar, "SEGUNDOS_MAX_ENVIO", 0.2)
+    g = _abrir_t(config, hacer_gestor)
+    archivo = g.exportar("csv", 0)  # nadie lo envía ni lo termina
+    limite = time.monotonic() + 10
+    while archivo.carpeta.exists() and time.monotonic() < limite:
+        time.sleep(0.05)
+    assert not archivo.carpeta.exists()
+    g.exportar("csv", 0).terminar()  # el cupo se liberó
+
+
+def test_al_exportar_se_borran_las_carpetas_viejas_y_no_las_recientes(
+    config: Config, hacer_gestor: Callable[..., GestorDataset]
+) -> None:
+    g = _abrir_t(config, hacer_gestor)
+    carpeta = modulo_exportar.carpeta_exportar(config)
+    viejo, reciente, ajeno = (carpeta / n for n in ("exportar_viejo", "exportar_nuevo", "otra"))
+    for d in (viejo, reciente, ajeno):
+        d.mkdir(parents=True)
+        (d / "datos.csv").write_text("a", encoding="utf-8")
+    antes = time.time() - (modulo_exportar.MINUTOS_RESTO + 1) * 60
+    os.utime(viejo, (antes, antes))
+    os.utime(ajeno, (antes, antes))
+    g.exportar("csv", 0).terminar()
+    assert not viejo.exists()
+    assert reciente.exists()
+    assert ajeno.exists()  # solo se tocan las carpetas `exportar_*`
+
+
+# --- validar antes de tomar el cupo (O-5) ------------------------------------------------------
+
+
+def test_sin_archivo_o_con_un_paso_inexistente_no_se_toma_el_cupo_ni_se_crea_nada(
+    config: Config, hacer_gestor: Callable[..., GestorDataset], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_debe_llamarse(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("se preparó la exportación antes de validar")
+
+    monkeypatch.setattr(modulo_exportar, "reservar_salida", no_debe_llamarse)
+    monkeypatch.setattr(modulo_exportar, "abrir_escritor", no_debe_llamarse)
+    g = hacer_gestor(config)
+    with pytest.raises(SinDataset):
+        g.exportar("csv", None)
+    escribir_csv(TABLA, config.carpetas[0] / "t.csv")
+    g.abrir(config.carpetas[0] / "t.csv", None)
+    with pytest.raises(ParametroInvalido):
+        g.exportar("csv", 3)
+    assert not modulo_exportar.carpeta_exportar(config).exists()
+    monkeypatch.undo()
+    g.exportar("csv", 0).terminar()  # el cupo no quedó tomado
+
+
+# --- inyección de fórmulas en el CSV (S-1) -----------------------------------------------------
+
+PELIGROSOS = ['=HYPERLINK("http://ejemplo.invalido","x")', "@SUM(1)", "-5", "+1", "\t=1", "\r=1"]
+
+
+def _tabla_con_formulas() -> dict[str, list[Any]]:
+    return {
+        "id": list(range(1, 9)),
+        "texto": [*PELIGROSOS, "hola", "a-b=c"],
+        "n": [-5, 5, 0, 3, -1, 7, 8, -9],
+    }
+
+
+def test_el_csv_neutraliza_las_formulas_solo_en_las_columnas_de_texto(
+    cliente: TestClient, config: Config
+) -> None:
+    escribir_csv(_tabla_con_formulas(), config.carpetas[0] / "f.csv")
+    assert cliente.post("/api/dataset", json={"archivo_id": "0/f.csv"}).status_code == 200
+    r = cliente.get("/api/exportar", params={"formato": "csv", "paso": 0})
+    assert r.status_code == 200
+    filas = list(csv.reader(io.StringIO(r.text, newline="")))
+    assert filas[0] == ["id", "texto", "n"]
+    por_id = {int(f[0]): f for f in filas[1:]}
+    esperado = [f"'{p}" for p in PELIGROSOS] + ["hola", "a-b=c"]  # solo si empieza por el peligro
+    assert [por_id[i][1] for i in range(1, 9)] == esperado
+    assert [por_id[i][2] for i in range(1, 9)] == ["-5", "5", "0", "3", "-1", "7", "8", "-9"]
+
+
+def test_parquet_no_cambia_los_valores_de_texto(
+    cliente: TestClient, config: Config, tmp_path: Path
+) -> None:
+    escribir_csv(_tabla_con_formulas(), config.carpetas[0] / "f.csv")
+    cliente.post("/api/dataset", json={"archivo_id": "0/f.csv"})
+    r = cliente.get("/api/exportar", params={"formato": "parquet", "paso": 0})
+    _, _, filas = _leer_de_vuelta(_guardar(tmp_path, r.content, "parquet"), "parquet")
+    assert [f[1] for f in filas] == [*PELIGROSOS, "hola", "a-b=c"]
+
+
+def test_el_csv_neutraliza_tambien_los_nombres_de_columna_peligrosos(
+    cliente: TestClient, config: Config
+) -> None:
+    """El encabezado del CSV también es una celda que una hoja de cálculo puede evaluar."""
+    escribir_csv(
+        {"=suma": [1, 2], "@total": ["a", "b"], "normal": [3, 4]}, config.carpetas[0] / "c.csv"
+    )
+    assert cliente.post("/api/dataset", json={"archivo_id": "0/c.csv"}).status_code == 200
+    r = cliente.get("/api/exportar", params={"formato": "csv", "paso": 0})
+    assert r.status_code == 200
+    encabezado = next(csv.reader(io.StringIO(r.text, newline="")))
+    assert encabezado == ["'=suma", "'@total", "normal"]

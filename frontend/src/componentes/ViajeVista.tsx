@@ -3,6 +3,7 @@ import { api, type ErrorApi } from '../api/cliente.ts'
 import type { InfoArchivo, InfoPaso, Paso, Viaje } from '../api/tipos.ts'
 import { useAnunciar } from '../hooks/useAnunciar.ts'
 import { useDescarga } from '../hooks/useDescarga.ts'
+import { limpiarNombre } from '../lib/descarga.ts'
 import { ETIQUETA_TIPO, formatearEntero, textoColumnas, textoFilas } from '../lib/formato.ts'
 import { cambioDeFilas, construirDiagrama, formaDelPaso } from '../lib/viaje.ts'
 import { Cargando, MensajeError, Vacio } from './Estado.tsx'
@@ -121,9 +122,9 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
 
   function descargarScript() {
     if (descargaScript.ocupado) return Promise.resolve()
-    return descargaScript.descargar(async () => {
-      const { nombre_archivo, contenido } = await api.script(elegido)
-      return { blob: new Blob([contenido], { type: 'text/x-python' }), nombre: nombre_archivo }
+    return descargaScript.descargar(async (senal) => {
+      const { nombre_archivo, contenido } = await api.script(elegido, senal)
+      return { blob: new Blob([contenido], { type: 'text/x-python' }), nombre: limpiarNombre(nombre_archivo) }
     })
   }
 

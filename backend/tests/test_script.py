@@ -7,6 +7,7 @@ de las pruebas, en un subproceso con tiempo máximo y en una carpeta vacía.
 import ast
 import dataclasses
 import os
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
@@ -62,10 +63,19 @@ def hacer_gestor() -> Iterator[Callable[..., GestorDataset]]:
 
 
 def ejecutar(
-    script: ScriptPython, carpeta: Path, entorno: dict[str, str] | None = None
+    script: ScriptPython,
+    carpeta: Path,
+    entorno: dict[str, str] | None = None,
+    datos: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Ejecuta el script en `carpeta` (vacía); lo que escriba con rutas relativas queda ahí."""
+    """Ejecuta el script en `carpeta` (vacía); lo que escriba con rutas relativas queda ahí.
+
+    `datos` es la carpeta permitida: se copia dentro de `carpeta` con su mismo nombre, porque el
+    script lee sus archivos con rutas relativas a la carpeta que la contiene (S-2).
+    """
     carpeta.mkdir(parents=True, exist_ok=True)
+    if datos is not None:
+        shutil.copytree(datos, carpeta / datos.name)
     codigo = carpeta.parent / f"{carpeta.name}_codigo" / script.nombre_archivo
     codigo.parent.mkdir(parents=True, exist_ok=True)
     codigo.write_text(script.contenido, encoding="utf-8")
@@ -105,7 +115,7 @@ def _filas_herramienta(g: GestorDataset, paso: int) -> tuple[list[str], list[tup
 
 def comparar(g: GestorDataset, paso: int, carpeta: Path, **ejecucion: Any) -> None:
     """Ejecuta el script hasta `paso` y compara su CSV con las filas que muestra la herramienta."""
-    resultado = ejecutar(g.script(paso), carpeta, **ejecucion)
+    resultado = ejecutar(g.script(paso), carpeta, datos=g.config.carpetas[0], **ejecucion)
     assert resultado.returncode == 0, resultado.stderr
     _, esperado = _filas_herramienta(g, paso)
     assert _filas_csv(_csv_de_salida(carpeta)) == esperado
@@ -288,6 +298,21 @@ def test_la_union_con_otros_formatos_y_tablas_se_repite_en_el_script(
         )
         assert g.viaje().pasos[0].filas_despues > 0
         comparar(g, 1, tmp_path / f"union_{nombre}")
+
+
+def test_el_script_no_lleva_la_ruta_absoluta_del_equipo(
+    config: Config, hacer_gestor: Callable[..., GestorDataset], tmp_path: Path
+) -> None:
+    g = hacer_gestor(config)
+    g.abrir(_archivos_de_la_cadena(config), None)
+    g.agregar_paso(CADENA[5])  # la unión con clientes.csv
+    texto = g.script(None).contenido
+    for absoluta in (str(tmp_path), tmp_path.as_posix(), repr(str(tmp_path))[1:-1]):
+        assert absoluta not in texto
+    assert "ARCHIVO = 'datos/ventas.csv'" in texto  # relativa a la carpeta que contiene `datos`
+    assert "ARCHIVO_PASO_1 = 'datos/clientes.csv'" in texto
+    assert "carpeta que contiene" in texto  # el encabezado explica desde dónde ejecutarlo
+    comparar(g, 1, tmp_path / "relativa")  # y el script sigue ejecutándose
 
 
 # --- origen: base de datos ---------------------------------------------------------------------
@@ -518,7 +543,7 @@ def test_la_ruta_del_script(cliente: TestClient, config: Config, tmp_path: Path)
     assert set(cuerpo) == {"nombre_archivo", "contenido"}
     assert cuerpo["nombre_archivo"] == "viaje_ventas.py"
     guion = ScriptPython(**cuerpo)
-    resultado = ejecutar(guion, tmp_path / "api")
+    resultado = ejecutar(guion, tmp_path / "api", datos=config.carpetas[0])
     assert resultado.returncode == 0, resultado.stderr
     assert len(_filas_csv(_csv_de_salida(tmp_path / "api"))) == 4
     r0 = cliente.get("/api/pasos/script", params={"paso": 0})
@@ -531,3 +556,13 @@ def test_la_ruta_del_script(cliente: TestClient, config: Config, tmp_path: Path)
 def test_el_script_exige_el_token(config: Config) -> None:
     with TestClient(crear_app(config), base_url=f"http://127.0.0.1:{config.puerto}") as c:
         assert c.get("/api/pasos/script").status_code == 401
+
+
+# --- los dos cargadores de formato dicen lo mismo (O-4) ---------------------------------------
+
+
+def test_los_lectores_y_las_extensiones_del_script_coinciden_con_los_del_cargador() -> None:
+    from app.conectores import cargar
+
+    assert dominio_script._LECTORES == dict(cargar._LECTORES)  # noqa: SLF001
+    assert dominio_script._EXTENSIONES == frozenset(cargar.FORMATOS)  # noqa: SLF001

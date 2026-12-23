@@ -498,4 +498,23 @@ describe('Descargar script de Python', () => {
     void llamadas
     vi.restoreAllMocks()
   })
+
+  it('limpia el nombre del servidor antes de guardar', async () => {
+    const guardados: string[] = []
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:prueba', revokeObjectURL: vi.fn() }))
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      guardados.push(this.download)
+    })
+    servidor()
+    const base = (globalThis.fetch as typeof fetch).bind(globalThis)
+    vi.stubGlobal('fetch', (entrada: RequestInfo | URL, init?: RequestInit) =>
+      String(entrada).startsWith('/api/pasos/script')
+        ? Promise.resolve(json({ nombre_archivo: '..\\x/viaje.py', contenido: 'print(1)\n' }))
+        : base(entrada, init),
+    )
+    await abrirYIrAViaje()
+    fireEvent.click(screen.getByRole('button', { name: 'Descargar script de Python' }))
+    await waitFor(() => expect(guardados).toEqual(['.._x_viaje.py']))
+    vi.restoreAllMocks()
+  })
 })

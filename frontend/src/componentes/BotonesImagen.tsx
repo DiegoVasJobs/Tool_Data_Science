@@ -1,7 +1,7 @@
 import type { RefObject } from 'react'
 import { useDescarga } from '../hooks/useDescarga.ts'
 import { usePaleta } from '../hooks/usePaleta.ts'
-import { blobDeDataUrl, nombreDescarga, type ExportadorGrafico } from '../lib/descarga.ts'
+import { blobDeDataUrl, ErrorDescarga, nombreDescarga, type ExportadorGrafico } from '../lib/descarga.ts'
 import { MensajeError } from './Estado.tsx'
 
 /** Botones para guardar el gráfico visible como PNG o SVG. `nombreBase` es el archivo de origen; `tipo`, el gráfico. */
@@ -21,7 +21,7 @@ export function BotonesImagen({
     if (ocupado) return
     void descargar(async () => {
       const lienzo = exportador.current
-      if (!lienzo) throw new Error('El gráfico todavía no está listo. Espere un momento e intente de nuevo.')
+      if (!lienzo) throw new ErrorDescarga('El gráfico todavía no está listo. Espere un momento e intente de nuevo.')
       const blob =
         extension === 'png'
           ? blobDeDataUrl(lienzo.png(superficie))

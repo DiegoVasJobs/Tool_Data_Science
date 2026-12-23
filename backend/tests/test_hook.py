@@ -361,3 +361,72 @@ def test_no_usa_un_python_que_este_dentro_del_repositorio(tmp_path: Path) -> Non
     assert not (repo / "hook_engannado.txt").exists()
     # Con el Python real del sistema la revisión se hace y encuentra el nombre.
     assert resultado.returncode == 1, resultado.stdout + resultado.stderr
+
+
+# S-3 y S-4 (auditoría completa): secretos y carpetas locales en subcarpetas, y claves por nombre.
+# Los nombres son solo datos de la prueba: no son archivos de este repositorio.
+@pytest.mark.parametrize(
+    "nombre",
+    [
+        "backend/.env.local",
+        "frontend/.env.production",
+        "backend/.env",
+        "docs/CREDENCIALES.md",
+        "a/privado/x.txt",
+        "backend/datos/x.txt",
+        "clave.pem",
+        "sub/certificado.PFX",
+        "sub/clave.key",
+        "almacen.p12",
+        "id_rsa",
+        "sub/id_rsa.pub",
+        ".tds/conexiones.json",
+        "datos_ejemplo/.tds/conexiones.json",
+        "backend/datos_ejemplo/.tds/conexiones.json",
+        ".tmp_duckdb_exportar/x.txt",
+        "datos_ejemplo/.tmp_duckdb_exportar/x.txt",
+        "datos_ejemplo/.tmp_duckdb_desechable/x.txt",
+    ],
+)
+def test_bloquea_secretos_y_carpetas_locales_en_subcarpetas(tmp_path: Path, nombre: str) -> None:
+    resultado = _correr_hook(tmp_path, {nombre: b"x\n"})
+    assert resultado.returncode == 1, resultado.stdout + resultado.stderr
+    assert f"BLOQUEADO: {nombre}" in resultado.stdout
+
+
+@pytest.mark.parametrize(
+    "nombre",
+    [
+        "frontend/.env.example",
+        "backend/app/datos_utiles.py",
+        "backend/privado_no.py",
+        "docs/llaves.md",
+        "datos_ejemplo/README.txt",
+    ],
+)
+def test_deja_pasar_nombres_parecidos_pero_permitidos(tmp_path: Path, nombre: str) -> None:
+    resultado = _correr_hook(tmp_path, {nombre: b"x = 1\n"})
+    assert resultado.returncode == 0, resultado.stdout + resultado.stderr
+
+
+@pytest.mark.parametrize(
+    "nombre",
+    [
+        "datos_ejemplo/.tds/conexiones.json",
+        ".tds/conexiones.json",
+        "datos_ejemplo/.tmp_duckdb_exportar/x",
+        "datos_ejemplo/.tmp_duckdb_desechable/x",
+        "datos_ejemplo/.tmp_duckdb/x",
+    ],
+)
+def test_el_gitignore_ignora_lo_local_aunque_este_en_datos_ejemplo(
+    tmp_path: Path, nombre: str
+) -> None:
+    """S-4: `!datos_ejemplo/**` re-incluía estas carpetas; las reglas del final las ignoran."""
+    assert GIT is not None
+    subprocess.run([GIT, "init", "-q", str(tmp_path)], check=True)
+    shutil.copy(RAIZ_REPO / ".gitignore", tmp_path / ".gitignore")
+    resultado = subprocess.run(  # noqa: S603
+        [GIT, "-C", str(tmp_path), "check-ignore", "-q", nombre], check=False, timeout=30
+    )
+    assert resultado.returncode == 0, f"{nombre} no está ignorado"

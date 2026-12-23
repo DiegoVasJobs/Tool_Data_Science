@@ -1,14 +1,11 @@
 """Exportar los datos de un paso. Contrato fijo; la lógica vive en app/servicios/."""
 
-import functools
-
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
 from app.esquemas import MAX_PASOS, FormatoExportacion, respuestas_error
 from app.servicios.dataset import GestorDataset
-from app.servicios.exportar import borrar_salida
 
 router = APIRouter(prefix="/api/exportar", tags=["exportar"])
 ERRORES = respuestas_error(400, 401, 403, 404, 409, 422, 429)
@@ -38,6 +35,6 @@ def exportar(
         archivo.ruta,
         media_type=archivo.tipo,
         filename=archivo.nombre,
-        # Se borra la carpeta del archivo después de enviarlo.
-        background=BackgroundTask(functools.partial(borrar_salida, archivo.carpeta)),
+        # Después de enviarlo se borra la carpeta y se libera el cupo.
+        background=BackgroundTask(archivo.terminar),
     )

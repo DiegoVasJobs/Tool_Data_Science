@@ -9,23 +9,27 @@ al abrir, cerrar o deshacer y le pone tiempo máximo) y las escribe una conexió
   ruta de salida (que arma el servidor) como parámetro.
 
 El archivo queda en `<carpeta temporal>_exportar/<carpeta única>/` hasta que se envía; después la
-ruta lo borra. La carpeta se vacía al arrancar (por si un proceso se cortó antes de borrarla).
+ruta llama a `ArchivoExportado.terminar`, que borra la carpeta y recién entonces libera el cupo de
+la única exportación. Si el envío se cuelga o el cliente corta, un temporizador hace lo mismo a los
+`SEGUNDOS_MAX_ENVIO`. La carpeta se vacía al arrancar, y cada exportación nueva borra las carpetas
+`exportar_*` que llevan más de `MINUTOS_RESTO` minutos (por si un proceso murió antes de borrarlas).
 """
 
-import contextlib
 import dataclasses
 import shutil
 import tempfile
 import threading
-from collections.abc import Iterator
+import time
 from pathlib import Path
 
 import duckdb
 import pyarrow
+import pyarrow.types
 
 from app.conectores.cargar import FORMATOS
 from app.config import Config
 from app.dominio.nombres import sanear, sin_extension
+from app.dominio.sql import ident
 from app.errores import ArchivoInvalido, Ocupado
 from app.esquemas import MAX_FILAS_EXCEL, FormatoExportacion
 from app.motor.conexion import abrir_conexion
@@ -49,15 +53,55 @@ _OPCIONES: dict[FormatoExportacion, str] = {
     "parquet": "FORMAT parquet",
     "xlsx": "FORMAT xlsx, HEADER true",
 }
+# Primer carácter de un texto que una hoja de cálculo toma como fórmula (constante del módulo).
+_APOSTROFO = "''''"  # el texto `'` como literal de SQL
+_INICIOS_PELIGROSOS = "'=', '+', '-', '@', chr(9), chr(13)"
+_CARACTERES_PELIGROSOS = frozenset("=+-@\t\r")  # los mismos, para los nombres de columna
 _CUPO = threading.Semaphore(1)  # una exportación a la vez: cada una usa memoria y disco propios
+SEGUNDOS_MAX_ENVIO = 600.0  # después de este tiempo se borra el archivo y se libera el cupo
+MINUTOS_RESTO = 15  # una carpeta `exportar_*` más vieja que esto es resto de un proceso muerto
+_PREFIJO_SALIDA = "exportar_"
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass
 class ArchivoExportado:
+    """Un archivo listo para enviar. Quien lo recibe tiene que llamar a `terminar`."""
+
     ruta: Path  # el archivo
-    carpeta: Path  # la carpeta única que lo contiene: se borra después de enviarlo
+    carpeta: Path  # la carpeta única que lo contiene: se borra al terminar
     nombre: str  # nombre sugerido para la descarga
     tipo: str  # tipo de contenido
+    _candado: threading.Lock = dataclasses.field(
+        default_factory=threading.Lock, init=False, repr=False, compare=False
+    )
+    _terminado: bool = dataclasses.field(default=False, init=False, repr=False, compare=False)
+    _temporizador: threading.Timer | None = dataclasses.field(
+        default=None, init=False, repr=False, compare=False
+    )
+
+    def vigilar(self) -> None:
+        """Arma el temporizador que termina el archivo si nadie lo hace."""
+        temporizador = threading.Timer(SEGUNDOS_MAX_ENVIO, self.terminar)
+        temporizador.daemon = True
+        with self._candado:
+            if self._terminado:
+                return
+            self._temporizador = temporizador
+        temporizador.start()
+
+    def terminar(self) -> None:
+        """Borra la carpeta y libera el cupo. Se puede llamar más de una vez: libera una sola."""
+        with self._candado:
+            if self._terminado:
+                return
+            self._terminado = True
+            temporizador = self._temporizador
+        if temporizador is not None:
+            temporizador.cancel()
+        try:
+            borrar_salida(self.carpeta)
+        finally:
+            _CUPO.release()
 
 
 def mensaje_excel() -> str:
@@ -73,15 +117,17 @@ def comprobar_filas(formato: FormatoExportacion, filas: int) -> None:
         raise ArchivoInvalido(mensaje_excel())
 
 
-@contextlib.contextmanager
-def cupo() -> Iterator[None]:
-    """Reserva el lugar de la única exportación posible; si está tomado, lanza `Ocupado`."""
+def tomar_cupo() -> None:
+    """Reserva el lugar de la única exportación posible; si está tomado, lanza `Ocupado`.
+
+    Se libera con `liberar_cupo` si la exportación falla, o con `ArchivoExportado.terminar`.
+    """
     if not _CUPO.acquire(blocking=False):
         raise Ocupado(MSG_OCUPADO)
-    try:
-        yield
-    finally:
-        _CUPO.release()
+
+
+def liberar_cupo() -> None:
+    _CUPO.release()
 
 
 def carpeta_exportar(config: Config) -> Path:
@@ -95,11 +141,23 @@ def limpiar_exportar(config: Config) -> None:
         shutil.rmtree(carpeta, ignore_errors=True)
 
 
+def _borrar_viejas(carpeta: Path) -> None:
+    """Borra las carpetas `exportar_*` de más de `MINUTOS_RESTO` minutos."""
+    limite = time.time() - MINUTOS_RESTO * 60
+    for hijo in carpeta.glob(f"{_PREFIJO_SALIDA}*"):
+        try:
+            if hijo.is_dir() and hijo.stat().st_mtime < limite:
+                shutil.rmtree(hijo, ignore_errors=True)
+        except OSError:
+            continue
+
+
 def reservar_salida(config: Config) -> Path:
-    """Carpeta única, vacía y propia de una exportación."""
+    """Carpeta única, vacía y propia de una exportación (borra antes las viejas)."""
     carpeta = carpeta_exportar(config)
     carpeta.mkdir(parents=True, exist_ok=True)
-    return Path(tempfile.mkdtemp(prefix="exportar_", dir=carpeta))
+    _borrar_viejas(carpeta)
+    return Path(tempfile.mkdtemp(prefix=_PREFIJO_SALIDA, dir=carpeta))
 
 
 def borrar_salida(salida: Path) -> None:
@@ -135,15 +193,38 @@ def escribir(
     formato: FormatoExportacion,
     salida: Path,
 ) -> Path:
-    """Escribe las filas del lector en `salida` y devuelve la ruta del archivo."""
+    """Escribe las filas del lector en `salida` y devuelve la ruta del archivo.
+
+    CSV: a los valores de texto que empiezan con `=`, `+`, `-`, `@`, tabulación o retorno de carro
+    se les antepone `'` para que una hoja de cálculo no los ejecute como fórmula (los números no
+    cambian; Parquet y Excel guardan el texto tal cual).
+    """
     destino = salida / f"datos.{formato}"
     escritor.register("lote", lector)
     try:
-        sql = f"COPY (SELECT * FROM lote) TO ? ({_OPCIONES[formato]})"  # noqa: S608
+        seleccion = _seleccion_csv(lector.schema) if formato == "csv" else "*"
+        sql = f"COPY (SELECT {seleccion} FROM lote) TO ? ({_OPCIONES[formato]})"  # noqa: S608
         escritor.execute(sql, [str(destino)])
     finally:
         escritor.unregister("lote")
     return destino
+
+
+def _seleccion_csv(esquema: pyarrow.Schema) -> str:
+    """Columnas del `SELECT` del CSV, con el texto peligroso neutralizado (nombres con `ident`)."""
+    columnas = []
+    for campo in esquema:
+        nombre = ident(campo.name)
+        # El encabezado también es una celda: un nombre de columna peligroso lleva el apóstrofo.
+        alias = ident("'" + campo.name if campo.name[:1] in _CARACTERES_PELIGROSOS else campo.name)
+        if pyarrow.types.is_string(campo.type) or pyarrow.types.is_large_string(campo.type):
+            columnas.append(
+                f"CASE WHEN left({nombre}, 1) IN ({_INICIOS_PELIGROSOS}) "
+                f"THEN {_APOSTROFO} || {nombre} ELSE {nombre} END AS {alias}"
+            )
+        else:
+            columnas.append(f"{nombre} AS {alias}")
+    return ", ".join(columnas) or "*"
 
 
 def nombre_descarga(nombre: str, tabla: str | None, paso: int, formato: FormatoExportacion) -> str:

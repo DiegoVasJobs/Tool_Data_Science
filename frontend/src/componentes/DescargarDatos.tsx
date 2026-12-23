@@ -19,7 +19,7 @@ export function DescargarDatos({ paso, nombreArchivo }: { paso: number | undefin
   function iniciar() {
     if (ocupado) return
     const sufijo = paso ? `paso_${paso}` : 'datos'
-    void descargar(() => api.exportar(formato, paso, nombreDescarga(nombreArchivo, sufijo, formato)))
+    void descargar((senal) => api.exportar(formato, paso, nombreDescarga(nombreArchivo, sufijo, formato), senal))
   }
 
   return (

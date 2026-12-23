@@ -434,21 +434,34 @@ class GestorDataset:
     def exportar(
         self, formato: FormatoExportacion, paso: int | None = None
     ) -> servicio_exportar.ArchivoExportado:
-        """Escribe las filas del paso en un archivo temporal. Quien lo envía borra su carpeta.
+        """Escribe las filas del paso en un archivo temporal.
 
-        Una exportación a la vez (`Ocupado`). Si falla, no queda ningún archivo.
+        Una exportación a la vez (`Ocupado`). El cupo sigue tomado después de devolver el archivo:
+        quien lo envía llama a `terminar()` (borra la carpeta y libera el cupo); si no lo hace, un
+        temporizador lo hace. Si falla, no queda ningún archivo y el cupo se libera.
         """
-        with servicio_exportar.cupo():
+        # Antes de tomar el cupo o abrir nada: sin archivo o con un paso que no existe, falla aquí.
+        with self._estado:
+            if self._con is None or self._info is None:
+                raise SinDataset()
+            self._resolver(paso)
+        servicio_exportar.tomar_cupo()
+        try:
             salida = servicio_exportar.reservar_salida(self.config)
             try:
                 escritor = servicio_exportar.abrir_escritor(self.config, salida, formato)
                 try:
-                    return self._exportar(escritor, salida, formato, paso)
+                    archivo = self._exportar(escritor, salida, formato, paso)
                 finally:
                     escritor.close()
             except BaseException:
                 servicio_exportar.borrar_salida(salida)
                 raise
+        except BaseException:
+            servicio_exportar.liberar_cupo()
+            raise
+        archivo.vigilar()
+        return archivo
 
     def _exportar(
         self,
@@ -688,7 +701,7 @@ class GestorDataset:
         # Fuera del candado: decidir si un `.db` es SQLite o DuckDB lee el archivo.
         pasos = [self._paso_de_script(r) for r in registros]
         if isinstance(fuente, dominio_script.FuenteArchivo):
-            fuente = self._fuente_real(fuente)
+            fuente = self._ruta_relativa(self._fuente_real(fuente))
         return dominio_script.generar(origen, fuente, pasos, hasta)
 
     def _paso_de_script(self, registro: _Registro) -> dominio_script.PasoDeScript:
@@ -696,8 +709,10 @@ class GestorDataset:
         if isinstance(registro.info.paso, PasoUnir):
             ruta = archivos.resolver(self.config, registro.info.paso.archivo_id)
             formato = cargar.formato_de(ruta)
-            union = self._fuente_real(
-                dominio_script.FuenteArchivo(str(ruta), formato, registro.info.paso.tabla)
+            union = self._ruta_relativa(
+                self._fuente_real(
+                    dominio_script.FuenteArchivo(str(ruta), formato, registro.info.paso.tabla)
+                )
             )
         return dominio_script.PasoDeScript(
             info=registro.info, union=union, columnas_derecha=registro.derecha
@@ -710,6 +725,20 @@ class GestorDataset:
             real = base_archivo.tipo_de_base(Path(fuente.ruta), fuente.formato)
             return dataclasses.replace(fuente, formato=real)
         return fuente
+
+    def _ruta_relativa(self, fuente: dominio_script.FuenteArchivo) -> dominio_script.FuenteArchivo:
+        """La ruta del archivo para el script: `<carpeta permitida>/<ruta dentro de ella>`.
+
+        No lleva el usuario ni las carpetas del equipo. Fuera de las carpetas permitidas, solo el
+        nombre del archivo (ejecutar el script desde la carpeta que lo contiene).
+        """
+        ruta = Path(fuente.ruta)
+        for carpeta in self.config.carpetas:
+            raiz = carpeta.resolve()
+            if ruta.is_relative_to(raiz):
+                relativa = f"{raiz.name}/{ruta.relative_to(raiz).as_posix()}"
+                return dataclasses.replace(fuente, ruta=relativa)
+        return dataclasses.replace(fuente, ruta=ruta.name)
 
     def deshacer_paso(self) -> Viaje:
         """Quita el último paso: corta sus consultas en curso y borra su vista."""

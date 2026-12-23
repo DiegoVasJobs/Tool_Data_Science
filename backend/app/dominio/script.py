@@ -35,7 +35,8 @@ _EXTENSIONES = frozenset(
     {".csv", ".tsv", ".json", ".jsonl", ".ndjson", ".parquet", ".feather", ".arrow", ".xlsx"}
     | {".sqlite", ".sqlite3", ".db", ".duckdb"}
 )
-# Lectura de los formatos que DuckDB lee directo; el `?` es la ruta (igual que `cargar.py`).
+# Lectura de los formatos que DuckDB lee directo; el `?` es la ruta. Tiene que ser igual a la de
+# `conectores/cargar.py`: una prueba compara ambos (el dominio no importa conectores).
 _LECTORES: dict[str, str] = {
     "csv": "read_csv(?, auto_detect = true)",
     "tsv": "read_csv(?, delim = '\t', auto_detect = true)",
@@ -43,6 +44,10 @@ _LECTORES: dict[str, str] = {
     "json": "read_json(?)",
     "jsonl": "read_json(?, format = 'newline_delimited')",
 }
+_AVISO_RUTAS = [
+    "# Las rutas de los archivos son relativas: ejecute el script desde la carpeta que contiene",
+    "# la carpeta de datos (o cambie las rutas de abajo).",
+]
 _CON_CREAR_TABLA = frozenset({"json", "jsonl", "feather", "sqlite", "duckdb"})
 
 
@@ -183,19 +188,16 @@ def _linea(texto: str) -> str:
     return simple if len(simple) <= _MAX_COMENTARIO else simple[: _MAX_COMENTARIO - 3] + "..."
 
 
-def _sentencia(llamada: str, sql: str) -> str:
+def _sentencia(llamada: str, sql: str, parametros: str | None = None) -> str:
     """`llamada(...)` con el SQL como cadenas de Python, partido en líneas por palabra clave.
 
     Cada trozo va con `repr()` y se concatenan: el texto resultante es exactamente `sql`.
+    `parametros` (texto de una lista de Python) va como último argumento.
     """
     trozos = [t for t in _CORTES_SQL.split(sql) if t]
     cuerpo = "\n".join(f"    {t!r}" for t in trozos)
-    return f"{llamada}(\n{cuerpo}\n)"
-
-
-def _sentencia_con_parametros(llamada: str, sql: str, parametros: str) -> str:
-    trozos = [t for t in _CORTES_SQL.split(sql) if t]
-    cuerpo = "\n".join(f"    {t!r}" for t in trozos)
+    if parametros is None:
+        return f"{llamada}(\n{cuerpo}\n)"
     return f"{llamada}(\n{cuerpo},\n    {parametros},\n)"
 
 
@@ -221,7 +223,7 @@ def _carga_de_archivo(
     modulos: set[str] = set()
     if formato in ("csv", "tsv", "parquet"):
         sql = f"CREATE TABLE {destino} AS SELECT * FROM {_LECTORES[formato]}"
-        return [_sentencia_con_parametros("con.execute", sql, f"[{archivo}]")], modulos
+        return [_sentencia("con.execute", sql, f"[{archivo}]")], modulos
     if formato in ("json", "jsonl"):
         return [f"crear_tabla(con, {destino!r}, {_LECTORES[formato]!r}, [{archivo}])"], modulos
     if formato == "feather":
@@ -246,7 +248,7 @@ def _carga_de_archivo(
                 "read_xlsx(?, sheet = ?, header = true, stop_at_empty = false)"
             )
             parametros = f"[{archivo}, {hoja}]"
-        lineas.append(_sentencia_con_parametros("con.execute", sql, parametros))
+        lineas.append(_sentencia("con.execute", sql, parametros))
         return lineas, modulos
     # sqlite o duckdb
     tabla = "None"
@@ -356,6 +358,7 @@ def generar(
         else "# Solo el origen: sin pasos.",
         "# Cada paso es una vista de DuckDB que lee la anterior y `datos` es el origen.",
         "# Ningún paso modifica los archivos de entrada.",
+        *(_AVISO_RUTAS if formatos else []),
         "# Requisitos: Python 3.11 o más nuevo y `pip install duckdb`"
         + _requisitos(formatos, fuente),
         "",

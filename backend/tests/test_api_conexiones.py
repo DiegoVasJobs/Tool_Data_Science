@@ -17,7 +17,8 @@ from sqlalchemy import Engine
 
 from app.conectores import bd
 from app.config import Config
-from app.esquemas import Conexion
+from app.dominio.script import FuenteBD
+from app.esquemas import AbrirTablaBD, Conexion, NuevaConexion
 from app.main import crear_app
 from app.servicios.conexiones import GestorConexiones
 from tests.datos import hacer_config
@@ -498,3 +499,36 @@ def test_un_tiempo_agotado_al_copiar_da_el_mensaje_propio_con_los_segundos(
         f"La lectura de la tabla superó el tiempo máximo ({config.segundos_consulta_bd} segundos). "
         "Pruebe con una parte de la tabla o aumente TDS_SEGUNDOS_CONSULTA_BD."
     )
+
+
+# --- el límite del script es el de la carga (R-1) ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("extra", "esperado"),
+    [
+        ({}, "LIMITE_FILAS = 5 "),  # sin modo: el de la configuración (filas_bd = 5)
+        ({"modo": "parte"}, "LIMITE_FILAS = 5 "),
+        ({"modo": "parte", "filas": 7}, "LIMITE_FILAS = 7 "),
+        ({"modo": "completa"}, "LIMITE_FILAS = None "),
+        ({"modo": "completa", "filas": 3}, "LIMITE_FILAS = None "),
+    ],
+)
+def test_el_limite_del_script_coincide_con_las_filas_cargadas(
+    cliente: TestClient, extra: dict[str, Any], esperado: str
+) -> None:
+    c = crear(cliente)
+    info = abrir(cliente, c["id"], "pedidos", **extra).json()
+    script = cliente.get("/api/pasos/script").json()["contenido"]
+    assert esperado in script
+    limite = esperado.split("=")[1].strip()
+    assert info["filas"] == (12 if limite == "None" else min(int(limite), 12))
+
+
+def test_preparar_carga_entrega_la_fuente_con_el_limite(config: Config, sqlite_ruta: Path) -> None:
+    gestor = GestorConexiones(config, lambda *_: motor_sqlite(sqlite_ruta))
+    conexion = gestor.crear(NuevaConexion(**CUERPO))
+    pedido = AbrirTablaBD(conexion_id=conexion.id, esquema="main", tabla="pedidos", filas=7)
+    carga = gestor.preparar_carga(pedido)
+    assert carga.nombre == "Ventas" and carga.tabla == "main.pedidos"
+    assert carga.fuente == FuenteBD("main", "pedidos", 7)
