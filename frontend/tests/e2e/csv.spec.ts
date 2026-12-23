@@ -18,7 +18,7 @@ test.describe('lista de archivos y tabla', () => {
     ]) {
       await expect(page.getByRole('button', { name: new RegExp(`^${nombre.replace('.', '\\.')}`) })).toBeVisible()
     }
-    await expect(page.getByText('Abra un archivo de la lista para ver su contenido.')).toBeVisible()
+    await expect(page.getByText('Abra un archivo o una tabla de una base de datos para ver su contenido.')).toBeVisible()
     await sinDesplazamientoHorizontal(page)
   })
 

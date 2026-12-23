@@ -4,6 +4,10 @@ import type { components } from './esquema.ts'
 type Esquemas = components['schemas']
 
 export type Archivo = Esquemas['Archivo']
+export type Conexion = Esquemas['Conexion']
+export type NuevaConexion = Esquemas['NuevaConexion']
+export type TablaBD = Esquemas['TablaBD']
+export type Motor = Conexion['motor']
 export type Columna = Esquemas['Columna']
 export type InfoArchivo = Esquemas['InfoDataset']
 export type PaginaFilas = Esquemas['PaginaFilas']

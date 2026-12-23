@@ -1,6 +1,18 @@
 // Cliente de la API local. Pone el token de sesión y convierte los errores en ErrorApi.
 import type { components } from './esquema.ts'
-import type { Agregacion, Archivo, Direccion, Grafico, InfoArchivo, PaginaFilas, Perfil, TipoGrafico } from './tipos.ts'
+import type {
+  Agregacion,
+  Archivo,
+  Conexion,
+  Direccion,
+  Grafico,
+  InfoArchivo,
+  NuevaConexion,
+  PaginaFilas,
+  Perfil,
+  TablaBD,
+  TipoGrafico,
+} from './tipos.ts'
 
 export const MENSAJE_SESION_VENCIDA = 'La sesión venció: recargue la página.'
 export const MENSAJE_SIN_CONEXION =
@@ -53,10 +65,11 @@ async function detalleDeError(respuesta: Response): Promise<string> {
 
 async function pedir<T>(
   ruta: string,
-  opciones: { consulta?: Consulta; cuerpo?: unknown; senal?: AbortSignal } = {},
+  opciones: { consulta?: Consulta; cuerpo?: unknown; metodo?: 'DELETE'; senal?: AbortSignal } = {},
 ): Promise<T> {
   const cabeceras: Record<string, string> = { 'X-TDS-Token': leerToken() }
   const init: RequestInit = { headers: cabeceras, signal: opciones.senal }
+  if (opciones.metodo !== undefined) init.method = opciones.metodo
   if (opciones.cuerpo !== undefined) {
     init.method = 'POST'
     init.body = JSON.stringify(opciones.cuerpo)
@@ -70,16 +83,26 @@ async function pedir<T>(
     throw new ErrorApi(MENSAJE_SIN_CONEXION, 0)
   }
   if (!respuesta.ok) throw new ErrorApi(await detalleDeError(respuesta), respuesta.status)
+  // 204: la respuesta no tiene cuerpo (por ejemplo, al borrar una conexión).
+  if (respuesta.status === 204) return undefined as T
   return (await respuesta.json()) as T
 }
 
 type CuerpoAbrir = components['schemas']['AbrirDataset']
+type CuerpoAbrirBD = components['schemas']['AbrirTablaBD']
 
 export const api = {
   archivos: (senal?: AbortSignal) => pedir<Archivo[]>('/api/archivos', { senal }),
   tablas: (id: string, senal?: AbortSignal) =>
     pedir<string[]>('/api/archivos/tablas', { consulta: { id }, senal }),
   abrir: (cuerpo: CuerpoAbrir) => pedir<InfoArchivo>('/api/dataset', { cuerpo }),
+  conexiones: (senal?: AbortSignal) => pedir<Conexion[]>('/api/conexiones', { senal }),
+  crearConexion: (cuerpo: NuevaConexion) => pedir<Conexion>('/api/conexiones', { cuerpo }),
+  probarConexion: (cuerpo: NuevaConexion) => pedir<{ mensaje: string }>('/api/conexiones/probar', { cuerpo }),
+  borrarConexion: (id: string) => pedir<void>(`/api/conexiones/${encodeURIComponent(id)}`, { metodo: 'DELETE' }),
+  tablasBD: (id: string, senal?: AbortSignal) =>
+    pedir<TablaBD[]>(`/api/conexiones/${encodeURIComponent(id)}/tablas`, { senal }),
+  abrirBD: (cuerpo: CuerpoAbrirBD) => pedir<InfoArchivo>('/api/dataset/bd', { cuerpo }),
   filas: (
     p: { desde: number; cantidad: number; orden?: string; direccion?: Direccion },
     senal?: AbortSignal,
