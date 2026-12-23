@@ -9,6 +9,7 @@ from typing import Any, TypeVar
 
 import duckdb
 
+from app.dominio.sql import ident
 from app.esquemas import (
     Columna,
     Frecuente,
@@ -17,7 +18,7 @@ from app.esquemas import (
     Perfil,
     PerfilColumna,
 )
-from app.motor.conexion import ident, normalizar
+from app.motor.conexion import normalizar
 
 TRAMOS = 30
 TOP_FRECUENTES = 10

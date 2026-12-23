@@ -244,7 +244,11 @@ class AgregacionPaso(BaseModel):
 
 class PasoAgrupar(BaseModel):
     tipo: Literal["agrupar"] = "agrupar"
-    por: list[NombreColumna] = Field(min_length=1, max_length=20)
+    por: list[NombreColumna] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Columnas de grupo; vacía: un resumen de toda la tabla en una sola fila",
+    )
     agregaciones: list[AgregacionPaso] = Field(min_length=1, max_length=20)
 
 

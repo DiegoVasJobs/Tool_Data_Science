@@ -3,7 +3,7 @@
 import { Handle, MarkerType, Position, ReactFlow, useReactFlow, type Node, type NodeProps } from '@xyflow/react'
 import '@xyflow/react/style.css'
 import { useEffect, useMemo, useRef, type RefObject } from 'react'
-import { ALTO_NODO, SEPARACION_NODOS, type ArcoDiagrama, type DatosNodo, type NodoDiagrama } from '../lib/viaje.ts'
+import { altoDiagrama, type ArcoDiagrama, type DatosNodo, type NodoDiagrama } from '../lib/viaje.ts'
 
 type NodoPaso = Node<DatosNodo & { alElegir: () => void }, 'paso'>
 
@@ -22,8 +22,8 @@ function NodoDelPaso({ data }: NodeProps<NodoPaso>) {
 }
 
 const tiposDeNodo = { paso: NodoDelPaso }
-const opcionesAjuste = { padding: 0.1, maxZoom: 1 }
-const MAX_ALTO = 640
+// Zoom fijo en 1: el texto de los nodos mide siempre 12 px. Si hay muchos pasos, la página se desplaza.
+const opcionesAjuste = { padding: 0.1, minZoom: 1, maxZoom: 1 }
 
 /** Vuelve a ajustar la vista cuando cambia el ancho del contenedor (por ejemplo, al girar el celular). */
 function AjusteAlTamano({ contenedor }: { contenedor: RefObject<HTMLDivElement | null> }) {
@@ -58,7 +58,7 @@ export default function DiagramaViaje({ nodos, arcos, alElegir }: Props) {
     [arcos],
   )
   const contenedor = useRef<HTMLDivElement>(null)
-  const alto = Math.min(MAX_ALTO, nodos.length * (ALTO_NODO + SEPARACION_NODOS))
+  const alto = altoDiagrama(nodos.length)
   return (
     // Los lectores de pantalla usan la lista de pasos, que dice lo mismo: el diagrama se oculta para ellos.
     <div className="diagrama-viaje" ref={contenedor} aria-hidden="true" style={{ height: alto }}>
@@ -70,6 +70,8 @@ export default function DiagramaViaje({ nodos, arcos, alElegir }: Props) {
         nodeTypes={tiposDeNodo}
         fitView
         fitViewOptions={opcionesAjuste}
+        minZoom={1}
+        maxZoom={1}
         nodesDraggable={false}
         nodesConnectable={false}
         nodesFocusable={false}

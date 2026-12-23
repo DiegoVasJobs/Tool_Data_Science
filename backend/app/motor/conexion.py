@@ -5,6 +5,7 @@ Ver ADR 0002, punto 5: la conexión se bloquea después de cargar y no se arma S
 
 import datetime
 import math
+import re
 import shutil
 from decimal import Decimal
 from typing import Any
@@ -12,7 +13,6 @@ from typing import Any
 import duckdb
 
 from app.config import Config
-from app.dominio.sql import ident as ident  # se reexporta: lo usan los demás módulos
 from app.esquemas import TipoColumna, Valor
 
 
@@ -31,8 +31,25 @@ def vaciar_temporal(config: Config) -> None:
             entrada.unlink(missing_ok=True)
 
 
-def abrir_conexion(config: Config) -> duckdb.DuckDBPyConnection:
-    """Conexión en memoria sin descargas ni extensiones solas, con memoria y disco limitados."""
+_UNIDADES_BYTES = {"B": 1, "KiB": 1024, "MiB": 1024**2, "GiB": 1024**3, "TiB": 1024**4}
+
+
+def _fraccion_de_memoria(con: duckdb.DuckDBPyConnection, fraccion: float) -> None:
+    """Deja el `memory_limit` de la conexión en esa fracción de lo configurado."""
+    actual = str(con.execute("SELECT current_setting('memory_limit')").fetchall()[0][0])
+    partes = re.fullmatch(r"\s*([0-9]+(?:\.[0-9]+)?)\s*([KMGT]?i?B)\s*", actual)
+    if partes is None or partes.group(2) not in _UNIDADES_BYTES:
+        return  # formato desconocido: se deja el límite completo
+    limite = int(float(partes.group(1)) * _UNIDADES_BYTES[partes.group(2)] * fraccion)
+    con.execute("SET memory_limit = ?", [f"{max(limite, 1)}B"])
+
+
+def abrir_conexion(config: Config, fraccion_memoria: float = 1.0) -> duckdb.DuckDBPyConnection:
+    """Conexión en memoria sin descargas ni extensiones solas, con memoria y disco limitados.
+
+    `fraccion_memoria` < 1 deja la conexión con solo esa parte del límite de memoria configurado
+    (las conexiones auxiliares suman su memoria a la de la principal).
+    """
     config.carpeta_temporal.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect(
         ":memory:",
@@ -45,6 +62,8 @@ def abrir_conexion(config: Config) -> duckdb.DuckDBPyConnection:
     # max_temp_directory_size se ignora dentro de connect(); hay que usar SET (doc. de DuckDB 2.0).
     con.execute("SET temp_directory = ?", [str(config.carpeta_temporal)])
     con.execute("SET max_temp_directory_size = ?", [config.max_temp_duckdb])
+    if fraccion_memoria < 1.0:
+        _fraccion_de_memoria(con, fraccion_memoria)
     return con
 
 

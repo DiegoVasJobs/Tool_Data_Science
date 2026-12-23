@@ -14,7 +14,8 @@ from app.errores import ParametroInvalido
 from app.esquemas import TipoColumna, Valor
 
 MAX_TEXTO = 10_000  # caracteres de un valor de texto
-_LIMITE_ENTERO = 2**63 - 1
+_MIN_ENTERO = -(2**63)  # rango exacto de un entero de 64 bits (BIGINT)
+_MAX_ENTERO = 2**63 - 1
 _ENTERO = re.compile(r"[+-]?[0-9]{1,30}")
 _DECIMAL = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 _FECHA = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
@@ -88,7 +89,7 @@ def _entero(valor: Valor, columna: str | None) -> str:
             numero = int(valor)
     elif isinstance(valor, str) and _ENTERO.fullmatch(valor.strip()):
         numero = int(valor.strip())
-    if numero is None or abs(numero) > _LIMITE_ENTERO:
+    if numero is None or not _MIN_ENTERO <= numero <= _MAX_ENTERO:
         raise _no_sirve(valor, "entero", columna)
     return str(numero)
 

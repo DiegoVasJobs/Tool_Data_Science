@@ -1,9 +1,13 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import type { InfoArchivo } from '../api/tipos.ts'
+import { AnunciosContexto, useAnunciar } from '../hooks/useAnunciar.ts'
 import { GraficosVista } from './GraficosVista.tsx'
 import { PerfilVista } from './PerfilVista.tsx'
 import { TablaDatos } from './TablaDatos.tsx'
 import { ViajeVista, type PropsViaje } from './ViajeVista.tsx'
+
+/** Anunciador de un panel oculto: no dice nada, para que sus cargas no pisen el anuncio de la pestaña visible. */
+const SILENCIO = () => undefined
 
 const PESTANAS = [
   { id: 'tabla', etiqueta: 'Tabla' },
@@ -24,6 +28,7 @@ interface Props {
 
 /** Pestañas con el patrón WAI-ARIA: flechas, Inicio y Fin; cada panel se crea al visitarlo. */
 export function Pestanas({ info, paso, viaje }: Props) {
+  const anunciar = useAnunciar()
   const [activa, setActiva] = useState<IdPestana>('tabla')
   const [visitadas, setVisitadas] = useState<IdPestana[]>(['tabla'])
   const botones = useRef<(HTMLButtonElement | null)[]>([])
@@ -80,10 +85,13 @@ export function Pestanas({ info, paso, viaje }: Props) {
           hidden={activa !== p.id}
           className="panel-pestana"
         >
-          {visitadas.includes(p.id) && p.id === 'tabla' && <TablaDatos key={paso ?? 0} info={info} paso={paso} />}
-          {visitadas.includes(p.id) && p.id === 'perfil' && <PerfilVista key={paso ?? 0} paso={paso} />}
-          {visitadas.includes(p.id) && p.id === 'graficos' && <GraficosVista key={paso ?? 0} info={info} paso={paso} />}
-          {visitadas.includes(p.id) && p.id === 'viaje' && <ViajeVista {...viaje} />}
+          {/* Un panel oculto sigue cargando (por ejemplo, al elegir otro paso), pero no anuncia. */}
+          <AnunciosContexto.Provider value={activa === p.id ? anunciar : SILENCIO}>
+            {visitadas.includes(p.id) && p.id === 'tabla' && <TablaDatos key={paso ?? 0} info={info} paso={paso} />}
+            {visitadas.includes(p.id) && p.id === 'perfil' && <PerfilVista key={paso ?? 0} paso={paso} />}
+            {visitadas.includes(p.id) && p.id === 'graficos' && <GraficosVista key={paso ?? 0} info={info} paso={paso} />}
+            {visitadas.includes(p.id) && p.id === 'viaje' && <ViajeVista {...viaje} />}
+          </AnunciosContexto.Provider>
         </div>
       ))}
     </div>

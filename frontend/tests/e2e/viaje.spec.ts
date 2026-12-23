@@ -40,7 +40,7 @@ async function abrirFormulario(page: Page): Promise<Locator> {
 
 /** Envía el formulario y espera a que el paso aparezca en la lista y el formulario se cierre. */
 async function enviarYEsperar(page: Page, numero: number): Promise<void> {
-  await formulario(page).getByRole('button', { name: 'Agregar paso' }).click()
+  await formulario(page).getByRole('button', { name: 'Agregar este paso' }).click()
   await expect(itemPaso(page, numero)).toBeVisible()
   await expect(formulario(page)).toHaveCount(0)
 }
@@ -251,7 +251,11 @@ test.describe('viaje de los datos', () => {
     await f.getByLabel('Archivo con el que unir').selectOption({ label: 'libro_dos_hojas.xlsx' })
     await f.getByLabel('Hoja', { exact: true }).selectOption('Regiones')
     await f.getByLabel('Columna de este archivo').selectOption('region')
-    await f.getByLabel('Columna del otro archivo').fill('region')
+    // La lista de columnas del otro archivo sale del servidor (sin abrirlo) y propone la que se llama igual.
+    const otra = f.getByLabel('Columna del otro archivo')
+    await expect(otra).toBeEnabled()
+    await expect(otra.locator('option')).toHaveText(['region', 'habitantes_ficticios'])
+    await expect(otra).toHaveValue('region')
     await enviarYEsperar(page, 1)
 
     await expect(itemPaso(page, 1)).toContainText('Unir con libro_dos_hojas.xlsx por region = region (solo coincidencias)')
@@ -272,29 +276,36 @@ test.describe('viaje de los datos', () => {
     await f.getByLabel('Columna', { exact: true }).selectOption('unidades')
     await f.getByLabel('Valor', { exact: true }).fill('muchas')
 
-    await f.getByRole('button', { name: 'Agregar paso' }).click()
+    await f.getByRole('button', { name: 'Agregar este paso' }).click()
 
-    await expect(f.getByRole('alert')).toHaveText('El valor no es válido. Escriba un número entero.')
+    // El error se asocia al campo (se lee al enfocarlo) y no se repite como alerta aparte.
+    await expect(f.locator('#paso-valor-error')).toHaveText('El valor no es válido. Escriba un número entero.')
+    await expect(f.getByLabel('Valor', { exact: true })).toHaveAccessibleDescription(/El valor no es válido\. Escriba un número entero\./)
+    await expect(f.getByRole('alert')).toHaveCount(0)
     await expect(f.getByLabel('Valor', { exact: true })).toHaveAttribute('aria-invalid', 'true')
     await expect(f.getByLabel('Valor', { exact: true })).toBeFocused()
     await expect(lista(page).getByRole('button')).toHaveCount(1)
     await sinDesplazamientoHorizontal(page)
   })
 
-  test('unir por una columna que no existe en el otro archivo muestra la frase del servidor y no agrega el paso', async ({
+  test('si no se pueden leer las columnas del otro archivo, se escribe el nombre y el servidor explica si no existe', async ({
     page,
     vigilancia,
   }) => {
-    // El 400 es el resultado esperado: se acepta SOLO ese mensaje con ese estado.
-    vigilancia.permitirConsola(/^Failed to load resource: the server responded with a status of 400\b/)
+    // Los 500 simulados y el 400 del servidor son el resultado esperado: se aceptan SOLO esos mensajes.
+    vigilancia.permitirConsola(/^Failed to load resource: the server responded with a status of (400|500)\b/)
+    await page.route('**/api/archivos/columnas*', (ruta) =>
+      ruta.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ detalle: 'No se pudieron leer las columnas del archivo.' }) }),
+    )
     await abrirViaje(page)
     const f = await abrirFormulario(page)
     await f.getByLabel('Qué quiere hacer').selectOption({ label: 'Unir con otro archivo' })
     await f.getByLabel('Archivo con el que unir').selectOption({ label: 'libro_dos_hojas.xlsx' })
     await f.getByLabel('Hoja', { exact: true }).selectOption('Regiones')
+    await expect(f).toContainText('No se pudieron leer las columnas del archivo.')
     await f.getByLabel('Columna del otro archivo').fill('no_existe')
 
-    await f.getByRole('button', { name: 'Agregar paso' }).click()
+    await f.getByRole('button', { name: 'Agregar este paso' }).click()
 
     await expect(f).toContainText('No existe la columna «no_existe» en el archivo que se une.')
     await expect(f).toBeVisible()
@@ -303,7 +314,7 @@ test.describe('viaje de los datos', () => {
     await sinDesplazamientoHorizontal(page)
   })
 
-  test('el Sankey "Ver como tabla" muestra las filas que entran, siguen y se descartan en cada paso', async ({ page }) => {
+  test('el Sankey "Ver como tabla" muestra las filas antes y después de cada paso, las descartadas y qué pasó', async ({ page }) => {
     const quedan = filtradas().length
     const grupos = conteoPorRegion().size
     await tresPasos(page)
@@ -312,14 +323,17 @@ test.describe('viaje de los datos', () => {
 
     await figura.getByRole('button', { name: 'Ver como tabla' }).click()
 
-    const tabla = figura.getByRole('table', { name: 'Filas que entran, siguen y se descartan en cada paso' })
-    await expect(tabla.getByRole('columnheader')).toHaveText(['Paso', 'Entran', 'Siguen', 'Descartadas'])
+    const tabla = figura.getByRole('table', { name: 'Filas antes y después de cada paso, filas descartadas y qué pasó' })
+    await expect(tabla.getByRole('columnheader')).toHaveText(['Paso', 'Filas antes', 'Filas después', 'Descartadas', 'Qué pasó'])
+    // El nombre del paso es el encabezado de su fila.
+    await expect(tabla.getByRole('rowheader')).toHaveText([`Paso 1: ${DESCRIPCION_FILTRO}`, `Paso 2: ${DESCRIPCION_CALCULO}`, `Paso 3: ${DESCRIPCION_AGRUPAR}`])
     const filas = await celdas(tabla)
     expect(filas).toEqual([
-      [`Paso 1: ${DESCRIPCION_FILTRO}`, '200', String(quedan), String(200 - quedan)],
-      [`Paso 2: ${DESCRIPCION_CALCULO}`, String(quedan), String(quedan), '0'],
-      [`Paso 3: ${DESCRIPCION_AGRUPAR}`, String(quedan), String(grupos), '0'],
+      ['200', String(quedan), String(200 - quedan), `Se descartaron ${200 - quedan} filas`],
+      [String(quedan), String(quedan), '0', 'Las filas no cambian'],
+      [String(quedan), String(grupos), '0', `Se combinaron en ${grupos} grupos`],
     ])
+    await expect(page.locator('.aplicacion > [role="status"]')).toHaveText('Se muestra la tabla')
     await sinDesplazamientoHorizontal(page)
 
     await figura.getByRole('button', { name: 'Ver gráfico' }).click()
@@ -349,6 +363,43 @@ test.describe('viaje de los datos', () => {
     await page.keyboard.press('Enter')
     await expect(mostrando(page)).toHaveText(`Mostrando: Paso 3 de 3: ${DESCRIPCION_AGRUPAR}`)
     await expect(itemPaso(page, 3)).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('el diagrama no encoge el texto: zoom 1 y letra de 12 px o más, aunque haya muchos pasos (M-2)', async ({ page }) => {
+    await tresPasos(page)
+    await page.getByRole('button', { name: 'Deshacer el último paso' }).click()
+    for (let i = 0; i < 3; i++) {
+      // Más pasos: nodos suficientes para que antes el diagrama se encogiera por su alto máximo.
+      const f = await abrirFormulario(page)
+      await f.getByLabel('Qué quiere hacer').selectOption({ label: 'Renombrar una columna' })
+      await f.getByLabel('Columna', { exact: true }).selectOption({ index: 0 })
+      await f.getByLabel('Nombre nuevo').fill(`nombre_nuevo_${i}`)
+      await enviarYEsperar(page, 3 + i)
+    }
+    const medidas = await page.locator('.diagrama-viaje').evaluate((el) => {
+      const vista = getComputedStyle(el.querySelector('.react-flow__viewport') as Element).transform
+      const escala = new DOMMatrixReadOnly(vista).a
+      const nodo = el.querySelector('.nodo-paso-titulo') as HTMLElement
+      return { escala, letra: parseFloat(getComputedStyle(nodo).fontSize), nodos: el.querySelectorAll('.react-flow__node').length }
+    })
+    expect(medidas.nodos).toBe(6)
+    expect(medidas.escala).toBe(1)
+    expect(medidas.letra * medidas.escala).toBeGreaterThanOrEqual(12)
+    await sinDesplazamientoHorizontal(page)
+  })
+
+  test('elegir un paso con Perfil visitado anuncia el paso elegido y no «Perfil listo» (M-1)', async ({ page }) => {
+    await tresPasos(page)
+    await page.getByRole('tab', { name: 'Perfil' }).click()
+    await expect(page.locator('.aplicacion > [role="status"]')).toHaveText('Perfil listo')
+    await page.getByRole('tab', { name: 'Viaje' }).click()
+
+    await itemPaso(page, 1).click()
+
+    await expect(page.locator('.aplicacion > [role="status"]')).toHaveText(`Se muestra el paso 1: ${DESCRIPCION_FILTRO}`)
+    // Las pestañas ocultas terminan de recargar y la frase no cambia.
+    await page.waitForTimeout(1500)
+    await expect(page.locator('.aplicacion > [role="status"]')).toHaveText(`Se muestra el paso 1: ${DESCRIPCION_FILTRO}`)
   })
 
   test('el viaje con 3 pasos no desplaza la página en horizontal y no hay elementos enfocables en el diagrama', async ({ page }) => {

@@ -2,10 +2,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../../src/api/cliente.ts'
 import type { Columna, InfoPaso, Viaje } from '../../src/api/tipos.ts'
-import { PALETA_CLARA } from '../../src/lib/paleta.ts'
+import { PALETA_CLARA, PALETA_OSCURA } from '../../src/lib/paleta.ts'
 import { armarPaso, borradorInicial, convertirValor, operadoresFiltro } from '../../src/lib/pasos.ts'
 import {
+  altoDiagrama,
+  ALTO_NODO,
   cambioDeFilas,
+  OPACIDAD_DESCARTADAS,
+  OPACIDAD_ENLACES,
+  queSucedio,
+  SEPARACION_NODOS,
   construirDiagrama,
   datosSankey,
   descartadas,
@@ -125,7 +131,7 @@ describe('flujo de filas (Sankey)', () => {
   })
 
   it('la tabla alternativa tiene una fila por paso', () => {
-    expect(filasFlujo(viaje).map((f) => [f.antes, f.conservadas, f.descartadas])).toEqual([
+    expect(filasFlujo(viaje).map((f) => [f.antes, f.despues, f.descartadas])).toEqual([
       [1000, 850, 150],
       [850, 850, 0],
       [850, 4, 846],
@@ -144,10 +150,69 @@ describe('flujo de filas (Sankey)', () => {
     expect(etiquetaCorta('Origen')).toBe('Origen')
     const colores = Object.fromEntries(o.series[0].data.map((n) => [n.name, n.itemStyle.color]))
     expect(colores['Origen']).toBe(PALETA_CLARA.serie)
-    expect(colores['Descartadas en el paso 1']).toBe(PALETA_CLARA.base)
+    expect(colores['Descartadas en el paso 1']).toBe(PALETA_CLARA.descartadas)
     const estrecho = opcionesSankey(datosSankey(viaje), PALETA_CLARA, true) as { series: { right: number; label: { formatter: (p: { name: string }) => string } }[] }
     expect(estrecho.series[0].right).toBeLessThan(160)
     expect(estrecho.series[0].label.formatter({ name: 'Paso 1: Filtrar' })).toBe('Paso 1')
+  })
+})
+
+const aRgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+const luminancia = (hex: string) => {
+  const [r, g, b] = aRgb(hex).map((v) => {
+    const c = v / 255
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+const contraste = (a: string, b: string) => {
+  const [claro, oscuro] = [luminancia(a), luminancia(b)].sort((x, y) => y - x)
+  return (claro + 0.05) / (oscuro + 0.05)
+}
+/** Color de `frente` con opacidad `alfa` sobre `fondo`. */
+const mezclar = (frente: string, fondo: string, alfa: number) =>
+  '#' +
+  aRgb(frente)
+    .map((v, i) => Math.round(alfa * v + (1 - alfa) * aRgb(fondo)[i]).toString(16).padStart(2, '0'))
+    .join('')
+
+describe.each([
+  ['claro', PALETA_CLARA],
+  ['oscuro', PALETA_OSCURA],
+])('contraste del Sankey en modo %s (B-5)', (_modo, paleta) => {
+  it('el nodo y el enlace de las filas descartadas superan 3:1 contra la superficie', () => {
+    expect(contraste(paleta.descartadas, paleta.superficie)).toBeGreaterThanOrEqual(3)
+    expect(contraste(mezclar(paleta.descartadas, paleta.superficie, OPACIDAD_DESCARTADAS), paleta.superficie)).toBeGreaterThanOrEqual(3)
+  })
+
+  it('el enlace de las filas conservadas también supera 3:1', () => {
+    expect(contraste(mezclar(paleta.serie, paleta.superficie, OPACIDAD_ENLACES), paleta.superficie)).toBeGreaterThanOrEqual(3)
+  })
+
+  it('las opciones usan esos colores y opacidades', () => {
+    const o = opcionesSankey(datosSankey(viaje), paleta, false) as {
+      series: { lineStyle: { opacity: number }; links: { target: string; lineStyle?: { color: string; opacity: number } }[] }[]
+    }
+    expect(o.series[0].lineStyle.opacity).toBe(OPACIDAD_ENLACES)
+    const fuera = o.series[0].links.find((e) => e.target.startsWith('Descartadas'))
+    expect(fuera?.lineStyle).toEqual({ color: paleta.descartadas, opacity: OPACIDAD_DESCARTADAS })
+  })
+})
+
+describe('diagrama a tamaño real (M-2)', () => {
+  it('el alto deja espacio para todos los nodos sin encogerlos', () => {
+    expect(altoDiagrama(1)).toBeGreaterThanOrEqual(ALTO_NODO)
+    // 7 nodos: el alto crece con la cantidad (no hay tope), así el zoom puede quedarse en 1.
+    expect(altoDiagrama(7)).toBeGreaterThanOrEqual(7 * ALTO_NODO + 6 * SEPARACION_NODOS)
+    expect(altoDiagrama(7)).toBeGreaterThan(altoDiagrama(6))
+  })
+})
+
+describe('textos de los nodos (U-2)', () => {
+  it('el título empieza por el número y el tipo del paso, para que el corte con «…» no los oculte', () => {
+    const { nodos } = construirDiagrama(viaje, 1)
+    expect(nodos[1].data.titulo.startsWith('Paso 1: Filtrar')).toBe(true)
+    expect(nodos[3].data.titulo.startsWith('Paso 3: Agrupar')).toBe(true)
   })
 })
 
@@ -253,6 +318,11 @@ describe('formulario de pasos: cuerpo y validación', () => {
     expect(armarPaso({ ...agrupar, agregaciones: [] }, columnas)).toMatchObject({ error: { campo: 'paso-agregacion-0' } })
   })
 
+  it('agrupar sin columnas de grupo se envía con la lista vacía: resume toda la tabla en una fila (R-1)', () => {
+    const sinGrupo = { ...base(), tipo: 'agrupar' as const, por: [], agregaciones: [{ funcion: 'conteo' as const, columna: '' }] }
+    expect(armarPaso(sinGrupo, columnas)).toEqual({ paso: { tipo: 'agrupar', por: [], agregaciones: [{ funcion: 'conteo' }] } })
+  })
+
   it('unir: archivo, hoja opcional, columnas y tipo de unión', () => {
     const unir = { ...base(), tipo: 'unir' as const, columnaIzquierda: 'region', columnaDerecha: ' zona ', archivoId: '0/zonas.xlsx' }
     expect(armarPaso({ ...unir, tabla: 'Hoja1', tipoUnion: 'izquierda' }, columnas)).toEqual({
@@ -310,6 +380,16 @@ describe('api de los pasos', () => {
     expect(fetchSimulado.mock.calls[1][1]?.method).toBe('DELETE')
   })
 
+  it('columnas de otro archivo: GET con id y hoja; sin hoja no la envía', async () => {
+    fetchSimulado.mockImplementation(() => Promise.resolve(new Response('[]', { status: 200 })))
+    await api.columnas('0/zonas.xlsx', 'Hoja 2')
+    await api.columnas('0/ventas.csv')
+    expect(fetchSimulado.mock.calls.map((c) => c[0])).toEqual([
+      '/api/archivos/columnas?id=0%2Fzonas.xlsx&tabla=Hoja+2',
+      '/api/archivos/columnas?id=0%2Fventas.csv',
+    ])
+  })
+
   it('filas, perfil y gráfico envían el paso; sin paso no lo envían', async () => {
     fetchSimulado.mockImplementation(() => Promise.resolve(new Response('{}', { status: 200 })))
     await api.filas({ desde: 0, cantidad: 10, paso: 0 })
@@ -345,5 +425,51 @@ describe('agrupar combina filas, no las descarta', () => {
     expect(nodos.some((n) => n === 'Descartadas en el paso 1')).toBe(false)
     expect(enlaces.find((e) => e.target === 'Paso 1: Agrupar por region')?.value).toBe(10)
     expect(nodos).toContain('Descartadas en el paso 2')
+  })
+})
+
+describe('qué pasó con las filas (M-3)', () => {
+  const unir = (antes: number, despues: number): InfoPaso => ({
+    ...paso(1, antes, despues, 'Unir con zonas.csv'),
+    paso: { tipo: 'unir', archivo_id: 'a', columna_izquierda: 'x', columna_derecha: 'y', tipo_union: 'interna' },
+  })
+  const agrupar: InfoPaso = {
+    ...paso(1, 10, 4, 'Agrupar por region'),
+    paso: { tipo: 'agrupar', por: ['region'], agregaciones: [{ funcion: 'conteo' }] },
+  }
+
+  it('una agrupación dice en cuántos grupos se combinaron', () => {
+    expect(queSucedio(agrupar)).toBe('Se combinaron en 4 grupos')
+    expect(queSucedio({ ...agrupar, filas_despues: 1 })).toBe('Se combinaron en 1 grupo')
+  })
+
+  it('una unión que suma filas dice que repite las que coinciden', () => {
+    expect(queSucedio(unir(10, 14))).toBe('La unión repite filas que coinciden')
+    expect(filasFlujo({ ...viaje, pasos: [unir(10, 14)] })[0]).toMatchObject({ antes: 10, despues: 14, descartadas: 0 })
+  })
+
+  it('un filtro dice cuántas filas se descartaron y un renombrado, que no cambian', () => {
+    expect(queSucedio(paso(1, 10, 7, 'Filtrar'))).toBe('Se descartaron 3 filas')
+    expect(queSucedio(paso(1, 10, 9, 'Filtrar'))).toBe('Se descartó 1 fila')
+    expect(queSucedio(paso(1, 5, 5, 'Renombrar'))).toBe('Las filas no cambian')
+  })
+})
+
+describe('etiquetas del Sankey con muchos pasos', () => {
+  it('con más de 3 pasos usa la etiqueta corta también en escritorio, para que no se pisen', () => {
+    const muchos: Viaje = {
+      ...viaje,
+      pasos: [1, 2, 3, 4].map((i) => paso(i, 10, 10, `Renombrar la columna ${i}`)),
+    }
+    const opciones = opcionesSankey(datosSankey(muchos), PALETA_CLARA, false) as {
+      series: { label: { formatter: string | ((p: { name: string }) => string) } }[]
+    }
+    const f = opciones.series[0].label.formatter
+    expect(typeof f).toBe('function')
+    expect((f as (p: { name: string }) => string)({ name: 'Paso 4: Renombrar la columna 4' })).toBe('Paso 4')
+    const pocos = opcionesSankey(datosSankey({ ...viaje, pasos: muchos.pasos.slice(0, 2) }), PALETA_CLARA, false) as {
+      series: { label: { formatter: unknown } }[]
+    }
+    expect(pocos.series[0].label.formatter).toBe('{b}')
   })
 })

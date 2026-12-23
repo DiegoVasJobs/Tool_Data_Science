@@ -47,8 +47,9 @@ function App() {
 
   // Paso elegido de los pasos del archivo abierto. Sin elección (o tras agregar, deshacer o quitar
   // pasos) se muestra el último; con el archivo recién abierto no hay pasos y se muestra el origen.
-  const viajeActual = useViaje(numeroAbierto)
   const [eleccion, setEleccion] = useState<{ numero: number; indice: number } | null>(null)
+  // Tras agregar, deshacer o quitar pasos se vuelve a mostrar el último, en el mismo cambio que guarda el viaje.
+  const viajeActual = useViaje(numeroAbierto, () => setEleccion(null))
   const viaje = viajeActual.viaje
   const totalPasos = viaje?.pasos.length ?? 0
   const indicePaso =
@@ -62,12 +63,13 @@ function App() {
     return { ...infoOrigen, filas: forma.filas, columnas: forma.columnas }
   }, [viaje, infoOrigen, indicePaso])
 
-  /** Después de cambiar los pasos se vuelve a mostrar el último. */
-  async function tras(accion: Promise<ErrorApi | null>): Promise<ErrorApi | null> {
-    const fallo = await accion
-    if (fallo === null) setEleccion(null)
-    return fallo
-  }
+  // Estable entre renders: el diagrama no rehace sus nodos cada vez que App se vuelve a dibujar.
+  const elegirPaso = useCallback(
+    (indice: number) => {
+      if (numeroAbierto !== undefined) setEleccion({ numero: numeroAbierto, indice })
+    },
+    [numeroAbierto],
+  )
 
   // Los anuncios de las vistas esperan un momento: si llegan varios seguidos (por ejemplo, al
   // recorrer una lista de opciones con el teclado), solo se anuncia el último.
@@ -204,10 +206,10 @@ function App() {
                       alReintentar: viajeActual.recargar,
                       ocupado: viajeActual.ocupado,
                       elegido: indicePaso,
-                      alElegir: (indice) => setEleccion({ numero: abierto.numero, indice }),
-                      alAgregar: (nuevo: Paso) => tras(viajeActual.agregar(nuevo)),
-                      alDeshacer: () => tras(viajeActual.deshacer()),
-                      alQuitarTodos: () => tras(viajeActual.quitarTodos()),
+                      alElegir: elegirPaso,
+                      alAgregar: (nuevo: Paso) => viajeActual.agregar(nuevo),
+                      alDeshacer: viajeActual.deshacer,
+                      alQuitarTodos: viajeActual.quitarTodos,
                     }}
                   />
                 </AnunciosContexto.Provider>

@@ -3,6 +3,7 @@ import type { components } from './esquema.ts'
 import type {
   Agregacion,
   Archivo,
+  Columna,
   Conexion,
   Direccion,
   Grafico,
@@ -98,6 +99,9 @@ export const api = {
   archivos: (senal?: AbortSignal) => pedir<Archivo[]>('/api/archivos', { senal }),
   tablas: (id: string, senal?: AbortSignal) =>
     pedir<string[]>('/api/archivos/tablas', { consulta: { id }, senal }),
+  /** Columnas de un archivo (y su hoja o tabla) sin abrirlo. */
+  columnas: (id: string, tabla?: string, senal?: AbortSignal) =>
+    pedir<Columna[]>('/api/archivos/columnas', { consulta: { id, tabla }, senal }),
   abrir: (cuerpo: CuerpoAbrir) => pedir<InfoArchivo>('/api/dataset', { cuerpo }),
   conexiones: (senal?: AbortSignal) => pedir<Conexion[]>('/api/conexiones', { senal }),
   crearConexion: (cuerpo: NuevaConexion) => pedir<Conexion>('/api/conexiones', { cuerpo }),

@@ -6,9 +6,10 @@
 
 import duckdb
 
+from app.dominio.sql import ident
 from app.errores import ParametroInvalido
 from app.esquemas import Agregacion, Columna, Grafico, InfoDataset, TipoGrafico, Valor
-from app.motor.conexion import ident, normalizar
+from app.motor.conexion import normalizar
 from app.servicios.formato import miles
 from app.servicios.perfil import TRAMOS, histograma, numerico
 

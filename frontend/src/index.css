@@ -23,6 +23,7 @@
   --grafico-texto-secundario: #666666;
   --grafico-cuadricula: #e7e7e7;
   --grafico-base: #c2c2c2;
+  --grafico-descartadas: #767676;
 
   --espacio-1: 4px;
   --espacio-2: 8px;
@@ -54,6 +55,7 @@
     --grafico-texto-secundario: #9c9c9c;
     --grafico-cuadricula: #303030;
     --grafico-base: #474747;
+    --grafico-descartadas: #8a8a8a;
   }
 }
 
@@ -750,7 +752,12 @@ input[aria-invalid='true'] {
   font-variant-numeric: tabular-nums;
 }
 
-.tabla tbody tr:hover td {
+.tabla tbody th {
+  font-weight: 400;
+}
+
+.tabla tbody tr:hover td,
+.tabla tbody tr:hover th {
   background: var(--acento-suave);
 }
 

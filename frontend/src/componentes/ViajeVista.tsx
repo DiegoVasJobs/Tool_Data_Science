@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { ErrorApi } from '../api/cliente.ts'
 import type { InfoArchivo, InfoPaso, Paso, Viaje } from '../api/tipos.ts'
 import { useAnunciar } from '../hooks/useAnunciar.ts'
-import { ETIQUETA_TIPO, formatearEntero } from '../lib/formato.ts'
+import { ETIQUETA_TIPO, formatearEntero, textoColumnas, textoFilas } from '../lib/formato.ts'
 import { cambioDeFilas, construirDiagrama, formaDelPaso } from '../lib/viaje.ts'
 import { Cargando, MensajeError, Vacio } from './Estado.tsx'
 import { FormularioPaso } from './FormularioPaso.tsx'
@@ -26,8 +26,11 @@ export interface PropsViaje {
   alQuitarTodos: () => Promise<ErrorApi | null>
 }
 
-const textoFilas = (n: number) => `${formatearEntero(n)} ${n === 1 ? 'fila' : 'filas'}`
-const textoColumnas = (n: number) => `${formatearEntero(n)} ${n === 1 ? 'columna' : 'columnas'}`
+/** Qué hacer cuando llega el viaje actualizado: dónde dejar el foco (null = donde está) y qué anunciar. */
+interface Pendiente {
+  foco: 'ultimo' | 'origen' | null
+  anuncio: 'agregado' | 'quitado' | 'todos'
+}
 
 export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido, alElegir, alAgregar, alDeshacer, alQuitarTodos }: PropsViaje) {
   const anunciar = useAnunciar()
@@ -39,7 +42,7 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
   const botonCancelar = useRef<HTMLButtonElement>(null)
   const botonQuitar = useRef<HTMLButtonElement>(null)
   // Pide mover el foco a un paso de la lista cuando llegue el viaje actualizado.
-  const enfocarCuando = useRef<'ultimo' | 'origen' | null>(null)
+  const pendiente = useRef<Pendiente | null>(null)
 
   // Se descarga en paralelo con la petición de los pasos.
   useEffect(() => {
@@ -49,10 +52,23 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
   const pasos = viaje?.pasos ?? []
   const total = pasos.length
 
+  // Cuando llega el viaje actualizado: foco y anuncio con el contexto del paso que ahora se muestra.
   useEffect(() => {
-    if (enfocarCuando.current === null) return
-    botonesPaso.current[enfocarCuando.current === 'ultimo' ? total : 0]?.focus()
-    enfocarCuando.current = null
+    const accion = pendiente.current
+    if (accion === null) return
+    pendiente.current = null
+    if (accion.foco !== null) botonesPaso.current[accion.foco === 'ultimo' ? total : 0]?.focus()
+    const ultimoPaso = pasos[total - 1]
+    const mostrado = ultimoPaso ? `Se muestra el paso ${total}: ${ultimoPaso.descripcion}.` : 'Se muestra el origen.'
+    if (accion.anuncio === 'agregado' && ultimoPaso) {
+      anunciar(`Paso ${total} agregado: ${ultimoPaso.descripcion}. ${textoFilas(ultimoPaso.filas_despues)}.`)
+    } else if (accion.anuncio === 'quitado') {
+      anunciar(`Se quitó el paso ${total + 1}. ${mostrado}`)
+    } else if (accion.anuncio === 'todos') {
+      anunciar(`Se quitaron todos los pasos. ${mostrado}`)
+    }
+    // Solo cambia el total cuando llega el viaje actualizado; `pasos` y `anunciar` son los de ese mismo render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [total])
 
   useEffect(() => {
@@ -63,44 +79,42 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
   const elegirDesdeDiagrama = useCallback((indice: number) => alElegir(indice), [alElegir])
 
   async function agregar(paso: Paso): Promise<ErrorApi | null> {
-    enfocarCuando.current = 'ultimo'
+    pendiente.current = { foco: 'ultimo', anuncio: 'agregado' }
     const fallo = await alAgregar(paso)
     if (fallo) {
-      enfocarCuando.current = null
+      pendiente.current = null
       return fallo
     }
     setFormulario(false)
     setErrorAccion(null)
-    anunciar(`Paso ${total + 1} agregado`)
     return null
   }
 
   async function deshacer() {
     if (total === 0 || ocupado) return
-    enfocarCuando.current = total > 1 ? 'ultimo' : 'origen'
+    // Mientras queden pasos el foco se queda en el botón (se puede seguir deshaciendo); si no, pasa al origen.
+    pendiente.current = { foco: total > 1 ? null : 'origen', anuncio: 'quitado' }
     const fallo = await alDeshacer()
     if (fallo) {
-      enfocarCuando.current = null
+      pendiente.current = null
       setErrorAccion(fallo)
       return
     }
     setErrorAccion(null)
-    anunciar(`Se quitó el paso ${total}`)
   }
 
   async function quitarTodos() {
     if (ocupado) return
-    enfocarCuando.current = 'origen'
+    pendiente.current = { foco: 'origen', anuncio: 'todos' }
     const fallo = await alQuitarTodos()
     setConfirmando(false)
     if (fallo) {
-      enfocarCuando.current = null
+      pendiente.current = null
       setErrorAccion(fallo)
       botonQuitar.current?.focus()
       return
     }
     setErrorAccion(null)
-    anunciar('Se quitaron todos los pasos')
   }
 
   function cancelarConfirmacion() {
@@ -111,7 +125,8 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
   function elegir(indice: number) {
     if (indice === elegido) return
     alElegir(indice)
-    anunciar(indice === 0 ? 'Se muestra el origen' : `Se muestra el paso ${indice}`)
+    const nuevo = indice > 0 ? pasos[indice - 1] : undefined
+    anunciar(nuevo ? `Se muestra el paso ${indice}: ${nuevo.descripcion}` : 'Se muestra el origen')
   }
 
   if (error && viaje === null) return <MensajeError error={error} alReintentar={alReintentar} />
@@ -132,7 +147,10 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
           aria-expanded={formulario}
           aria-disabled={ocupado}
           onClick={() => {
-            if (!ocupado) setFormulario(true)
+            if (ocupado) return
+            // Con el formulario ya abierto, el foco va a su encabezado en vez de no hacer nada.
+            if (formulario) document.getElementById('titulo-paso-nuevo')?.focus()
+            else setFormulario(true)
           }}
         >
           Agregar paso

@@ -44,6 +44,8 @@ COLUMNAS = [
         (1.5, "texto", "'1.5'"),
         (7, "entero", "7"),
         (-7, "entero", "-7"),
+        (2**63 - 1, "entero", "9223372036854775807"),
+        (-(2**63), "entero", "-9223372036854775808"),  # el rango exacto de int64
         (7.0, "entero", "7"),
         ("12", "entero", "12"),
         (" -12 ", "entero", "-12"),
@@ -79,6 +81,8 @@ def test_literal_acepta_los_valores_validos(valor: object, tipo: str, esperado: 
         ("1_000", "entero"),
         ("١٢٣", "entero"),  # dígitos árabes: no son ASCII
         (2**70, "entero"),
+        (2**63, "entero"),
+        (-(2**63) - 1, "entero"),
         (math.nan, "decimal"),
         (math.inf, "decimal"),
         (-math.inf, "entero"),
@@ -103,6 +107,11 @@ def test_literal_rechaza_lo_que_no_sirve_con_una_frase(valor: object, tipo: str)
     with pytest.raises(ParametroInvalido) as error:
         literal(valor, tipo)  # type: ignore[arg-type]
     assert "\n" not in error.value.detalle and error.value.detalle.endswith(".")
+
+
+def test_describir_agrupar_sin_columnas() -> None:
+    paso = PasoAgrupar(por=[], agregaciones=[AgregacionPaso(funcion="conteo")])
+    assert descripcion(paso) == "Resumir toda la tabla y calcular conteo"
 
 
 def test_el_error_de_literal_nombra_la_columna_y_no_deja_pasar_saltos_de_linea() -> None:

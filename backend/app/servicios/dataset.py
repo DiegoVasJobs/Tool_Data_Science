@@ -17,6 +17,7 @@ import duckdb
 from app.conectores import archivos, base_archivo, cargar
 from app.config import Config
 from app.dominio import pasos as dominio_pasos
+from app.dominio.sql import ident
 from app.errores import ArchivoInvalido, ParametroInvalido, SinDataset
 from app.esquemas import (
     MAX_PASOS,
@@ -37,7 +38,6 @@ from app.esquemas import (
 from app.motor.conexion import (
     abrir_conexion,
     bloquear,
-    ident,
     normalizar,
     tipo_contrato,
     vaciar_temporal,
@@ -51,11 +51,34 @@ ESPERA_MAXIMA_CIERRE = 30.0  # segundos que se espera a que las consultas cortad
 # Cada cuánto se repite la interrupción: un cursor registrado puede no haber empezado todavía su
 # consulta cuando llega la primera, y en ese caso DuckDB la ignora.
 INTERVALO_INTERRUPCION = 0.2
+MSG_PASO_CORTADO = (
+    "El archivo se cerró o se abrió otro mientras se creaba el paso. Vuelva a intentarlo."
+)
+MSG_QUITAR_FALLO = (
+    "Una consulta sigue en curso y no se pudo quitar el paso. Vuelva a intentarlo en un momento."
+)
 MSG_PASO_FALLO = "No se pudo aplicar el paso con estos datos. Revise las columnas y los valores."
+MSG_SIN_MEMORIA = (
+    "No alcanzó la memoria para este paso con estos datos. Pruebe con menos columnas o filas, "
+    "o suba TDS_MEMORIA_DUCKDB."
+)
+MSG_SIN_DISCO = (
+    "No se pudo leer o escribir en el disco mientras se calculaba el paso. "
+    "Revise el espacio libre y que los archivos no estén en uso."
+)
 MSG_CALCULO_FALLO = (
     "No se pudo calcular el resultado de este paso con los datos actuales. "
     "Pruebe quitar el paso o cambiar sus valores."
 )
+
+
+def _mensaje_de_fallo(error: duckdb.Error, generico: str) -> str:
+    """Frase para la persona usuaria según la causa (memoria o disco); nunca el texto de DuckDB."""
+    if isinstance(error, duckdb.OutOfMemoryException):
+        return MSG_SIN_MEMORIA
+    if isinstance(error, duckdb.IOException):
+        return MSG_SIN_DISCO
+    return generico
 
 
 @dataclasses.dataclass(frozen=True)
@@ -89,6 +112,9 @@ class GestorDataset:
         # Cada cursor en curso y el paso (0 = origen) que consulta.
         self._cursores: dict[duckdb.DuckDBPyConnection, int] = {}
         self._pasos: list[_Registro] = []
+        # Paso que se está creando (agregar_paso lo tiene todo el tiempo), para que abrir y cerrar
+        # puedan interrumpirlo sin esperar a que termine.
+        self._construccion: servicio_pasos.Construccion | None = None
         # El perfil de un paso no cambia mientras el paso exista: se calcula una vez (una sola
         # vez aunque lleguen varios pedidos juntos: los demás esperan el mismo resultado).
         # Se guarda por número de paso y se descarta al quitarlo.
@@ -121,13 +147,27 @@ class GestorDataset:
 
         return self._abrir(nombre, cargar_bd, sin_datos)
 
+    @contextlib.contextmanager
+    def _exclusivo_cortando_el_paso(self) -> Iterator[None]:
+        """`_lock_abrir` para abrir y cerrar: mientras espera, corta el paso que se esté creando
+        (un paso caro mantiene el candado hasta terminar)."""
+        while not self._lock_abrir.acquire(timeout=INTERVALO_INTERRUPCION):
+            with self._estado:
+                construccion = self._construccion
+            if construccion is not None:
+                construccion.cancelar()
+        try:
+            yield
+        finally:
+            self._lock_abrir.release()
+
     def _abrir(
         self,
         nombre: str,
         cargar_datos: Callable[[duckdb.DuckDBPyConnection], tuple[str | None, str | None]],
         no_se_pudo: Callable[[str], ArchivoInvalido],
     ) -> InfoDataset:
-        with self._lock_abrir:
+        with self._exclusivo_cortando_el_paso():
             self._cerrar()
             con = abrir_conexion(self.config)
             try:
@@ -155,7 +195,7 @@ class GestorDataset:
 
     def cerrar(self) -> None:
         """Cierra la conexión y vacía la carpeta temporal de DuckDB."""
-        with self._lock_abrir:
+        with self._exclusivo_cortando_el_paso():
             self._cerrar()
 
     def _cerrar(self) -> None:
@@ -223,16 +263,22 @@ class GestorDataset:
 
     @contextlib.contextmanager
     def _consulta(
-        self, paso: int | None = None
+        self, paso: int | None = None, registro: _Registro | None = None
     ) -> Iterator[tuple[duckdb.DuckDBPyConnection, InfoDataset, int, str]]:
         """Cursor propio del paso pedido (None: el último), registrado para poder interrumpirlo.
 
-        Entrega (cursor, columnas y filas del paso, generación, nombre de la relación).
+        Entrega (cursor, columnas y filas del paso, generación, nombre de la relación). Si se pasa
+        `registro`, el paso pedido tiene que seguir siendo ese: si se quitó y se agregó otro con el
+        mismo número, no se entrega el resultado del paso nuevo como si fuera el viejo.
         """
         with self._estado:
             if self._con is None or self._info is None:
                 raise SinDataset()
             indice, info, relacion = self._resolver(paso)
+            if registro is not None and (
+                indice == 0 or indice > len(self._pasos) or self._pasos[indice - 1] is not registro
+            ):
+                raise _cortada(False)
             cursor = self._con.cursor()
             generacion = self._generacion
             self._cursores[cursor] = indice
@@ -247,11 +293,12 @@ class GestorDataset:
             with self._estado:
                 archivo_cambio = self._generacion != generacion
             raise _cortada(archivo_cambio) from None
-        except duckdb.Error:
+        except duckdb.Error as error:
             if indice == 0:
                 raise
             # Un paso puede fallar al calcularse (por ejemplo, un desborde): sin texto de DuckDB.
-            raise ArchivoInvalido(MSG_CALCULO_FALLO) from None
+            mensaje = _mensaje_de_fallo(error, MSG_CALCULO_FALLO)
+            raise ArchivoInvalido(mensaje) from None
         finally:
             with self._estado:
                 self._cursores.pop(cursor, None)
@@ -274,14 +321,22 @@ class GestorDataset:
     ) -> PaginaFilas:
         with self._consulta(paso) as (cursor, info, _, relacion):
             # `datos` tiene rowid; una vista no: sus filas salen en el orden de la tabla (las
-            # agrupaciones llevan su propio ORDER BY) y, al ordenar por una columna, las demás
+            # agrupaciones llevan su propio ORDER BY; con una unión se ordena por todas las
+            # columnas, ver `_hay_union_hasta`) y, al ordenar por una columna, las demás
             # columnas desempatan para que dos páginas nunca repitan ni salteen filas.
             if relacion == "datos":
                 desempate = "rowid ASC"
             else:
                 desempate = ", ".join(f"{ident(c.nombre)} ASC NULLS LAST" for c in info.columnas)
             if orden is None:
-                clausula = "ORDER BY rowid ASC" if relacion == "datos" else ""
+                if relacion == "datos":
+                    clausula = "ORDER BY rowid ASC"
+                elif self._hay_union_hasta(relacion):
+                    # Un hash join en paralelo devuelve las filas en un orden distinto cada vez:
+                    # sin un orden total, dos lecturas de la misma página no coincidirían.
+                    clausula = f"ORDER BY {desempate}"
+                else:
+                    clausula = ""
             else:
                 if orden not in {c.nombre for c in info.columnas}:
                     raise ParametroInvalido(
@@ -301,11 +356,18 @@ class GestorDataset:
             ]
             return PaginaFilas(total=info.filas, filas=filas)
 
+    def _hay_union_hasta(self, relacion: str) -> bool:
+        """True si el paso `relacion` (`paso_N`) o alguno anterior es una unión."""
+        hasta = int(relacion.removeprefix("paso_"))
+        with self._estado:
+            return any(isinstance(r.info.paso, PasoUnir) for r in self._pasos[:hasta])
+
     def perfil(self, paso: int | None = None) -> Perfil:
         with self._estado:
             if self._info is None:
                 raise SinDataset()
             indice = self._resolver(paso)[0]
+            registro = self._pasos[indice - 1] if indice > 0 else None
             perfil = self._perfiles.get(indice)
             if perfil is not None:
                 return perfil
@@ -318,7 +380,7 @@ class GestorDataset:
         if not calcular:
             return futuro.result()
         try:
-            with self._consulta(indice) as (cursor, info, generacion, relacion):
+            with self._consulta(indice, registro) as (cursor, info, generacion, relacion):
                 perfil = perfilar(cursor, info, relacion)
         except BaseException as error:
             with self._estado:
@@ -375,16 +437,41 @@ class GestorDataset:
             relacion_anterior = registros[-1].vista if registros else "datos"
             vista = f"paso_{n}"
             aux = f"aux_{n}" if isinstance(paso, PasoUnir) else None
+            construccion = servicio_pasos.Construccion()
+            with self._estado:
+                self._construccion = construccion
             try:
-                registro = self._crear_paso(con, paso, n, anterior, relacion_anterior, vista, aux)
+                with construccion.vigilar(self.config.segundos_paso, INTERVALO_INTERRUPCION):
+                    registro = self._crear_paso(
+                        con, paso, n, anterior, relacion_anterior, vista, aux, construccion
+                    )
             except BaseException as error:
                 self._borrar_relaciones(con, vista, aux)
-                if isinstance(error, duckdb.Error):
-                    raise ParametroInvalido(MSG_PASO_FALLO) from None
+                self._traducir_fallo(error, construccion)
                 raise
+            finally:
+                with self._estado:
+                    self._construccion = None
             with self._estado:
                 self._pasos.append(registro)
                 return self._viaje()
+
+    def _traducir_fallo(
+        self, error: BaseException, construccion: servicio_pasos.Construccion
+    ) -> None:
+        """Convierte lo que salió mal al crear un paso en un error de una frase. Si no hay nada
+        que traducir, no lanza nada y quien llama relanza el original."""
+        if construccion.cancelada:
+            raise SinDataset(MSG_PASO_CORTADO) from None
+        if construccion.vencida:
+            segundos = self.config.segundos_paso
+            plural = "s" if segundos != 1 else ""
+            raise ParametroInvalido(
+                f"El paso tardó más de {segundos} segundo{plural} y se canceló. "
+                "Revise las columnas y los valores, o pruebe con menos filas."
+            ) from None
+        if isinstance(error, duckdb.Error):
+            raise ParametroInvalido(_mensaje_de_fallo(error, MSG_PASO_FALLO)) from None
 
     def _crear_paso(
         self,
@@ -395,17 +482,20 @@ class GestorDataset:
         relacion_anterior: str,
         vista: str,
         aux: str | None,
+        construccion: servicio_pasos.Construccion,
     ) -> _Registro:
         derecha = None
         if isinstance(paso, PasoUnir):
             assert aux is not None
             ruta = archivos.resolver(self.config, paso.archivo_id)
             columnas_derecha = servicio_pasos.copiar_archivo(
-                self.config, con, ruta, paso, anterior.columnas, aux
+                self.config, con, ruta, paso, anterior.columnas, aux, construccion
             )
             derecha = (aux, columnas_derecha)
         sql = dominio_pasos.sql_de(paso, relacion_anterior, anterior.columnas, derecha)
-        with self._consulta(0) as (cursor, _, _, _):
+        with self._consulta(0) as (cursor, _, _, _), construccion.registrar(cursor):
+            if isinstance(paso, PasoUnir):
+                servicio_pasos.comprobar_union(cursor, sql, self.config.max_filas_union)
             cursor.execute(f"CREATE VIEW {ident(vista)} AS {sql}")
             columnas = servicio_pasos.describir(cursor, vista)
             filas = servicio_pasos.contar(cursor, vista)
@@ -482,8 +572,11 @@ class GestorDataset:
                 self._perfiles_futuros.pop(indice, None)
             con = self._con
             # Los pedidos nuevos ya no ven estos pasos. Los que están en curso se cortan y
-            # responden 409; la vista se borra recién cuando terminaron.
-            self._cortar_cursores(primero)
+            # responden 409; la vista se borra recién cuando terminaron. Si alguna no terminó
+            # a tiempo, los pasos se dejan como estaban (con sus vistas) y se avisa.
+            if not self._cortar_cursores(primero):
+                self._pasos.extend(quitados)
+                raise SinDataset(MSG_QUITAR_FALLO)
         for registro in reversed(quitados):
             self._borrar_relaciones(con, registro.vista, registro.aux)
         with self._estado:

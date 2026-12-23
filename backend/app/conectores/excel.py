@@ -8,7 +8,7 @@ no vacía de esa columna con su tipo nativo.
 """
 
 # ruff: noqa: S608
-# Justificación: el SQL se arma con nombres de columna citados (motor.conexion.ident) que salen
+# Justificación: el SQL se arma con nombres de columna citados (dominio.sql.ident) que salen
 # de la propia tabla, y con constantes de este módulo. Ningún texto de la persona usuaria llega
 # sin pasar por un parámetro o por ident().
 
@@ -21,8 +21,8 @@ from pathlib import Path
 import duckdb
 from python_calamine import CalamineError, CalamineWorkbook
 
+from app.dominio.sql import ident
 from app.errores import ArchivoInvalido
-from app.motor.conexion import ident
 
 _ENTERO = r"^[+-]?[0-9]+$"
 _DECIMAL = r"^[+-]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][+-]?[0-9]+)?$"

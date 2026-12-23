@@ -7,7 +7,8 @@ Cada paso se convierte en un SELECT sobre la relación anterior (`datos` o `paso
 - los nombres de columna se comparan sin distinguir mayúsculas (así lo hace DuckDB).
 
 Decisiones de comportamiento:
-- "vacío" en una columna de texto es nulo, cadena vacía o solo espacios; en las demás, nulo;
+- "vacío" en una columna de texto es nulo, cadena vacía o solo espacios; en las demás, nulo.
+  Lo usan igual el filtro y «limpiar vacíos» (`_vacio`);
 - `distinto` incluye las filas vacías (`IS DISTINCT FROM`), igual que `!=` en pandas;
 - dividir por cero da vacío (DuckDB daría infinito o NaN);
 - las agregaciones se llaman `conteo`, `suma_<col>`, `promedio_<col>`, `minimo_<col>`,
@@ -83,6 +84,7 @@ _TIPO_DUCKDB = {
 }
 _PATRON_ENTERO_SQL = "'^[+-]?[0-9]+$'"
 _PATRON_DECIMAL_SQL = "'^[+-]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][+-]?[0-9]+)?$'"
+_PATRON_FECHA_SQL = "'^[0-9]{4}-[0-9]{2}-[0-9]{2}$'"
 _VERDADERO_SQL = "('true', 'verdadero')"
 _FALSO_SQL = "('false', 'falso')"
 
@@ -165,6 +167,10 @@ def _vacio(c: Columna) -> str:
     return f"{col} IS NULL"
 
 
+def _no_vacio(c: Columna) -> str:
+    return f"NOT {_vacio(c)}"
+
+
 def _con_valor(p: PasoFiltrar | PasoLimpiarNulos) -> None:
     if p.valor is None:
         raise ParametroInvalido("Falta el valor del paso.")
@@ -190,11 +196,7 @@ def _filtrar(p: PasoFiltrar, origen: str, columnas: list[Columna]) -> str:
     if p.operador == "vacio":
         condicion = _vacio(c)
     elif p.operador == "no_vacio":
-        condicion = (
-            f"NOT {_vacio(c)}"
-            if c.tipo != "texto"
-            else f"({col} IS NOT NULL AND trim({_como_texto(col)}) <> '')"
-        )
+        condicion = _no_vacio(c)
     elif p.operador == "contiene":
         _con_valor(p)
         if isinstance(p.valor, bool):
@@ -239,7 +241,11 @@ def _expresion_tipo(c: Columna, nuevo: TipoColumna) -> str:
     if nuevo == "texto":
         return f"TRY_CAST({col} AS VARCHAR)"
     if nuevo == "fecha":
-        return f"TRY_CAST({limpio} AS DATE)"
+        # DuckDB también acepta 'infinity', 'epoch', '2024-1-5' o con hora: solo AAAA-MM-DD.
+        return (
+            f"CASE WHEN regexp_matches({limpio}, {_PATRON_FECHA_SQL}) "
+            f"THEN TRY_CAST({limpio} AS DATE) END"
+        )
     if nuevo == "entero":
         if viejo == "texto":
             return (
@@ -299,11 +305,12 @@ def _limpiar_nulos(p: PasoLimpiarNulos, origen: str, columnas: list[Columna]) ->
     if not elegidas:
         elegidas = list(columnas)
     if p.accion == "eliminar_filas":
-        condicion = " AND ".join(f"{ident(c.nombre)} IS NOT NULL" for c in elegidas)
+        condicion = " AND ".join(_no_vacio(c) for c in elegidas)
         return f"SELECT * FROM {_origen(origen)} WHERE {condicion}"
     _con_valor(p)
     cambios = {
-        c.nombre: f"COALESCE({ident(c.nombre)}, {literal(p.valor, c.tipo, c.nombre)})"
+        c.nombre: f"CASE WHEN {_vacio(c)} THEN {literal(p.valor, c.tipo, c.nombre)} "
+        f"ELSE {ident(c.nombre)} END"
         for c in elegidas
     }
     return f"SELECT {_proyeccion(columnas, cambios)} FROM {_origen(origen)}"
@@ -360,7 +367,9 @@ def _columna_calculada(p: PasoColumnaCalculada, origen: str, columnas: list[Colu
         # Dividir por cero da vacío: DuckDB daría infinito o NaN.
         expresion = f"{a_doble} / NULLIF({b_doble}, 0)"
     elif enteros:
-        expresion = f"{a_hugeint} {_SIMBOLO[p.operador]} {b_hugeint}"  # sin desbordar BIGINT
+        # Se calcula en HUGEINT para no desbordar en medio de la cuenta y se vuelve a BIGINT: si no
+        # cabe queda vacío (un HUGEINT rompería los pasos siguientes, ADR 0005).
+        expresion = f"TRY_CAST({a_hugeint} {_SIMBOLO[p.operador]} {b_hugeint} AS BIGINT)"
     else:
         expresion = f"{a_doble} {_SIMBOLO[p.operador]} {b_doble}"
     return f"SELECT *, {expresion} AS {ident(p.nombre)} FROM {_origen(origen)}"
@@ -392,6 +401,10 @@ def _agrupar(p: PasoAgrupar, origen: str, columnas: list[Columna]) -> str:
         base = f"{a.funcion}_{c.nombre}"
         nombre = _unica(base, usados)
         partes.append(f"{_FUNCION_SQL[a.funcion]}({ident(c.nombre)}) AS {ident(nombre)}")
+    if not por:
+        # Sin columnas de grupo: un resumen de toda la tabla en una sola fila (con 0 filas de
+        # entrada también da una fila, con conteo 0).
+        return f"SELECT {', '.join(partes)} FROM {_origen(origen)}"
     posiciones = ", ".join(str(i) for i in range(1, len(por) + 1))
     orden = ", ".join(f"{i} ASC NULLS LAST" for i in range(1, len(por) + 1))
     # El ORDER BY deja las filas en un orden estable para paginar (un GROUP BY no lo garantiza).
@@ -505,6 +518,8 @@ def descripcion(paso: Paso) -> str:
             _FUNCION_TEXTO[a.funcion] + (f" de {a.columna}" if a.columna else "")
             for a in paso.agregaciones
         )
+        if not paso.por:
+            return f"Resumir toda la tabla y calcular {calculos}"
         return f"Agrupar por {', '.join(paso.por)} y calcular {calculos}"
     archivo = paso.archivo_id.replace("\\", "/").rsplit("/", 1)[-1]
     modo = "conservando todas las filas" if paso.tipo_union == "izquierda" else "solo coincidencias"

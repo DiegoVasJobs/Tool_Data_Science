@@ -12,7 +12,7 @@ Orden de seguridad (el mismo en `tablas` y en `cargar`):
 
 # ruff: noqa: S608
 # Justificación: el SQL usa solo identificadores que salen de `duckdb_tables()` y se citan con
-# motor.conexion.ident. El texto que escribe la persona usuaria nunca se pega en una sentencia.
+# dominio.sql.ident. El texto que escribe la persona usuaria nunca se pega en una sentencia.
 
 import dataclasses
 import shutil
@@ -24,9 +24,10 @@ from pathlib import Path
 import duckdb
 
 from app.config import Config
+from app.dominio.sql import ident
 from app.errores import ArchivoInvalido, ParametroInvalido
 from app.esquemas import Formato
-from app.motor.conexion import abrir_conexion, ident
+from app.motor.conexion import abrir_conexion
 
 _MOTIVO_BASE_INVALIDA = (
     "no es una base de datos válida, está dañada o es de una versión no compatible."
@@ -55,7 +56,7 @@ def limpiar_desechable(config: Config) -> None:
 
 
 @contextmanager
-def _desechable(config: Config) -> Iterator[duckdb.DuckDBPyConnection]:
+def desechable(config: Config) -> Iterator[duckdb.DuckDBPyConnection]:
     """Conexión aparte para leer el archivo, con su propia carpeta temporal.
 
     La carpeta es hermana de la del archivo abierto: cerrar o abrir un archivo vacía aquella y no
@@ -135,7 +136,7 @@ def _listar(
 
 def tablas(ruta: Path, formato: Formato, config: Config) -> list[str]:
     """Nombres de las tablas de la base, en orden. Usa su propia conexión."""
-    with _desechable(config) as con:
+    with desechable(config) as con:
         _adjuntar(con, ruta, formato)
         encontradas = list(_listar(con, ruta, formato))
     if not encontradas:
@@ -156,7 +157,7 @@ def cargar(
     `con` solo llegan las filas, por lotes de Arrow. Así `con`, ya bloqueada, no tiene el archivo
     en su lista de rutas permitidas y no se puede volver a adjuntar (con escritura, por ejemplo).
     """
-    with _desechable(config) as fuente:
+    with desechable(config) as fuente:
         try:
             _adjuntar(fuente, ruta, formato)
             encontradas = _listar(fuente, ruta, formato)
@@ -178,6 +179,30 @@ def cargar(
         except duckdb.Error as error:
             raise _no_se_pudo(ruta, f"no se pudo leer la tabla «{tabla}».") from error
     return tabla
+
+
+def columnas(
+    ruta: Path, formato: Formato, tabla: str | None, config: Config
+) -> list[tuple[str, str]]:
+    """(nombre, tipo de DuckDB) de las columnas de la tabla pedida (la primera por defecto), sin
+    copiar sus filas. Mismas reglas de seguridad y de nombres que `cargar`."""
+    with desechable(config) as fuente:
+        try:
+            _adjuntar(fuente, ruta, formato)
+            encontradas = _listar(fuente, ruta, formato)
+            if not encontradas:
+                raise _no_se_pudo(ruta, "la base no tiene tablas.")
+            if tabla is None:
+                tabla = next(iter(encontradas))
+            elif tabla not in encontradas:
+                raise ParametroInvalido(f"El archivo «{ruta.name}» no tiene la tabla «{tabla}».")
+            esquema, nombre = encontradas[tabla]
+            descripcion = fuente.execute(
+                f"DESCRIBE SELECT * FROM fuente.{ident(esquema)}.{ident(nombre)}"
+            ).fetchall()
+        except duckdb.Error as error:
+            raise _no_se_pudo(ruta, f"no se pudo leer la tabla «{tabla}».") from error
+    return [(str(f[0]), str(f[1])) for f in descripcion]
 
 
 def _es_anidado(tipo: str) -> bool:

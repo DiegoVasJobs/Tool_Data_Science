@@ -304,6 +304,20 @@ def test_cambiar_a_fecha_y_a_booleano(abierto: GestorDataset, config: Config) ->
     assert viaje.pasos[0].nota == "1 valor no se pudo convertir y quedó vacío."
 
 
+def test_cambiar_texto_a_fecha_solo_acepta_aaaa_mm_dd(
+    abierto: GestorDataset, config: Config
+) -> None:
+    # DuckDB aceptaría estas palabras y formatos; aquí quedan vacíos y cuentan en la nota.
+    palabras = ["infinity", "-infinity", "epoch", "today", "2024-1-5", "2024-01-05 10:00:00"]
+    filas: list[Fila] = [(p,) for p in [*palabras, "20240105", "05/01/2024"]]
+    filas.append(("2024-01-05",))
+    ruta = escribir_parquet(config.carpetas[0] / "f.parquet", {"c": "VARCHAR"}, filas)
+    abierto.abrir(ruta, None)
+    viaje, valores = _cambiar(abierto, "c", "fecha")
+    assert valores == [None] * 8 + ["2024-01-05"]
+    assert viaje.pasos[0].nota == "8 valores no se pudieron convertir y quedaron vacíos."
+
+
 def test_cambiar_decimal_a_entero_redondea_y_fecha_a_texto(abierto: GestorDataset) -> None:
     _, valores = _cambiar(abierto, "monto", "entero")
     assert valores == [None if f[2] is None else round(f[2]) for f in FILAS]
@@ -325,21 +339,37 @@ def test_cambiar_tipo_sin_conversion_posible_da_error_y_no_deja_pasos(
 # --- limpiar nulos --------------------------------------------------------------------------
 
 
+def _vacio_py(v: Any) -> bool:
+    """Lo mismo que el filtro «está vacío»: nulo, y en texto también cadena vacía o espacios."""
+    return v is None or (isinstance(v, str) and v.strip() == "")
+
+
 def test_limpiar_eliminando_filas_de_unas_columnas_y_de_todas(abierto: GestorDataset) -> None:
     abierto.agregar_paso(PasoLimpiarNulos(columnas=["monto", "cant"], accion="eliminar_filas"))
     assert leer(abierto) == [iso(f) for f in FILAS if f[2] is not None and f[3] is not None]
     abierto.quitar_pasos()
     viaje = abierto.agregar_paso(PasoLimpiarNulos(accion="eliminar_filas"))
-    sin_nulos = [iso(f) for f in FILAS if None not in f]
-    assert leer(abierto) == sin_nulos
-    assert viaje.pasos[0].filas_despues == len(sin_nulos) == 7
+    sin_vacios = [iso(f) for f in FILAS if not any(_vacio_py(v) for v in f)]
+    assert leer(abierto) == sin_vacios
+    assert viaje.pasos[0].filas_despues == len(sin_vacios) == 5
+
+
+def test_limpiar_y_el_filtro_vacio_tratan_igual_el_texto_en_blanco(abierto: GestorDataset) -> None:
+    abierto.agregar_paso(PasoLimpiarNulos(columnas=["region", "codigo"], accion="eliminar_filas"))
+    conservadas = leer(abierto)
+    assert conservadas == [iso(f) for f in FILAS if not _vacio_py(f[1]) and not _vacio_py(f[6])]
+    abierto.quitar_pasos()
+    for columna in ("region", "codigo"):
+        abierto.agregar_paso(PasoFiltrar(columna=columna, operador="no_vacio"))
+    assert leer(abierto) == conservadas
 
 
 def test_limpiar_rellenando_con_el_tipo_de_cada_columna(abierto: GestorDataset) -> None:
     abierto.agregar_paso(PasoLimpiarNulos(columnas=["monto"], accion="rellenar", valor="0"))
     assert leer(abierto) == [iso((*f[:2], 0.0 if f[2] is None else f[2], *f[3:])) for f in FILAS]
     abierto.agregar_paso(PasoLimpiarNulos(columnas=["region"], accion="rellenar", valor="sin dato"))
-    assert [f[1] for f in leer(abierto)] == ["sin dato" if f[1] is None else f[1] for f in FILAS]
+    # Un texto vacío o con solo espacios también se rellena (igual que «está vacío»).
+    assert [f[1] for f in leer(abierto)] == ["sin dato" if _vacio_py(f[1]) else f[1] for f in FILAS]
     abierto.agregar_paso(
         PasoLimpiarNulos(columnas=["fecha"], accion="rellenar", valor="2000-01-01")
     )
@@ -436,8 +466,10 @@ def test_columna_calculada_con_un_numero(abierto: GestorDataset) -> None:
     assert viaje.pasos[-1].columnas[-1].tipo == "decimal"
 
 
-def test_el_producto_de_enteros_grandes_no_desborda(abierto: GestorDataset, config: Config) -> None:
-    grandes: list[Fila] = [(3_000_000_000,), (-4_000_000_000,), (None,)]
+def test_el_producto_de_enteros_grandes_no_desborda_y_si_no_cabe_queda_vacio(
+    abierto: GestorDataset, config: Config
+) -> None:
+    grandes: list[Fila] = [(3_000_000_000,), (-4_000_000_000,), (None,), (2,)]
     ruta = escribir_parquet(config.carpetas[0] / "g.parquet", {"n": "BIGINT"}, grandes)
     abierto.abrir(ruta, None)
     viaje = abierto.agregar_paso(
@@ -446,9 +478,68 @@ def test_el_producto_de_enteros_grandes_no_desborda(abierto: GestorDataset, conf
         )
     )
     assert viaje.pasos[0].columnas[-1].tipo == "entero"
-    assert [f[-1] for f in leer(abierto)] == [9 * 10**18, 16 * 10**18, None]
-    assert abierto.perfil().columnas[1].max == 16 * 10**18  # el perfil y los gráficos lo leen
+    # 16e18 no cabe en un entero de 64 bits: queda vacío en vez de romper los pasos siguientes.
+    assert [f[-1] for f in leer(abierto)] == [9 * 10**18, None, None, 4]
+    assert abierto.perfil().columnas[1].max == 9 * 10**18
     assert abierto.grafico("barras", "p", None, "conteo").puntos
+    # Un paso siguiente sobre esa columna funciona.
+    abierto.agregar_paso(PasoFiltrar(columna="p", operador="mayor", valor=3))
+    abierto.agregar_paso(PasoCambiarTipo(columna="p", nuevo_tipo="decimal"))
+    assert [f[-1] for f in leer(abierto)] == [9e18, 4.0]
+    abierto.agregar_paso(
+        PasoColumnaCalculada(nombre="q", izquierda="n", operador="suma", derecha_numero=1)
+    )
+    assert abierto.perfil().filas == 2
+
+
+def test_un_filtro_acepta_el_rango_exacto_de_int64(abierto: GestorDataset, config: Config) -> None:
+    extremos: list[Fila] = [(-(2**63),), (2**63 - 1,), (0,)]
+    ruta = escribir_parquet(config.carpetas[0] / "e.parquet", {"n": "BIGINT"}, extremos)
+    abierto.abrir(ruta, None)
+    abierto.agregar_paso(PasoFiltrar(columna="n", operador="igual", valor=-(2**63)))
+    assert [f[0] for f in leer(abierto)] == [-(2**63)]
+    abierto.quitar_pasos()
+    abierto.agregar_paso(PasoFiltrar(columna="n", operador="mayor_igual", valor=2**63 - 1))
+    assert [f[0] for f in leer(abierto)] == [2**63 - 1]
+
+
+# --- mensajes de error de DuckDB ------------------------------------------------------------
+
+
+def test_un_paso_sin_memoria_o_con_error_de_disco_dice_la_causa(
+    abierto: GestorDataset, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def sin_memoria(*_: Any) -> Any:
+        raise duckdb.OutOfMemoryException("Out of Memory Error: detalle interno")
+
+    def sin_disco(*_: Any) -> Any:
+        raise duckdb.IOException("IO Error: detalle interno C:/ruta")
+
+    for fallo, texto in ((sin_memoria, "memoria"), (sin_disco, "disco")):
+        monkeypatch.setattr(abierto, "_crear_paso", fallo)
+        with pytest.raises(ParametroInvalido, match=texto) as error:
+            abierto.agregar_paso(PasoFiltrar(columna="id", operador="mayor", valor=1))
+        assert "detalle interno" not in error.value.detalle
+    monkeypatch.undo()
+    with pytest.raises(ParametroInvalido, match="No se pudo aplicar el paso") as error:
+        monkeypatch.setattr(
+            abierto, "_crear_paso", lambda *_: (_ for _ in ()).throw(duckdb.Error("x"))
+        )
+        abierto.agregar_paso(PasoFiltrar(columna="id", operador="mayor", valor=1))
+
+
+def test_una_consulta_sin_memoria_responde_con_la_causa(
+    abierto: GestorDataset, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    abierto.agregar_paso(PasoFiltrar(columna="id", operador="mayor", valor=1))
+
+    def sin_memoria(*_: Any) -> Any:
+        raise duckdb.OutOfMemoryException("Out of Memory Error: detalle interno")
+
+    monkeypatch.setattr(modulo_dataset, "perfilar", sin_memoria)
+    with pytest.raises(ErrorUsuario, match="memoria") as error:
+        abierto.perfil()
+    assert "detalle interno" not in error.value.detalle
 
 
 # --- agrupar --------------------------------------------------------------------------------
@@ -545,6 +636,40 @@ def test_las_paginas_de_una_agrupacion_son_estables(abierto: GestorDataset) -> N
     assert [f["id"] for p in ordenadas for f in p] == list(range(10, 0, -1))
 
 
+def test_agrupar_sin_columnas_resume_toda_la_tabla_en_una_fila(abierto: GestorDataset) -> None:
+    viaje = abierto.agregar_paso(
+        PasoAgrupar(
+            por=[],
+            agregaciones=[
+                AgregacionPaso(funcion="conteo"),
+                AgregacionPaso(funcion="suma", columna="monto"),
+                AgregacionPaso(funcion="maximo", columna="cant"),
+            ],
+        )
+    )
+    montos = [f[2] for f in FILAS if f[2] is not None]
+    assert nombres(viaje, 1) == ["conteo", "suma_monto", "maximo_cant"]
+    assert viaje.pasos[0].filas_despues == 1
+    assert leer(abierto) == [(10, sum(montos), 10)]
+
+
+def test_agrupar_sin_columnas_con_cero_filas_da_una_fila_con_conteo_cero(
+    abierto: GestorDataset,
+) -> None:
+    abierto.agregar_paso(PasoFiltrar(columna="monto", operador="mayor", valor=1000))
+    viaje = abierto.agregar_paso(
+        PasoAgrupar(
+            por=[],
+            agregaciones=[
+                AgregacionPaso(funcion="conteo"),
+                AgregacionPaso(funcion="suma", columna="monto"),
+            ],
+        )
+    )
+    assert viaje.pasos[1].filas_antes == 0 and viaje.pasos[1].filas_despues == 1
+    assert leer(abierto) == [(0, None)]
+
+
 # --- unir -----------------------------------------------------------------------------------
 
 
@@ -594,6 +719,42 @@ def test_unir_interna_y_a_la_izquierda_con_nombres_repetidos(
     assert sorted(leer(abierto), key=clave) == sorted(esperado, key=clave)
     assert viaje.pasos[0].filas_despues == len(esperado) == 11
     assert viaje.pasos[0].filas_antes == 10
+
+
+def _parquet_grande(ruta: Path, consulta: str) -> None:
+    con = duckdb.connect(":memory:")
+    try:
+        destino = str(ruta).replace("'", "''")
+        con.execute(f"COPY ({consulta}) TO '{destino}' (FORMAT parquet)")
+    finally:
+        con.close()
+
+
+def test_las_paginas_sin_orden_de_una_union_grande_son_estables(
+    gestor: GestorDataset, config: Config
+) -> None:
+    # Un hash join en paralelo no devuelve las filas siempre en el mismo orden (R-2).
+    _parquet_grande(
+        config.carpetas[0] / "grande.parquet",
+        "SELECT i AS id, i % 7 AS k, 'x' || (i % 1000) AS t FROM range(1500000) t(i)",
+    )
+    _parquet_grande(
+        config.carpetas[0] / "chica.parquet",
+        "SELECT i % 7 AS k, i AS v FROM range(21) t(i)",
+    )
+    gestor.abrir(config.carpetas[0] / "grande.parquet", None)
+    gestor.agregar_paso(
+        PasoUnir(archivo_id="0/chica.parquet", columna_izquierda="k", columna_derecha="k")
+    )
+    for relacion_hija in (False, True):
+        if relacion_hija:  # un paso posterior a la unión también debe ser estable
+            gestor.agregar_paso(PasoFiltrar(columna="id", operador="mayor_igual", valor=0))
+        for desde in (0, 700_000):
+            lecturas = [gestor.filas(desde, 25, None, "asc").filas for _ in range(5)]
+            assert all(x == lecturas[0] for x in lecturas), (relacion_hija, desde)
+    pagina = gestor.filas(0, 25, None, "asc").filas
+    claves = [(f["id"], f["k"], f["t"], f["v"]) for f in pagina]
+    assert claves == sorted(claves)  # el orden de las páginas es el de las columnas
 
 
 def test_unir_con_columnas_de_distinto_nombre_y_tipo_numerico_distinto(
@@ -973,7 +1134,7 @@ def test_un_valor_malicioso_no_sale_del_literal(abierto: GestorDataset, malicios
     assert leer(abierto) == esperado
     abierto.quitar_pasos()
     abierto.agregar_paso(PasoLimpiarNulos(columnas=["region"], accion="rellenar", valor=malicioso))
-    assert [f[1] for f in leer(abierto)] == [malicioso if f[1] is None else f[1] for f in FILAS]
+    assert [f[1] for f in leer(abierto)] == [malicioso if _vacio_py(f[1]) else f[1] for f in FILAS]
     abierto.quitar_pasos()
     _intacta(abierto)
 

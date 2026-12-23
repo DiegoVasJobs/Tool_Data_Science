@@ -14,12 +14,19 @@
 set -euo pipefail
 
 fallo=0
-archivos=$(git diff --cached --name-only --diff-filter=ACMR)
-[ -z "$archivos" ] && exit 0
+# Archivos y contenido agregado van a archivos temporales que se borran al terminar, también si el
+# hook se interrumpe con Ctrl+C o se corta.
+lista=$(mktemp)
+agregado=$(mktemp)
+trap 'rm -f "$lista" "$agregado"' EXIT INT TERM HUP
+# core.quotepath=false y -z: los nombres con letras no ASCII (ñ, tildes) salen tal cual y no entre
+# comillas y en octal, que no coincidiría con ningún patrón de abajo.
+git -c core.quotepath=false diff --cached --name-only -z --diff-filter=ACMR > "$lista"
+[ -s "$lista" ] || exit 0
 
 # 1, 2 y 3. Rutas prohibidas. Se comparan en minúsculas (.CSV, .Csv y .csv): todo patrón va en minúsculas.
 MAX_JSON_BYTES=$((1024 * 1024))
-while IFS= read -r f; do
+while IFS= read -r -d '' f; do
   minus="${f,,}"
   case "$minus" in
     datos/*|privado/*|credenciales.md|.env|*.env|.env.*)
@@ -32,23 +39,25 @@ while IFS= read -r f; do
       echo "BLOQUEADO: $f es un archivo de datos fuera de datos_ejemplo/ o de los fixtures de pruebas."; fallo=1 ;;
     *.json)
       # Los .json de configuración son chicos; uno grande suele ser un archivo de datos.
-      tamano=$(git cat-file -s ":$f")
+      tamano=$(git cat-file -s ":$f")  # ":$f" es el nombre exacto, con o sin letras no ASCII
       if [ "$tamano" -gt "$MAX_JSON_BYTES" ]; then
         echo "BLOQUEADO: $f es un JSON de más de 1 MB fuera de datos_ejemplo/ o de los fixtures; parece un archivo de datos."; fallo=1
       fi ;;
     *.png|*.jpg|*.jpeg|*.webp|*.gif|*.bmp|*.tif|*.tiff|*.mp4|*.mov)
       echo "BLOQUEADO: $f es una imagen o video fuera de frontend/public/ o docs/capturas/."; fallo=1 ;;
   esac
-done < <(printf '%s\n' "$archivos")
+done < "$lista"
 
 # 4. Claves secretas en el contenido agregado
 # El contenido agregado va a un archivo temporal y grep lo lee de ahí. No se usa "<<<": en Git para
 # Windows, un texto de más de 64 KB por "<<<" deja el hook colgado (E-022). Tampoco
 # "printf | grep -q": con pipefail, grep -q termina en la primera coincidencia, printf recibe
 # SIGPIPE y la tubería devuelve 141, que el if toma como "no hay".
-agregado=$(mktemp)
-trap 'rm -f "$agregado"' EXIT
-git diff --cached -U0 --diff-filter=ACMR | { grep -E '^\+' || true; } | { grep -vE '^\+\+\+' || true; } > "$agregado"
+# Solo se toman las líneas agregadas (que empiezan con «+»): el encabezado de cada archivo del diff
+# (desde «diff --git» hasta el primer «@@») se salta entero, así una línea agregada que empieza
+# con «++» no se pierde.
+git -c core.quotepath=false diff --cached -U0 --diff-filter=ACMR \
+  | awk '/^diff --git /{cab=1; next} /^@@/{cab=0; next} !cab && /^\+/{print}' > "$agregado"
 if grep -qE -- '-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}' "$agregado"; then
   echo "BLOQUEADO: el cambio contiene algo con forma de clave secreta."; fallo=1
 fi

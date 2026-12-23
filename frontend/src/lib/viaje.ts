@@ -2,12 +2,17 @@
 // descartadas (Sankey) y textos del paso mostrado. Lógica pura, sin React.
 import type { EChartsCoreOption } from 'echarts/core'
 import type { Columna, InfoArchivo, InfoPaso, Viaje } from '../api/tipos.ts'
-import { formatearEntero, formatearNumero } from './formato.ts'
+import { formatearEntero, formatearNumero, textoColumnas, textoFilas } from './formato.ts'
 import type { Paleta } from './paleta.ts'
 
-export const ANCHO_NODO = 240
 export const ALTO_NODO = 92
 export const SEPARACION_NODOS = 40
+/** Espacio libre arriba y abajo del diagrama. */
+export const MARGEN_DIAGRAMA = 24
+
+/** Alto del diagrama para que todos los nodos se vean a tamaño real (zoom 1, sin encogerse). */
+export const altoDiagrama = (nodos: number): number =>
+  nodos * ALTO_NODO + Math.max(0, nodos - 1) * SEPARACION_NODOS + 2 * MARGEN_DIAGRAMA
 
 export interface DatosNodo extends Record<string, unknown> {
   titulo: string
@@ -41,8 +46,6 @@ const esAgrupacion = (p: InfoPaso) => p.paso.tipo === 'agrupar'
 /** Filas que el paso quitó (0 en una agrupación, que las combina en grupos). */
 export const descartadas = (p: InfoPaso): number => (esAgrupacion(p) ? 0 : Math.max(0, p.filas_antes - p.filas_despues))
 
-const textoFilas = (n: number) => `${formatearEntero(n)} ${n === 1 ? 'fila' : 'filas'}`
-
 /** Qué pasó con las filas, en una frase corta: «3 filas descartadas» o «10 filas combinadas en 2 grupos». */
 export function cambioDeFilas(p: InfoPaso): string | null {
   if (esAgrupacion(p)) {
@@ -52,14 +55,6 @@ export function cambioDeFilas(p: InfoPaso): string | null {
   const quitadas = descartadas(p)
   if (quitadas === 0) return null
   return `${textoFilas(quitadas)} ${quitadas === 1 ? 'descartada' : 'descartadas'}`
-}
-const textoColumnas = (n: number) => `${formatearEntero(n)} ${n === 1 ? 'columna' : 'columnas'}`
-
-/** Nombre del paso para encabezados y lista: "Origen" o "Paso 2: Filtrar...". */
-export function nombrePaso(viaje: Viaje | null, indice: number): string {
-  if (indice === 0 || viaje === null) return 'Origen'
-  const paso = viaje.pasos[indice - 1]
-  return paso ? `Paso ${indice}: ${paso.descripcion}` : 'Origen'
 }
 
 /** "Origen" o "Paso 2 de 3: descripción" para el encabezado de lo que se muestra. */
@@ -115,17 +110,29 @@ export function construirDiagrama(viaje: Viaje, elegido: number): { nodos: NodoD
 export interface FilaFlujo {
   etiqueta: string
   antes: number
-  conservadas: number
+  despues: number
   descartadas: number
+  /** Frase que explica el cambio de filas (combinadas, repetidas por una unión, descartadas). */
+  queSucedio: string
 }
 
-/** Una fila por paso: cuántas filas entraron, cuántas siguen y cuántas quedaron fuera. */
+/** Qué pasó con las filas del paso, en una frase. */
+export function queSucedio(p: InfoPaso): string {
+  if (esAgrupacion(p)) return `Se combinaron en ${formatearEntero(p.filas_despues)} ${p.filas_despues === 1 ? 'grupo' : 'grupos'}`
+  if (p.paso.tipo === 'unir' && p.filas_despues > p.filas_antes) return 'La unión repite filas que coinciden'
+  const quitadas = descartadas(p)
+  if (quitadas > 0) return `${quitadas === 1 ? 'Se descartó' : 'Se descartaron'} ${textoFilas(quitadas)}`
+  return 'Las filas no cambian'
+}
+
+/** Una fila por paso: cuántas filas había antes, cuántas hay después, cuántas se descartaron y qué pasó. */
 export function filasFlujo(viaje: Viaje): FilaFlujo[] {
   return viaje.pasos.map((p) => ({
     etiqueta: `Paso ${p.indice}: ${p.descripcion}`,
     antes: p.filas_antes,
-    conservadas: p.filas_despues,
+    despues: p.filas_despues,
     descartadas: descartadas(p),
+    queSucedio: queSucedio(p),
   }))
 }
 
@@ -166,6 +173,10 @@ export function etiquetaCorta(nombre: string): string {
   return fuera ? `Descartadas ${fuera[1]}` : nombre
 }
 
+/** Opacidad de los enlaces del Sankey; con estos valores azul y gris superan 3:1 contra el fondo (WCAG 1.4.11). */
+export const OPACIDAD_ENLACES = 0.8
+export const OPACIDAD_DESCARTADAS = 0.85
+
 const FUENTE = 'system-ui, -apple-system, "Segoe UI", sans-serif'
 
 /** Texto de lectores para el Sankey (el lienzo no se puede leer). */
@@ -175,10 +186,15 @@ export function descripcionSankey(viaje: Viaje): string {
 }
 
 /**
- * Opciones del Sankey. Las filas conservadas usan el color de las series; las descartadas, el gris
- * de las líneas base, y también se distinguen por su nombre (el color no es la única señal).
+ * Opciones del Sankey. Las filas conservadas usan el color de las series; las descartadas, un gris oscuro (`descartadas`), y también se distinguen por su nombre (el color no es la única señal).
  */
+/** Pasos desde los que el nombre completo ya no cabe entre las columnas del Sankey y se pisan. */
+const PASOS_CON_ETIQUETA_LARGA = 3
+
 export function opcionesSankey(datos: DatosSankey, paleta: Paleta, estrecho: boolean): EChartsCoreOption {
+  // Etiqueta corta ("Paso 1") en celular o con muchos pasos; el nombre completo está en la lista,
+  // en el tooltip y en «Ver como tabla».
+  const corta = estrecho || datos.nodos.filter((n) => n.startsWith('Paso ')).length > PASOS_CON_ETIQUETA_LARGA
   return {
     tooltip: {
       trigger: 'item',
@@ -205,22 +221,22 @@ export function opcionesSankey(datos: DatosSankey, paleta: Paleta, estrecho: boo
         data: datos.nodos.map((name) => ({
           name,
           itemStyle: {
-            color: name.startsWith('Descartadas') ? paleta.base : paleta.serie,
+            color: name.startsWith('Descartadas') ? paleta.descartadas : paleta.serie,
             borderColor: paleta.superficie,
             borderWidth: 1,
           },
         })),
         links: datos.enlaces.map((e) =>
-          e.target.startsWith('Descartadas') ? { ...e, lineStyle: { color: paleta.base, opacity: 0.7 } } : e,
+          e.target.startsWith('Descartadas') ? { ...e, lineStyle: { color: paleta.descartadas, opacity: OPACIDAD_DESCARTADAS } } : e,
         ),
-        lineStyle: { color: 'source', opacity: 0.35, curveness: 0.5 },
+        lineStyle: { color: 'source', opacity: OPACIDAD_ENLACES, curveness: 0.5 },
         label: {
           color: paleta.texto,
           fontFamily: FUENTE,
           fontSize: 12,
           overflow: 'truncate',
           width: estrecho ? 80 : 150,
-          formatter: estrecho ? (p: { name: string }) => etiquetaCorta(p.name) : '{b}',
+          formatter: corta ? (p: { name: string }) => etiquetaCorta(p.name) : '{b}',
         },
       },
     ],

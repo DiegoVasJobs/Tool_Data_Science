@@ -170,6 +170,112 @@
         }
       }
     },
+    "/api/archivos/columnas": {
+      "get": {
+        "tags": [
+          "archivos"
+        ],
+        "summary": "Columnas",
+        "description": "Columnas de un archivo (y su hoja o tabla), sin abrirlo; para elegir con qué unir.",
+        "operationId": "columnas_api_archivos_columnas_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024,
+              "title": "Id"
+            }
+          },
+          {
+            "name": "tabla",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 256
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tabla"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Columna"
+                  },
+                  "title": "Response Columnas Api Archivos Columnas Get"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
     "/api/dataset": {
       "get": {
         "tags": [
@@ -2511,8 +2617,8 @@
             },
             "type": "array",
             "maxItems": 20,
-            "minItems": 1,
-            "title": "Por"
+            "title": "Por",
+            "description": "Columnas de grupo; vacía: un resumen de toda la tabla en una sola fila"
           },
           "agregaciones": {
             "items": {
@@ -2526,7 +2632,6 @@
         },
         "type": "object",
         "required": [
-          "por",
           "agregaciones"
         ],
         "title": "PasoAgrupar"

@@ -162,7 +162,6 @@ def test_un_paso_con_datos_invalidos_responde_400_con_una_frase(abierto: TestCli
         {"tipo": "no_existe"},
         {"tipo": "filtrar", "columna": "id"},
         {"tipo": "filtrar", "columna": "id", "operador": "como_sea"},
-        {"tipo": "agrupar", "por": [], "agregaciones": [{"funcion": "conteo"}]},
         {"tipo": "agrupar", "por": ["id"], "agregaciones": [{"funcion": "mediana"}]},
         {"tipo": "cambiar_tipo", "columna": "id", "nuevo_tipo": "texto; DROP TABLE datos"},
         {"tipo": "filtrar", "columna": "id", "operador": "igual", "valor": {"a": 1}},
@@ -176,6 +175,14 @@ def test_un_cuerpo_que_no_cumple_el_contrato_responde_422_sin_repetir_el_valor(
     assert r.status_code == 422
     assert "DROP TABLE" not in r.text and "mediana" not in r.text
     assert abierto.get("/api/pasos").json()["pasos"] == []
+
+
+def test_agrupar_sin_columnas_da_una_sola_fila_con_el_resumen(abierto: TestClient) -> None:
+    r = _agregar(abierto, {"tipo": "agrupar", "agregaciones": [{"funcion": "conteo"}]})
+    assert r.status_code == 200
+    assert r.json()["pasos"][0]["filas_despues"] == 1
+    filas = abierto.get("/api/dataset/filas").json()["filas"]
+    assert filas == [{"conteo": 6}]
 
 
 def test_un_paso_fuera_de_rango_responde_400_de_una_frase(abierto: TestClient) -> None:

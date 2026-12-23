@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { cloneElement, isValidElement, useEffect, useRef, useState, type FormEvent, type ReactElement, type ReactNode } from 'react'
 import { api, type ErrorApi } from '../api/cliente.ts'
 import type { Columna, Paso, TipoPaso } from '../api/tipos.ts'
+import { useAnunciar } from '../hooks/useAnunciar.ts'
 import { useCarga } from '../hooks/useCarga.ts'
 import { etiquetaTabla, ETIQUETA_TIPO } from '../lib/formato.ts'
 import {
@@ -32,11 +33,26 @@ interface Props {
   alCancelar: () => void
 }
 
-function Campo({ id, etiqueta, ayuda, error, children }: { id: string; etiqueta: string; ayuda?: string; error?: string; children: ReactNode }) {
+/** Campo con etiqueta, ayuda y error. Salvo que sea `opcional`, el control se marca como obligatorio. */
+function Campo({
+  id,
+  etiqueta,
+  ayuda,
+  error,
+  opcional = false,
+  children,
+}: {
+  id: string
+  etiqueta: string
+  ayuda?: string
+  error?: string
+  opcional?: boolean
+  children: ReactNode
+}) {
   return (
     <div className="campo">
       <label htmlFor={id}>{etiqueta}</label>
-      {children}
+      {!opcional && isValidElement(children) ? cloneElement(children as ReactElement<Record<string, unknown>>, { 'aria-required': true }) : children}
       {ayuda && (
         <p className="nota" id={`${id}-ayuda`}>
           {ayuda}
@@ -56,6 +72,9 @@ export function FormularioPaso({ columnas, posicion, alGuardar, alCancelar }: Pr
   const [error, setError] = useState<ErrorFormulario | null>(null)
   const [errorApi, setErrorApi] = useState<ErrorApi | null>(null)
   const [guardando, setGuardando] = useState(false)
+  // Error de un campo que no está en pantalla: es el único que se anuncia como alerta aparte.
+  const [errorSinCampo, setErrorSinCampo] = useState<string | null>(null)
+  const anunciar = useAnunciar()
   const titulo = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
@@ -65,6 +84,7 @@ export function FormularioPaso({ columnas, posicion, alGuardar, alCancelar }: Pr
   const cambiar = (cambio: Partial<Borrador>) => {
     setB((actual) => ({ ...actual, ...cambio }))
     setError(null)
+    setErrorSinCampo(null)
   }
 
   const numericas = columnas.filter((c) => esNumerica(c.tipo))
@@ -73,7 +93,10 @@ export function FormularioPaso({ columnas, posicion, alGuardar, alCancelar }: Pr
   function elegirTipo(tipo: TipoPaso) {
     setB(borradorInicial(columnas, tipo))
     setError(null)
+    setErrorSinCampo(null)
     setErrorApi(null)
+    // El foco se queda en la lista; se avisa que los campos de abajo cambiaron.
+    anunciar(`Campos para: ${ETIQUETA_PASO[tipo]}`)
   }
 
   async function enviar(e: FormEvent) {
@@ -83,7 +106,14 @@ export function FormularioPaso({ columnas, posicion, alGuardar, alCancelar }: Pr
     if ('error' in resultado) {
       setError(resultado.error)
       setErrorApi(null)
-      document.getElementById(resultado.error.campo)?.focus()
+      const campo = document.getElementById(resultado.error.campo)
+      if (campo) {
+        // El mensaje del campo se lee al enfocarlo (aria-describedby): no se repite como alerta.
+        setErrorSinCampo(null)
+        campo.focus()
+      } else {
+        setErrorSinCampo(resultado.error.mensaje)
+      }
       return
     }
     setGuardando(true)
@@ -114,6 +144,7 @@ export function FormularioPaso({ columnas, posicion, alGuardar, alCancelar }: Pr
         Agregar paso
       </h3>
       <p className="nota">El paso se agrega {posicion}.</p>
+      <p className="nota">Todos los campos son obligatorios salvo los marcados como opcionales.</p>
 
       <Campo id="paso-tipo" etiqueta="Qué quiere hacer">
         <select id="paso-tipo" value={b.tipo} onChange={(e) => elegirTipo(e.target.value as TipoPaso)}>
@@ -189,7 +220,7 @@ export function FormularioPaso({ columnas, posicion, alGuardar, alCancelar }: Pr
       {b.tipo === 'limpiar_nulos' && (
         <>
           <fieldset className="opciones-carga">
-            <legend>Columnas (si no elige ninguna, se usan todas)</legend>
+            <legend>Columnas (opcional: si no elige ninguna, se usan todas)</legend>
             <div className="lista-casillas">
               {columnas.map((c, i) => (
                 <label key={c.nombre} className="opcion">
@@ -307,6 +338,7 @@ export function FormularioPaso({ columnas, posicion, alGuardar, alCancelar }: Pr
         <>
           <fieldset className="opciones-carga">
             <legend>Agrupar por (opcional)</legend>
+            <p className="nota">Sin columnas: un resumen de toda la tabla en una sola fila.</p>
             <div className="lista-casillas">
               {columnas.map((c, i) => (
                 <label key={c.nombre} className="opcion">
@@ -328,6 +360,7 @@ export function FormularioPaso({ columnas, posicion, alGuardar, alCancelar }: Pr
                 <Campo id={`paso-agregacion-${i}`} etiqueta={`Cálculo ${i + 1}`}>
                   <select
                     id={`paso-agregacion-${i}`}
+                    {...(i === 0 ? marca(CAMPOS_PASO.agregaciones) : {})}
                     value={a.funcion}
                     onChange={(e) =>
                       cambiar({
@@ -372,22 +405,26 @@ export function FormularioPaso({ columnas, posicion, alGuardar, alCancelar }: Pr
             >
               Agregar otro cálculo
             </button>
-            {mensaje(CAMPOS_PASO.agregaciones) && <p className="error-campo">{mensaje(CAMPOS_PASO.agregaciones)}</p>}
+            {mensaje(CAMPOS_PASO.agregaciones) && (
+              <p className="error-campo" id={`${CAMPOS_PASO.agregaciones}-error`}>
+                {mensaje(CAMPOS_PASO.agregaciones)}
+              </p>
+            )}
           </fieldset>
         </>
       )}
 
       {b.tipo === 'unir' && <CamposUnir b={b} columnas={columnas} cambiar={cambiar} marca={marca} mensaje={mensaje} />}
 
-      {error && (
+      {errorSinCampo && (
         <p className="error-campo" role="alert">
-          {error.mensaje}
+          {errorSinCampo}
         </p>
       )}
       {errorApi && <MensajeError error={errorApi} />}
       <div className="acciones-conexion">
         <button type="submit" className="boton" aria-disabled={guardando}>
-          {guardando ? 'Agregando…' : 'Agregar paso'}
+          {guardando ? 'Agregando…' : 'Agregar este paso'}
         </button>
         <button type="button" className="boton boton-secundario" onClick={alCancelar}>
           Cancelar
@@ -422,6 +459,23 @@ function CamposUnir({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tablas.datos, etiqueta])
 
+  // Las columnas del otro archivo se piden cuando ya se sabe su hoja o tabla (si el formato las tiene).
+  const hojaLista = etiqueta === null || (tablas.datos !== null && (tablas.datos.length === 0 || b.tabla !== ''))
+  const columnasOtro = useCarga(archivo && hojaLista ? `columnas-unir:${archivo.id}:${b.tabla}` : null, (senal) =>
+    api.columnas(archivo?.id ?? '', b.tabla === '' ? undefined : b.tabla, senal),
+  )
+  const listaOtro = columnasOtro.datos
+  // Sin poder leer sus columnas (o sus hojas), se vuelve al campo de texto.
+  const errorColumnas = columnasOtro.error ?? (etiqueta ? tablas.error : null)
+
+  // Al llegar las columnas se elige por defecto la que se llama igual que la de este archivo, o la primera.
+  useEffect(() => {
+    if (!listaOtro || listaOtro.length === 0 || listaOtro.some((c) => c.nombre === b.columnaDerecha)) return
+    cambiar({ columnaDerecha: (listaOtro.find((c) => c.nombre === b.columnaIzquierda) ?? listaOtro[0]).nombre })
+    // Solo importa cuando llega la lista.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listaOtro])
+
   if (archivos.error) return <MensajeError error={archivos.error} alReintentar={archivos.recargar} />
   if (archivos.datos === null) return <p className="estado">Cargando la lista de archivos…</p>
 
@@ -431,7 +485,7 @@ function CamposUnir({
         <select
           id={CAMPOS_PASO.archivo}
           value={b.archivoId}
-          onChange={(e) => cambiar({ archivoId: e.target.value, tabla: '' })}
+          onChange={(e) => cambiar({ archivoId: e.target.value, tabla: '', columnaDerecha: '' })}
           {...marca(CAMPOS_PASO.archivo)}
         >
           <option value="">Elija un archivo</option>
@@ -445,7 +499,7 @@ function CamposUnir({
       {etiqueta && tablas.error && <MensajeError error={tablas.error} alReintentar={tablas.recargar} />}
       {etiqueta && tablas.datos && tablas.datos.length > 0 && (
         <Campo id="paso-tabla" etiqueta={etiqueta}>
-          <select id="paso-tabla" value={b.tabla} onChange={(e) => cambiar({ tabla: e.target.value })}>
+          <select id="paso-tabla" value={b.tabla} onChange={(e) => cambiar({ tabla: e.target.value, columnaDerecha: '' })}>
             {tablas.datos.map((t) => (
               <option key={t} value={t}>
                 {t}
@@ -468,24 +522,58 @@ function CamposUnir({
           ))}
         </select>
       </Campo>
-      <Campo
-        id={CAMPOS_PASO.columnaDerecha}
-        etiqueta="Columna del otro archivo"
-        ayuda="Escriba el nombre exacto de la columna que se corresponde."
-        error={mensaje(CAMPOS_PASO.columnaDerecha)}
-      >
-        <input
+      {columnasOtro.error && <MensajeError error={columnasOtro.error} alReintentar={columnasOtro.recargar} />}
+      {errorColumnas === null ? (
+        <Campo
           id={CAMPOS_PASO.columnaDerecha}
-          type="text"
-          value={b.columnaDerecha}
-          autoComplete="off"
-          onChange={(e) => cambiar({ columnaDerecha: e.target.value })}
-          {...marca(CAMPOS_PASO.columnaDerecha)}
-          aria-describedby={[`${CAMPOS_PASO.columnaDerecha}-ayuda`, mensaje(CAMPOS_PASO.columnaDerecha) ? `${CAMPOS_PASO.columnaDerecha}-error` : '']
-            .filter(Boolean)
-            .join(' ')}
-        />
-      </Campo>
+          etiqueta="Columna del otro archivo"
+          ayuda={archivo ? 'Elija la columna que se corresponde.' : 'Primero elija el archivo con el que unir.'}
+          error={mensaje(CAMPOS_PASO.columnaDerecha)}
+        >
+          <select
+            id={CAMPOS_PASO.columnaDerecha}
+            value={b.columnaDerecha}
+            disabled={listaOtro === null || columnasOtro.cargando || listaOtro.length === 0}
+            aria-busy={columnasOtro.cargando}
+            onChange={(e) => cambiar({ columnaDerecha: e.target.value })}
+            {...marca(CAMPOS_PASO.columnaDerecha)}
+            aria-describedby={[`${CAMPOS_PASO.columnaDerecha}-ayuda`, mensaje(CAMPOS_PASO.columnaDerecha) ? `${CAMPOS_PASO.columnaDerecha}-error` : '']
+              .filter(Boolean)
+              .join(' ')}
+          >
+            {listaOtro === null || columnasOtro.cargando ? (
+              <option value="">{archivo ? 'Cargando columnas…' : 'Elija primero un archivo'}</option>
+            ) : listaOtro.length === 0 ? (
+              <option value="">El archivo no tiene columnas</option>
+            ) : (
+              listaOtro.map((c) => (
+                <option key={c.nombre} value={c.nombre}>
+                  {c.nombre}
+                </option>
+              ))
+            )}
+          </select>
+        </Campo>
+      ) : (
+        <Campo
+          id={CAMPOS_PASO.columnaDerecha}
+          etiqueta="Columna del otro archivo"
+          ayuda="No se pudo leer la lista de columnas. Escriba el nombre exacto de la columna que se corresponde."
+          error={mensaje(CAMPOS_PASO.columnaDerecha)}
+        >
+          <input
+            id={CAMPOS_PASO.columnaDerecha}
+            type="text"
+            value={b.columnaDerecha}
+            autoComplete="off"
+            onChange={(e) => cambiar({ columnaDerecha: e.target.value })}
+            {...marca(CAMPOS_PASO.columnaDerecha)}
+            aria-describedby={[`${CAMPOS_PASO.columnaDerecha}-ayuda`, mensaje(CAMPOS_PASO.columnaDerecha) ? `${CAMPOS_PASO.columnaDerecha}-error` : '']
+              .filter(Boolean)
+              .join(' ')}
+          />
+        </Campo>
+      )}
       <Campo id="paso-tipo-union" etiqueta="Qué filas conservar">
         <select id="paso-tipo-union" value={b.tipoUnion} onChange={(e) => cambiar({ tipoUnion: e.target.value as Borrador['tipoUnion'] })}>
           {Object.entries(ETIQUETA_UNION).map(([valor, texto]) => (

@@ -16,9 +16,9 @@ import duckdb
 import pytest
 
 from app.config import RAIZ_REPO, Config
+from app.dominio.sql import ident
 from app.errores import ErrorUsuario, SinDataset
 from app.esquemas import Columna, InfoDataset, Perfil, TipoColumna
-from app.motor.conexion import ident
 from app.servicios import dataset as modulo_dataset
 from app.servicios import perfil as modulo_perfil
 from app.servicios.dataset import GestorDataset
