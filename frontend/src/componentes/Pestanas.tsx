@@ -3,17 +3,27 @@ import type { InfoArchivo } from '../api/tipos.ts'
 import { GraficosVista } from './GraficosVista.tsx'
 import { PerfilVista } from './PerfilVista.tsx'
 import { TablaDatos } from './TablaDatos.tsx'
+import { ViajeVista, type PropsViaje } from './ViajeVista.tsx'
 
 const PESTANAS = [
   { id: 'tabla', etiqueta: 'Tabla' },
   { id: 'perfil', etiqueta: 'Perfil' },
   { id: 'graficos', etiqueta: 'Gráficos' },
+  { id: 'viaje', etiqueta: 'Viaje' },
 ] as const
 
 type IdPestana = (typeof PESTANAS)[number]['id']
 
+interface Props {
+  /** Forma del paso mostrado (columnas y filas); las pestañas Tabla, Perfil y Gráficos la usan. */
+  info: InfoArchivo
+  /** Paso que se pide al servidor; sin valor, el último. Al cambiar se reinician Tabla, Perfil y Gráficos. */
+  paso: number | undefined
+  viaje: PropsViaje
+}
+
 /** Pestañas con el patrón WAI-ARIA: flechas, Inicio y Fin; cada panel se crea al visitarlo. */
-export function Pestanas({ info }: { info: InfoArchivo }) {
+export function Pestanas({ info, paso, viaje }: Props) {
   const [activa, setActiva] = useState<IdPestana>('tabla')
   const [visitadas, setVisitadas] = useState<IdPestana[]>(['tabla'])
   const botones = useRef<(HTMLButtonElement | null)[]>([])
@@ -70,9 +80,10 @@ export function Pestanas({ info }: { info: InfoArchivo }) {
           hidden={activa !== p.id}
           className="panel-pestana"
         >
-          {visitadas.includes(p.id) && p.id === 'tabla' && <TablaDatos info={info} />}
-          {visitadas.includes(p.id) && p.id === 'perfil' && <PerfilVista />}
-          {visitadas.includes(p.id) && p.id === 'graficos' && <GraficosVista info={info} />}
+          {visitadas.includes(p.id) && p.id === 'tabla' && <TablaDatos key={paso ?? 0} info={info} paso={paso} />}
+          {visitadas.includes(p.id) && p.id === 'perfil' && <PerfilVista key={paso ?? 0} paso={paso} />}
+          {visitadas.includes(p.id) && p.id === 'graficos' && <GraficosVista key={paso ?? 0} info={info} paso={paso} />}
+          {visitadas.includes(p.id) && p.id === 'viaje' && <ViajeVista {...viaje} />}
         </div>
       ))}
     </div>

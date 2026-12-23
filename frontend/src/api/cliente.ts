@@ -10,9 +10,11 @@ import type {
   Mensaje,
   NuevaConexion,
   PaginaFilas,
+  Paso,
   Perfil,
   TablaBD,
   TipoGrafico,
+  Viaje,
 } from './tipos.ts'
 
 export const MENSAJE_SESION_VENCIDA = 'La sesión venció: recargue la página.'
@@ -105,12 +107,17 @@ export const api = {
     pedir<TablaBD[]>(`/api/conexiones/${encodeURIComponent(id)}/tablas`, { senal }),
   abrirBD: (cuerpo: CuerpoAbrirBD) => pedir<InfoArchivo>('/api/dataset/bd', { cuerpo }),
   filas: (
-    p: { desde: number; cantidad: number; orden?: string; direccion?: Direccion },
+    p: { desde: number; cantidad: number; orden?: string; direccion?: Direccion; paso?: number },
     senal?: AbortSignal,
   ) => pedir<PaginaFilas>('/api/dataset/filas', { consulta: p, senal }),
-  perfil: (senal?: AbortSignal) => pedir<Perfil>('/api/dataset/perfil', { senal }),
+  perfil: (paso?: number, senal?: AbortSignal) => pedir<Perfil>('/api/dataset/perfil', { consulta: { paso }, senal }),
   grafico: (
-    p: { tipo: TipoGrafico; x: string; y?: string; agregacion?: Agregacion },
+    p: { tipo: TipoGrafico; x: string; y?: string; agregacion?: Agregacion; paso?: number },
     senal?: AbortSignal,
   ) => pedir<Grafico>('/api/dataset/grafico', { consulta: p, senal }),
+  viaje: (senal?: AbortSignal) => pedir<Viaje>('/api/pasos', { senal }),
+  agregarPaso: (cuerpo: Paso) => pedir<Viaje>('/api/pasos', { cuerpo }),
+  /** Quita el último paso. */
+  deshacerPaso: () => pedir<Viaje>('/api/pasos/ultimo', { metodo: 'DELETE' }),
+  quitarPasos: () => pedir<Viaje>('/api/pasos', { metodo: 'DELETE' }),
 }

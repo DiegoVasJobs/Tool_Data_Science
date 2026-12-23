@@ -41,6 +41,8 @@ test('con el teclado se abre un archivo, se cambia de pestaña y se ordena una c
   await page.keyboard.press('ArrowRight')
   await expect(page.getByRole('tab', { name: 'Gráficos' })).toBeFocused()
   await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('tab', { name: 'Viaje' })).toBeFocused()
+  await page.keyboard.press('ArrowRight')
   await expect(page.getByRole('tab', { name: 'Tabla' })).toBeFocused()
   await expect(page.getByRole('tab', { name: 'Tabla' })).toHaveAttribute('aria-selected', 'true')
 

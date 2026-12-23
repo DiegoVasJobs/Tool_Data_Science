@@ -1,13 +1,13 @@
 // Envoltorio mínimo de ECharts: crea la instancia, la actualiza con las opciones, la ajusta al
 // tamaño del contenedor y la destruye al salir. Importa solo los módulos que se usan.
-import { BarChart, LineChart, ScatterChart } from 'echarts/charts'
+import { BarChart, LineChart, SankeyChart, ScatterChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
 import * as echarts from 'echarts/core'
 import type { ECharts, EChartsCoreOption } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { useEffect, useRef } from 'react'
 
-echarts.use([BarChart, LineChart, ScatterChart, GridComponent, TooltipComponent, CanvasRenderer])
+echarts.use([BarChart, LineChart, SankeyChart, ScatterChart, GridComponent, TooltipComponent, CanvasRenderer])
 
 interface Props {
   opciones: EChartsCoreOption

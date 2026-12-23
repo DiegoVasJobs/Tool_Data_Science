@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ErrorApi, MENSAJE_SIN_CONEXION } from './api/cliente.ts'
-import type { Archivo, Conexion, InfoArchivo, TablaBD } from './api/tipos.ts'
+import type { Archivo, Conexion, InfoArchivo, Paso, TablaBD } from './api/tipos.ts'
 import { Cargando, MensajeError, Vacio } from './componentes/Estado.tsx'
 import { PanelArchivos } from './componentes/PanelArchivos.tsx'
 import { PanelBasesDatos } from './componentes/PanelBasesDatos.tsx'
 import { Pestanas } from './componentes/Pestanas.tsx'
 import { AnunciosContexto } from './hooks/useAnunciar.ts'
 import { useCarga } from './hooks/useCarga.ts'
+import { useViaje } from './hooks/useViaje.ts'
 import { cuerpoAbrirBD, type ModoCarga } from './lib/conexion.ts'
 import { etiquetaTabla, formatearEntero } from './lib/formato.ts'
+import { encabezadoPaso, formaDelPaso } from './lib/viaje.ts'
 
 /** Espera antes de anunciar el fin de una carga de las vistas; agrupa cambios seguidos. */
 const RETARDO_ANUNCIO_MS = 400
@@ -42,6 +44,30 @@ function App() {
   const [anuncio, setAnuncio] = useState('')
   const titulo = useRef<HTMLHeadingElement>(null)
   const numeroAbierto = abierto?.numero
+
+  // Paso elegido de los pasos del archivo abierto. Sin elección (o tras agregar, deshacer o quitar
+  // pasos) se muestra el último; con el archivo recién abierto no hay pasos y se muestra el origen.
+  const viajeActual = useViaje(numeroAbierto)
+  const [eleccion, setEleccion] = useState<{ numero: number; indice: number } | null>(null)
+  const viaje = viajeActual.viaje
+  const totalPasos = viaje?.pasos.length ?? 0
+  const indicePaso =
+    eleccion !== null && eleccion.numero === numeroAbierto && eleccion.indice <= totalPasos ? eleccion.indice : totalPasos
+  // Sin los pasos cargados no se envía `paso`: el servidor usa el último, que es el origen.
+  const paso = viaje === null ? undefined : indicePaso
+  const infoOrigen = abierto?.info
+  const infoPaso = useMemo(() => {
+    if (!infoOrigen) return null
+    const forma = formaDelPaso(viaje, infoOrigen, indicePaso)
+    return { ...infoOrigen, filas: forma.filas, columnas: forma.columnas }
+  }, [viaje, infoOrigen, indicePaso])
+
+  /** Después de cambiar los pasos se vuelve a mostrar el último. */
+  async function tras(accion: Promise<ErrorApi | null>): Promise<ErrorApi | null> {
+    const fallo = await accion
+    if (fallo === null) setEleccion(null)
+    return fallo
+  }
 
   // Los anuncios de las vistas esperan un momento: si llegan varios seguidos (por ejemplo, al
   // recorrer una lista de opciones con el teclado), solo se anuncia el último.
@@ -159,13 +185,31 @@ function App() {
                 )}
               </h2>
               <p className="resumen">
-                {formatearEntero(abierto.info.filas)} filas · {formatearEntero(abierto.info.columnas.length)} columnas
+                {formatearEntero(infoPaso?.filas ?? abierto.info.filas)} filas ·{' '}
+                {formatearEntero(infoPaso?.columnas.length ?? abierto.info.columnas.length)} columnas
               </p>
+              {totalPasos > 0 && <p className="paso-mostrado">Mostrando: {encabezadoPaso(viaje, indicePaso)}</p>}
               {abierto.info.nota && <p className="nota-abierta">{abierto.info.nota}</p>}
               {/* Al abrir otro archivo, el servidor cierra este: sus vistas se desmontan y cancelan sus pedidos. */}
               {!abriendo && (
                 <AnunciosContexto.Provider value={anunciar}>
-                  <Pestanas key={abierto.numero} info={abierto.info} />
+                  <Pestanas
+                    key={abierto.numero}
+                    info={infoPaso ?? abierto.info}
+                    paso={paso}
+                    viaje={{
+                      info: abierto.info,
+                      viaje,
+                      error: viajeActual.error,
+                      alReintentar: viajeActual.recargar,
+                      ocupado: viajeActual.ocupado,
+                      elegido: indicePaso,
+                      alElegir: (indice) => setEleccion({ numero: abierto.numero, indice }),
+                      alAgregar: (nuevo: Paso) => tras(viajeActual.agregar(nuevo)),
+                      alDeshacer: () => tras(viajeActual.deshacer()),
+                      alQuitarTodos: () => tras(viajeActual.quitarTodos()),
+                    }}
+                  />
                 </AnunciosContexto.Provider>
               )}
             </section>

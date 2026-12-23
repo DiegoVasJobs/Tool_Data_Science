@@ -1030,3 +1030,236 @@ button.orden {
 .tabla-puntos {
   max-height: 420px;
 }
+
+/* ---------- Viaje de los datos ---------- */
+
+.viaje {
+  display: grid;
+  gap: var(--espacio-4);
+  min-width: 0;
+}
+
+.viaje-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-2);
+}
+
+.paso-mostrado {
+  margin: calc(-1 * var(--espacio-2)) 0 var(--espacio-4);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* Una columna que puede encogerse en celular; en escritorio, diagrama y detalle lado a lado (E-021). */
+.viaje-cuerpo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espacio-4);
+}
+
+@media (min-width: 1024px) {
+  .viaje-cuerpo {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.viaje-columna {
+  display: grid;
+  gap: var(--espacio-3);
+  min-width: 0;
+}
+
+.viaje-titulo {
+  font-size: 1.05rem;
+}
+
+.formulario-paso {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espacio-3);
+  padding: var(--espacio-4);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  background: var(--superficie);
+}
+
+.formulario-paso > h3:focus-visible {
+  outline-offset: 4px;
+}
+
+.lista-casillas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  gap: 0 var(--espacio-3);
+}
+
+.opcion input[type='checkbox'] {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+}
+
+.fila-agregacion {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espacio-2);
+  align-items: end;
+  padding-bottom: var(--espacio-2);
+  border-bottom: 1px solid var(--borde);
+}
+
+.lista-pasos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--espacio-2);
+}
+
+.item-paso {
+  display: grid;
+  gap: var(--espacio-1);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--espacio-2) var(--espacio-3);
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio);
+  background: var(--superficie);
+  color: var(--texto);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.item-paso[aria-pressed='true'],
+.nodo-paso-elegido {
+  border: 3px solid var(--acento);
+  background: var(--acento-suave);
+}
+
+.item-paso[aria-pressed='true'] {
+  /* El borde más grueso no mueve el contenido. */
+  padding: calc(var(--espacio-2) - 2px) calc(var(--espacio-3) - 2px);
+}
+
+.item-paso-titulo {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.item-paso-detalle {
+  color: var(--texto-secundario);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.item-paso-marca,
+.nodo-paso-marca {
+  color: var(--acento);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.detalle-descripcion {
+  margin-bottom: var(--espacio-3);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.lista-columnas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--espacio-1);
+}
+
+.lista-columnas li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--espacio-2);
+}
+
+.lista-columnas-nombre {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Diagrama (React Flow): contenedor con alto propio; el color sale de las variables del tema. */
+.diagrama-viaje {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  background: var(--grafico-superficie);
+  overflow: hidden;
+}
+
+.diagrama-viaje .react-flow {
+  --xy-edge-stroke-default: var(--borde-control);
+  --xy-background-color-default: var(--grafico-superficie);
+  --xy-node-border-radius-default: var(--radio);
+}
+
+.diagrama-viaje .react-flow__arrowhead polyline {
+  stroke: var(--borde-control);
+  fill: var(--borde-control);
+}
+
+.diagrama-viaje .react-flow__handle {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.nodo-paso {
+  box-sizing: border-box;
+  width: 240px;
+  height: 92px;
+  padding: var(--espacio-2) var(--espacio-3);
+  overflow: hidden;
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio);
+  background: var(--superficie);
+  color: var(--texto);
+  font-family: var(--fuente);
+  font-size: 12px;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.nodo-paso-elegido {
+  padding: calc(var(--espacio-2) - 2px) calc(var(--espacio-3) - 2px);
+}
+
+.nodo-paso-titulo {
+  font-weight: 700;
+  /* Dos líneas como máximo: el nodo tiene alto fijo. */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.nodo-paso-detalle {
+  color: var(--texto-secundario);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nodo-paso-descartadas {
+  font-weight: 600;
+}
+
+.lienzo-sankey {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  height: 320px;
+  background: var(--grafico-superficie);
+}
