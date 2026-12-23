@@ -17,12 +17,12 @@ fallo=0
 archivos=$(git diff --cached --name-only --diff-filter=ACMR)
 [ -z "$archivos" ] && exit 0
 
-# 1, 2 y 3. Rutas prohibidas. Las extensiones se comparan en minúsculas (.CSV, .Csv y .csv).
+# 1, 2 y 3. Rutas prohibidas. Se comparan en minúsculas (.CSV, .Csv y .csv): todo patrón va en minúsculas.
 MAX_JSON_BYTES=$((1024 * 1024))
 while IFS= read -r f; do
   minus="${f,,}"
   case "$minus" in
-    datos/*|privado/*|CREDENCIALES.md|.env|*.env|.env.*)
+    datos/*|privado/*|credenciales.md|.env|*.env|.env.*)
       case "$f" in *.env.example) continue ;; esac
       echo "BLOQUEADO: $f contiene datos reales o secretos y no se puede versionar."; fallo=1 ;;
     spikes/*/archivos/*|*.bin|*.log)

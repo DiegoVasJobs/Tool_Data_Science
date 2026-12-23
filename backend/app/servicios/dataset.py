@@ -13,7 +13,7 @@ from pathlib import Path
 
 import duckdb
 
-from app.conectores import cargar
+from app.conectores import base_archivo, cargar
 from app.config import Config
 from app.errores import ParametroInvalido, SinDataset
 from app.esquemas import (
@@ -65,6 +65,7 @@ class GestorDataset:
         self._perfil: Perfil | None = None
         self._perfil_futuro: Future[Perfil] | None = None
         vaciar_temporal(config)
+        base_archivo.limpiar_desechable(config)
 
     # --- abrir y cerrar ---------------------------------------------------------------------
 

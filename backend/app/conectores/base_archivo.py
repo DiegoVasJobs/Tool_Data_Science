@@ -42,6 +42,18 @@ _MSG_SIN_EXTENSION = (
 _DESECHABLES = threading.Semaphore(1)
 
 
+def _carpeta_desechable(config: Config) -> Path:
+    return config.carpeta_temporal.with_name(config.carpeta_temporal.name + "_desechable")
+
+
+def limpiar_desechable(config: Config) -> None:
+    """Borra la carpeta temporal de las conexiones desechables (al arrancar: pudo quedar de un
+    proceso que se cortó). No toca una carpeta que sea a la vez una carpeta de datos permitida."""
+    carpeta = _carpeta_desechable(config)
+    if carpeta not in config.carpetas:
+        shutil.rmtree(carpeta, ignore_errors=True)
+
+
 @contextmanager
 def _desechable(config: Config) -> Iterator[duckdb.DuckDBPyConnection]:
     """Conexión aparte para leer el archivo, con su propia carpeta temporal.
@@ -49,15 +61,14 @@ def _desechable(config: Config) -> Iterator[duckdb.DuckDBPyConnection]:
     La carpeta es hermana de la del archivo abierto: cerrar o abrir un archivo vacía aquella y no
     toca esta, que se vacía al terminar (solo hay una conexión desechable a la vez).
     """
-    carpeta = config.carpeta_temporal.with_name(config.carpeta_temporal.name + "_desechable")
+    carpeta = _carpeta_desechable(config)
     with _DESECHABLES:
         con = abrir_conexion(dataclasses.replace(config, carpeta_temporal=carpeta))
         try:
             yield con
         finally:
             con.close()
-            if carpeta not in config.carpetas:
-                shutil.rmtree(carpeta, ignore_errors=True)
+            limpiar_desechable(config)
 
 
 def _no_se_pudo(ruta: Path, motivo: str) -> ArchivoInvalido:

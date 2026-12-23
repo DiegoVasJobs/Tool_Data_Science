@@ -15,7 +15,7 @@ Sirve `../frontend/dist`: compile antes el frontend y reinicie el servidor despu
 ## Probar
 
 ```bash
-uv run pytest                     # 276 pruebas; incluye una medición de 10 millones de filas que se salta si falta el parquet del spike 01
+uv run pytest                     # 288 pruebas; incluye una medición de 10 millones de filas que se salta si falta el parquet del spike 01
 uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
 uv run python -c "import duckdb, python_calamine"   # comprueba que Smart App Control no bloquea las librerías nativas (HANDOFF E-002)
 ```
