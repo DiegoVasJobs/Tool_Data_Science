@@ -6,7 +6,7 @@ Herramienta local de análisis de datos para abrir un archivo o una tabla de una
 
 ![Viaje de los datos en escritorio: botón para descargar los datos del paso, diagrama con el origen y tres pasos (filtrar, columna calculada y agrupar), lista de pasos, botón para descargar el script de Python y detalle del paso elegido con filas antes y después](docs/capturas/escritorio-viaje.png)
 
-> Estado: versión 1.0.0 en preparación (2026-12-23). Fases 1 a 4 unidas en `dev`; la Fase 5 (exportar y presentación) está en la rama `feat/fase-5-exportar`. Falta la auditoría final y el PR de `dev` a `main`. Ver [Estado del proyecto](#estado-del-proyecto).
+> Estado: versión 1.0.0 lista en `dev` (2026-12-23). Fases 1 a 5 unidas y auditoría completa de seguridad, accesibilidad y rendimiento hecha y corregida; falta unir el PR de `dev` a `main`. Cómo está hecho cada archivo: [guía del proyecto](docs/guia/README.md). Ver [Estado del proyecto](#estado-del-proyecto).
 
 ## Qué se puede hacer
 
@@ -289,7 +289,7 @@ spikes/             Pruebas de tecnología antes de decidir (01: motor de datos)
 
 ## Estado del proyecto
 
-Versión 1.0.0 en preparación.
+Versión 1.0.0 lista en `dev`, a la espera de su unión a `main`.
 
 | Fase | Contenido | Estado |
 |---|---|---|
@@ -298,10 +298,11 @@ Versión 1.0.0 en preparación.
 | 3a | TSV, JSON, Feather, SQLite y DuckDB; perfil aproximado con más de 1 millón de filas | Unida en `dev` |
 | 3b | Bases en servidores (PostgreSQL, MySQL/MariaDB, SQL Server) en solo lectura | Unida en `dev` |
 | 4 | Viaje de los datos: siete tipos de paso, diagrama y Sankey | Unida en `dev` |
-| 5 | Exportar datos, gráficos y script de Python; este README | En la rama `feat/fase-5-exportar` |
-| Final | Auditoría completa y PR `dev` a `main` con la versión 1.0.0 | Pendiente |
+| 5 | Exportar datos, gráficos y script de Python; este README; guía de cada archivo (`docs/guia/`) | Unida en `dev` |
+| Final | Auditoría completa (seguridad, accesibilidad y rendimiento), con todo lo encontrado corregido | Hecha |
+| v1.0.0 | PR de `dev` a `main` | Abierto, a la espera de unirse |
 
-Límites conocidos: un solo archivo abierto a la vez; Windows como sistema de uso (el almacén de credenciales es el de Windows); una persona por equipo (ver [Seguridad](#seguridad)). Ideas que no están hechas: ventana propia, guardar y reabrir sesiones y consultas SQL escritas a mano. El plan y el registro de trabajo son archivos locales; el repositorio versiona los README y los ADR.
+Límites conocidos: un solo archivo abierto a la vez; Windows como sistema de uso (el almacén de credenciales es el de Windows); una persona por equipo (ver [Seguridad](#seguridad)). Ideas que no están hechas: ventana propia, guardar y reabrir sesiones y consultas SQL escritas a mano. El plan y el registro de trabajo son archivos locales; el repositorio versiona los README, los ADR y la [guía del proyecto](docs/guia/README.md) (técnica y en lenguaje simple).
 
 ## Créditos y licencias
 
