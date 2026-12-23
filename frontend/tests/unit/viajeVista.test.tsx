@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../../src/App.tsx'
 import { useViaje } from '../../src/hooks/useViaje.ts'
@@ -35,7 +35,7 @@ interface Llamada {
 }
 
 /** Servidor simulado con estado: guarda los pasos que se agregan y quita; cada paso baja 100 filas. */
-function servidor(opciones: { viajeFalla?: boolean; agregarFalla?: boolean; columnasFalla?: boolean } = {}) {
+function servidor(opciones: { viajeFalla?: boolean; agregarFalla?: boolean; columnasFalla?: boolean; agregarCuelga?: 'sin agregar' | 'agregado' } = {}) {
   const pasos: InfoPaso[] = []
   const llamadas: Llamada[] = []
   const viaje = (): Viaje => ({ origen: info, pasos: [...pasos] })
@@ -73,6 +73,13 @@ function servidor(opciones: { viajeFalla?: boolean; agregarFalla?: boolean; colu
         columnas_quitadas: [],
         nota: null,
       })
+      if (opciones.agregarCuelga) {
+        // El servidor no contesta: solo termina si el navegador corta la petición.
+        if (opciones.agregarCuelga === 'sin agregar') pasos.pop()
+        return new Promise<Response>((_, rechazar) =>
+          init?.signal?.addEventListener('abort', () => rechazar(new DOMException('cortada', 'AbortError'))),
+        )
+      }
       return Promise.resolve(json(viaje()))
     }
     if (url === '/api/pasos/ultimo' && metodo === 'DELETE') {
@@ -121,6 +128,46 @@ async function agregarFiltro(valor = '100') {
   escribir('Valor', valor)
   fireEvent.click(within(formulario).getByRole('button', { name: 'Agregar este paso' }))
 }
+
+describe('Viaje: cancelar mientras se agrega', () => {
+  const region = () => document.querySelector('.aplicacion > [role="status"]')
+
+  async function cancelarEnMarcha() {
+    await abrirYIrAViaje()
+    await agregarFiltro()
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancelar' }))
+  }
+
+  it.each([
+    ['sin agregar', 'Se canceló: no se agregó el paso.', 0],
+    ['agregado', 'El paso 1 ya se había agregado.', 1],
+  ] as const)('corta la petición, vuelve a pedir el viaje y dice lo que pasó (%s)', async (caso, frase, cantidad) => {
+    const { llamadas } = servidor({ agregarCuelga: caso })
+    await cancelarEnMarcha()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Agregar paso' }))
+    await waitFor(() => expect(region()?.textContent).toBe(frase), { timeout: 5000 })
+    expect(llamadas.filter((l) => l.metodo === 'GET' && l.url === '/api/pasos')).toHaveLength(2)
+    expect(screen.queryAllByRole('button', { name: /^Paso 1:/ })).toHaveLength(cantidad)
+    expect(screen.queryByRole('form', { name: 'Agregar paso' })).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Agregar paso' }).getAttribute('aria-disabled')).toBe('false')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Agregar paso' }))
+  })
+
+  it('al abrir otro archivo a mitad se corta la petición y no queda ocupado', async () => {
+    servidor({ agregarCuelga: 'sin agregar' })
+    const { result, rerender } = renderHook(({ n }) => useViaje(n), { initialProps: { n: 1 } })
+    await waitFor(() => expect(result.current.viaje).not.toBeNull())
+    let respuesta: Promise<unknown> = Promise.resolve()
+    act(() => {
+      respuesta = result.current.agregar({ tipo: 'sql', consulta: 'SELECT 1' })
+    })
+    expect(result.current.ocupado).toBe(true)
+    rerender({ n: 2 })
+    await act(async () => expect(await respuesta).toBeNull())
+    expect(result.current.ocupado).toBe(false)
+  })
+})
 
 describe('Viaje', () => {
   it('el detalle de un paso SQL muestra la consulta completa como texto', async () => {

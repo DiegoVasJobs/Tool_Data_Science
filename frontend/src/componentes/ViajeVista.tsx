@@ -3,6 +3,7 @@ import { api, type ErrorApi } from '../api/cliente.ts'
 import type { InfoArchivo, InfoPaso, Paso, Viaje } from '../api/tipos.ts'
 import { useAnunciar } from '../hooks/useAnunciar.ts'
 import { useDescarga } from '../hooks/useDescarga.ts'
+import type { Cancelado } from '../hooks/useViaje.ts'
 import { limpiarNombre } from '../lib/descarga.ts'
 import { ETIQUETA_TIPO, formatearEntero, textoColumnas, textoFilas } from '../lib/formato.ts'
 import { cambioDeFilas, construirDiagrama, formaDelPaso } from '../lib/viaje.ts'
@@ -23,7 +24,9 @@ export interface PropsViaje {
   /** Paso que muestran las demás pestañas (0 = origen). */
   elegido: number
   alElegir: (indice: number) => void
-  alAgregar: (paso: Paso) => Promise<ErrorApi | null>
+  alAgregar: (paso: Paso) => Promise<ErrorApi | Cancelado | null>
+  /** Corta el paso que se está agregando; dice si había alguno. */
+  alCancelarAgregar: () => boolean
   alDeshacer: () => Promise<ErrorApi | null>
   alQuitarTodos: () => Promise<ErrorApi | null>
 }
@@ -34,7 +37,7 @@ interface Pendiente {
   anuncio: 'agregado' | 'quitado' | 'todos'
 }
 
-export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido, alElegir, alAgregar, alDeshacer, alQuitarTodos }: PropsViaje) {
+export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido, alElegir, alAgregar, alCancelarAgregar, alDeshacer, alQuitarTodos }: PropsViaje) {
   const idSinPasos = useId()
   const idConfirmar = useId()
   const idTituloDetalle = useId()
@@ -86,6 +89,12 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
   async function agregar(paso: Paso): Promise<ErrorApi | null> {
     pendiente.current = { foco: 'ultimo', anuncio: 'agregado' }
     const fallo = await alAgregar(paso)
+    if (fallo && 'cancelado' in fallo) {
+      // El formulario ya se cerró al cancelar: aquí solo se dice cómo quedó.
+      if (fallo.error) setErrorAccion(fallo.error)
+      else anunciar(fallo.agregado ? `El paso ${fallo.total} ya se había agregado.` : 'Se canceló: no se agregó el paso.')
+      return null
+    }
     if (fallo) {
       pendiente.current = null
       return fallo
@@ -239,6 +248,8 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
           posicion={total === 0 ? 'después del origen' : `después del paso ${total}`}
           alGuardar={agregar}
           alCancelar={() => {
+            // Al cortar un envío, el foco no debe irse después al paso nuevo.
+            if (alCancelarAgregar()) pendiente.current = null
             setFormulario(false)
             botonAgregar.current?.focus()
           }}

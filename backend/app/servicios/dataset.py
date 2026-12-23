@@ -652,8 +652,12 @@ class GestorDataset:
     # --- pasos del viaje --------------------------------------------------------------------
 
     def viaje(self) -> Viaje:
-        """El origen y cada paso."""
+        """El origen y cada paso. Si se está agregando un paso, espera a que termine o se corte:
+        quien lo canceló pregunta enseguida qué quedó y necesita una respuesta definitiva."""
         with self._estado:
+            self._estado.wait_for(
+                lambda: self._corte_del_paso is None, timeout=self.config.segundos_paso
+            )
             return self._viaje()
 
     def _viaje(self) -> Viaje:
@@ -727,12 +731,14 @@ class GestorDataset:
                     raise Cancelada(MSG_PASO_CANCELADO) from None
                 self._traducir_fallo(error, construccion)
                 raise
+            else:
+                with self._estado:
+                    self._pasos.append(registro)
+                    return self._viaje()
             finally:
                 with self._estado:
                     self._corte_del_paso = None
-            with self._estado:
-                self._pasos.append(registro)
-                return self._viaje()
+                    self._estado.notify_all()
 
     def _traducir_fallo(self, error: BaseException, construccion: Corte) -> None:
         """Convierte lo que salió mal al crear un paso en un error de una frase. Si no hay nada

@@ -1,6 +1,7 @@
 // Formulario "Agregar paso": borrador con los campos de todos los tipos, validación en una frase y
 // armado del cuerpo que espera el servidor. Lógica pura, sin React.
 import type { AgregacionPaso, Columna, Paso, TipoColumna, TipoPaso } from '../api/tipos.ts'
+import { formatearEntero } from './formato.ts'
 
 export const TIPOS_PASO: TipoPaso[] = [
   'filtrar',
@@ -215,6 +216,9 @@ const CAMPO = {
 
 export const CAMPOS_PASO = CAMPO
 
+/** Máximo de caracteres de una consulta SQL (el mismo que aplica el servidor). */
+export const MAX_CONSULTA = 10_000
+
 /** Arma el cuerpo del paso o, si falta algo, una frase y el campo donde corregirlo. */
 export function armarPaso(b: Borrador, columnas: Columna[]): { paso: Paso } | { error: ErrorFormulario } {
   const falla = (campo: string, mensaje: string) => ({ error: { campo, mensaje } })
@@ -294,10 +298,16 @@ export function armarPaso(b: Borrador, columnas: Columna[]): { paso: Paso } | { 
         },
       }
     }
-    case 'sql':
+    case 'sql': {
       // Se envía tal como se escribió: el servidor la valida.
       if (b.consulta.trim() === '') return falla(CAMPO.consulta, 'Escriba la consulta antes de agregar el paso.')
+      // Caracteres como los cuenta el servidor (no unidades UTF-16).
+      const largo = [...b.consulta].length
+      if (largo > MAX_CONSULTA) {
+        return falla(CAMPO.consulta, `La consulta tiene ${formatearEntero(largo)} caracteres; el máximo es ${formatearEntero(MAX_CONSULTA)}.`)
+      }
       return { paso: { tipo: 'sql', consulta: b.consulta } }
+    }
   }
 }
 
@@ -325,6 +335,12 @@ export function ejemploSQL(columnas: Columna[]): string {
   const columna = citar(texto.nombre)
   const conteo = texto.nombre.toLowerCase() === 'filas' ? 'total_filas' : 'filas'
   return `SELECT ${columna}, COUNT(*) AS ${conteo}\nFROM anterior\nGROUP BY ${columna}\nORDER BY ${conteo} DESC`
+}
+
+/** Los mismos nombres sin explicación, para la ayuda corta del campo. */
+export function nombresCortos(pasos: number): string {
+  if (pasos === 0) return 'anterior y origen'
+  return `anterior, origen y ${pasos === 1 ? 'paso_1' : `paso_1 a paso_${pasos}`}`
 }
 
 /** Los nombres que puede leer una consulta cuando ya hay `pasos` pasos. */

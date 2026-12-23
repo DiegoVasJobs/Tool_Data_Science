@@ -19,6 +19,7 @@ import {
   esNumerica,
   necesitaValor,
   nombresConsulta,
+  nombresCortos,
   operadoresFiltro,
   TIPOS_DESTINO,
   tipoDestinoPorDefecto,
@@ -46,6 +47,7 @@ function Campo({
   ayuda,
   error,
   opcional = false,
+  errorPrimero = false,
   children,
 }: {
   id: string
@@ -53,22 +55,26 @@ function Campo({
   ayuda?: string
   error?: string
   opcional?: boolean
+  /** El error va antes de la ayuda (ayudas largas). */
+  errorPrimero?: boolean
   children: ReactNode
 }) {
+  const textoError = error && (
+    <p className="error-campo" id={`${id}-error`}>
+      {error}
+    </p>
+  )
   return (
     <div className="campo">
       <label htmlFor={id}>{etiqueta}</label>
       {!opcional && isValidElement(children) ? cloneElement(children as ReactElement<Record<string, unknown>>, { 'aria-required': true }) : children}
+      {errorPrimero && textoError}
       {ayuda && (
         <p className="nota" id={`${id}-ayuda`}>
           {ayuda}
         </p>
       )}
-      {error && (
-        <p className="error-campo" id={`${id}-error`}>
-          {error}
-        </p>
-      )}
+      {!errorPrimero && textoError}
     </div>
   )
 }
@@ -138,11 +144,14 @@ export function FormularioPaso({ columnas, posicion, pasosPrevios, alGuardar, al
     }
     setGuardando(true)
     setErrorApi(null)
+    anunciar('Agregando el paso…')
     const fallo = await alGuardar(resultado.paso)
     setGuardando(false)
     if (!fallo) return
     // Una consulta rechazada (400 o 422) se corrige en el campo; los demás errores van como alerta.
-    if (resultado.paso.tipo === 'sql' && (fallo.estado === 400 || fallo.estado === 422)) {
+    // Si mientras tanto se cambió de tipo (o de texto), ya no hay campo al que asociarla.
+    const consulta = document.getElementById(CAMPOS_PASO.consulta) as HTMLTextAreaElement | null
+    if (resultado.paso.tipo === 'sql' && consulta?.value === resultado.paso.consulta && (fallo.estado === 400 || fallo.estado === 422)) {
       enfocarConsulta.current = true
       setError({ campo: CAMPOS_PASO.consulta, mensaje: fallo.detalle })
     } else {
@@ -493,21 +502,24 @@ function CamposSQL({
   const campo = useRef<HTMLTextAreaElement>(null)
   const ejemplo = ejemploSQL(columnas)
   const vacio = consulta.trim() === ''
+  // La lista de columnas solo entra en el orden de Tab si tiene desplazamiento (se sabe al abrir el plegable).
+  const lista = useRef<HTMLUListElement>(null)
+  const [desplaza, setDesplaza] = useState(false)
 
   return (
     <>
       <Campo
         id={id}
         etiqueta="Consulta"
-        ayuda={`Escriba un SELECT. El resultado será el paso ${pasosPrevios + 1}. Puede leer: ${nombresConsulta(pasosPrevios)}. Enter agrega una línea y Ctrl+Enter agrega el paso. Máximo 10.000 caracteres.`}
+        ayuda={`Escriba un SELECT. Puede leer: ${nombresCortos(pasosPrevios)}. Ctrl+Enter agrega el paso.`}
         error={error}
+        errorPrimero
       >
         <textarea
           id={id}
           ref={campo}
           className="campo-consulta"
           rows={6}
-          maxLength={10000}
           spellCheck={false}
           autoCapitalize="off"
           autoComplete="off"
@@ -519,14 +531,21 @@ function CamposSQL({
             e.currentTarget.form?.requestSubmit()
           }}
           aria-invalid={error ? true : undefined}
-          aria-describedby={error ? `${id}-ayuda ${id}-error` : `${id}-ayuda`}
+          aria-describedby={error ? `${id}-error ${id}-ayuda` : `${id}-ayuda`}
         />
       </Campo>
-      <details className="ayuda-consulta">
-        <summary>Columnas y ejemplo</summary>
+      <details
+        className="ayuda-consulta"
+        onToggle={() => setDesplaza(lista.current !== null && lista.current.scrollHeight > lista.current.clientHeight)}
+      >
+        <summary>Ayuda, columnas y ejemplo</summary>
         <div className="ayuda-consulta-cuerpo">
+          <p className="nota">
+            El resultado será el paso {pasosPrevios + 1}. Nombres que puede leer: {nombresConsulta(pasosPrevios)}. Enter agrega una
+            línea. Máximo 10.000 caracteres. Sin ORDER BY, LIMIT devuelve las primeras filas en el orden en que se ven.
+          </p>
           <p className="subtitulo">Columnas de anterior</p>
-          <ul className="lista-columnas lista-columnas-consulta" aria-label="Columnas de anterior" tabIndex={0}>
+          <ul ref={lista} className="lista-columnas lista-columnas-consulta" aria-label="Columnas de anterior" tabIndex={desplaza ? 0 : undefined}>
             {columnas.map((c) => (
               <li key={c.nombre}>
                 <code className="lista-columnas-nombre">{citar(c.nombre)}</code>

@@ -139,7 +139,7 @@ test.describe('paso «Consulta SQL»', () => {
     await abrirViaje(page)
     const f = await abrirFormularioSQL(page)
 
-    await f.getByText('Columnas y ejemplo').click()
+    await f.getByText('Ayuda, columnas y ejemplo').click()
     await expect(f.getByRole('list', { name: 'Columnas de anterior' }).getByRole('listitem')).toHaveCount(8)
     await f.getByRole('button', { name: 'Usar este ejemplo' }).click()
 
@@ -302,6 +302,27 @@ test.describe('paso «Consulta SQL»', () => {
     await expect(campo).toHaveValue('SELECT columna_inventada FROM anterior')
   })
 
+  test('cancelar una consulta en curso la corta: no queda el paso y se puede agregar otro', async ({ page }) => {
+    await abrirViaje(page)
+    await abrirFormularioSQL(page)
+    // No termina en minutos: solo se libera si el servidor la corta.
+    await campoConsulta(page).fill('SELECT sum(a.range * b.range) AS s FROM range(10000000) a, range(9999999) b')
+    const pedido = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/pasos'))
+    await botonAgregar(page).click()
+    await pedido
+    await expect(page.getByText('Agregando el paso…')).toHaveCount(1)
+    await formulario(page).getByRole('button', { name: 'Cancelar' }).click()
+
+    await expect(page.getByText('Se canceló: no se agregó el paso.')).toHaveCount(1)
+    await expect(formulario(page)).toHaveCount(0)
+    await expect(page.locator('.viaje-acciones').getByRole('button', { name: 'Agregar paso' })).toBeFocused()
+    await expect(page.getByText('Todavía no hay pasos.')).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+
+    await agregarConsulta(page, 1, 'SELECT count(*) AS n FROM anterior')
+    await expect(lista(page).getByRole('button')).toHaveCount(2)
+  })
+
   test('una sesión guardada con una consulta se reabre tras recargar con las mismas filas', async ({ page }, testInfo) => {
     const nombre = `${prefijo(testInfo)}guardar`
     await abrirViaje(page)
@@ -395,7 +416,7 @@ test.describe('paso «Consulta SQL»', () => {
     await abrirViaje(page)
     const f = await abrirFormularioSQL(page)
     await campoConsulta(page).fill(consulta)
-    await f.getByText('Columnas y ejemplo').click()
+    await f.getByText('Ayuda, columnas y ejemplo').click()
     await sinDesplazamientoHorizontal(page)
     await capturar(page, testInfo, '-formulario')
 
@@ -412,7 +433,7 @@ test.describe('paso «Consulta SQL»', () => {
 
     // Con un segundo formulario, las columnas largas aparecen en la ayuda.
     const g = await abrirFormularioSQL(page)
-    await g.getByText('Columnas y ejemplo').click()
+    await g.getByText('Ayuda, columnas y ejemplo').click()
     await expect(g.getByRole('list', { name: 'Columnas de anterior' })).toContainText(columnaLarga)
     await sinDesplazamientoHorizontal(page)
     await capturar(page, testInfo, '-ayuda-columnas')

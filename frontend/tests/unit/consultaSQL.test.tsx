@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ErrorApi } from '../../src/api/cliente.ts'
 import type { Columna, InfoPaso } from '../../src/api/tipos.ts'
+import { AnunciosContexto } from '../../src/hooks/useAnunciar.ts'
 import { FormularioPaso } from '../../src/componentes/FormularioPaso.tsx'
-import { armarPaso, borradorInicial, citar, ejemploSQL, nombresConsulta } from '../../src/lib/pasos.ts'
+import { armarPaso, borradorInicial, citar, ejemploSQL, nombresConsulta, nombresCortos } from '../../src/lib/pasos.ts'
 import { cambioDeFilas, datosSankey, descartadas, queSucedio } from '../../src/lib/viaje.ts'
 
 const columnas: Columna[] = [
@@ -26,6 +27,21 @@ describe('lib: consulta SQL', () => {
     expect(armarPaso(borrador(' \n '), columnas)).toEqual({
       error: { campo: 'paso-consulta', mensaje: 'Escriba la consulta antes de agregar el paso.' },
     })
+  })
+
+  it('con más de 10.000 caracteres da una frase con la cantidad', () => {
+    expect(armarPaso(borrador('x'.repeat(10_000)), columnas)).toHaveProperty('paso')
+    // Se cuentan caracteres, no unidades UTF-16: igual que en el servidor.
+    expect(armarPaso(borrador('\u{1F600}'.repeat(10_000)), columnas)).toHaveProperty('paso')
+    expect(armarPaso(borrador('x'.repeat(12_345)), columnas)).toEqual({
+      error: { campo: 'paso-consulta', mensaje: 'La consulta tiene 12.345 caracteres; el máximo es 10.000.' },
+    })
+  })
+
+  it('la ayuda corta nombra solo lo que se puede leer', () => {
+    expect(nombresCortos(0)).toBe('anterior y origen')
+    expect(nombresCortos(1)).toBe('anterior, origen y paso_1')
+    expect(nombresCortos(3)).toBe('anterior, origen y paso_1 a paso_3')
   })
 
   it('cita solo los nombres que no son un identificador simple o son palabras reservadas', () => {
@@ -81,9 +97,11 @@ describe('lib: consulta SQL', () => {
   })
 })
 
-function montar(pasosPrevios = 0, alGuardar = vi.fn().mockResolvedValue(null)) {
+function montar(pasosPrevios = 0, alGuardar = vi.fn().mockResolvedValue(null), anunciar: (texto: string) => void = () => {}) {
   render(
-    <FormularioPaso columnas={columnas} pasosPrevios={pasosPrevios} posicion="después del origen" alGuardar={alGuardar} alCancelar={() => {}} />,
+    <AnunciosContexto.Provider value={anunciar}>
+      <FormularioPaso columnas={columnas} pasosPrevios={pasosPrevios} posicion="después del origen" alGuardar={alGuardar} alCancelar={() => {}} />
+    </AnunciosContexto.Provider>,
   )
   fireEvent.change(screen.getByLabelText('Qué quiere hacer'), { target: { value: 'sql' } })
   const campo = screen.getByLabelText('Consulta') as HTMLTextAreaElement
@@ -103,15 +121,62 @@ describe('formulario: consulta SQL', () => {
     const { campo } = montar(2)
     expect(campo.tagName).toBe('TEXTAREA')
     expect(campo.rows).toBe(6)
-    expect(campo.maxLength).toBe(10000)
+    // Sin `maxlength`: recortaría en silencio lo pegado.
+    expect(campo.hasAttribute('maxlength')).toBe(false)
     expect(campo.getAttribute('spellcheck')).toBe('false')
     expect(campo.getAttribute('autocapitalize')).toBe('off')
     expect(campo.getAttribute('autocomplete')).toBe('off')
     expect(campo.getAttribute('aria-required')).toBe('true')
-    const ayuda = descripcionDe(campo)
-    expect(ayuda).toContain('Escriba un SELECT. El resultado será el paso 3.')
-    expect(ayuda).toContain('de paso_1 a paso_2')
-    expect(ayuda).toContain('Ctrl+Enter')
+    expect(descripcionDe(campo)).toBe('Escriba un SELECT. Puede leer: anterior, origen y paso_1 a paso_2. Ctrl+Enter agrega el paso.')
+    const plegable = screen.getByText('Ayuda, columnas y ejemplo').closest('details')
+    for (const frase of [
+      'El resultado será el paso 3.',
+      'anterior (el paso anterior)',
+      'Enter agrega una línea',
+      '10.000 caracteres',
+      'Sin ORDER BY, LIMIT devuelve las primeras filas en el orden en que se ven.',
+    ]) {
+      expect(plegable?.textContent).toContain(frase)
+    }
+  })
+
+  it('el error se ve y se lee antes que la ayuda', () => {
+    const { campo } = montar()
+    enviar()
+    expect(campo.getAttribute('aria-describedby')).toBe('paso-consulta-error paso-consulta-ayuda')
+    const error = document.getElementById('paso-consulta-error') as HTMLElement
+    const ayuda = document.getElementById('paso-consulta-ayuda') as HTMLElement
+    expect(error.compareDocumentPosition(ayuda) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('al enviar anuncia que está agregando el paso', async () => {
+    const anunciado = vi.fn()
+    const { campo } = montar(0, vi.fn().mockReturnValue(new Promise(() => {})), anunciado)
+    escribir(campo, 'SELECT 1')
+    enviar()
+    expect(anunciado).toHaveBeenLastCalledWith('Agregando el paso…')
+  })
+
+  it('si se cambió de tipo antes de que llegue el error de la consulta, se muestra como alerta', async () => {
+    let responder: (e: ErrorApi) => void = () => {}
+    const { campo } = montar(0, vi.fn().mockReturnValue(new Promise((r) => (responder = r))))
+    escribir(campo, 'SELECT montos FROM anterior')
+    enviar()
+    fireEvent.change(screen.getByLabelText('Qué quiere hacer'), { target: { value: 'filtrar' } })
+    await act(async () => responder(new ErrorApi('No existe la columna «montos».', 422)))
+    expect(screen.getByRole('alert').textContent).toContain('No existe la columna «montos».')
+  })
+
+  it('la lista de columnas recibe el foco solo si se desplaza', () => {
+    montar()
+    const lista = screen.getByRole('list', { name: 'Columnas de anterior' })
+    const plegable = lista.closest('details') as HTMLDetailsElement
+    fireEvent(plegable, new Event('toggle'))
+    expect(lista.hasAttribute('tabindex')).toBe(false)
+    Object.defineProperty(lista, 'scrollHeight', { value: 400 })
+    Object.defineProperty(lista, 'clientHeight', { value: 192 })
+    fireEvent(plegable, new Event('toggle'))
+    expect(lista.getAttribute('tabindex')).toBe('0')
   })
 
   it('envía el paso y Tab no se captura', async () => {

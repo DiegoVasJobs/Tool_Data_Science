@@ -10,7 +10,7 @@ import threading
 import time
 import types
 from collections.abc import Callable, Iterator
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -413,3 +413,29 @@ def test_un_paso_cancelado_antes_de_guardarse_no_queda(
         g.agregar_paso(PasoFiltrar(columna="id", operador="mayor", valor=1), cancelado=cancelado)
     assert g.viaje().pasos == []
     g.agregar_paso(PasoFiltrar(columna="id", operador="mayor", valor=1))
+
+
+def test_leer_el_viaje_espera_al_paso_que_se_esta_agregando(
+    config: Config, hacer_gestor: Callable[..., GestorDataset], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Después de cancelar, la interfaz pregunta qué quedó: la respuesta debe ser definitiva."""
+    g = _abrir(config, hacer_gestor)
+    empezo, seguir = threading.Event(), threading.Event()
+    crear = g._crear_paso
+
+    def crear_despacio(*args: Any, **kwargs: Any) -> Any:
+        empezo.set()
+        assert seguir.wait(LIMITE)
+        return crear(*args, **kwargs)
+
+    monkeypatch.setattr(g, "_crear_paso", crear_despacio)
+    with ThreadPoolExecutor(2) as hilos:
+        paso = hilos.submit(g.agregar_paso, PasoFiltrar(columna="id", operador="mayor", valor=1))
+        assert empezo.wait(LIMITE)
+        lectura = hilos.submit(g.viaje)
+        time.sleep(0.3)
+        en_espera = not lectura.done()
+        seguir.set()
+        assert en_espera
+        assert len(lectura.result(LIMITE).pasos) == 1
+        paso.result(LIMITE)

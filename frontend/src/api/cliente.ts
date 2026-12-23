@@ -142,7 +142,7 @@ export const api = {
     senal?: AbortSignal,
   ) => pedir<Grafico>('/api/dataset/grafico', { consulta: p, senal }),
   viaje: (senal?: AbortSignal) => pedir<Viaje>('/api/pasos', { senal }),
-  agregarPaso: (cuerpo: Paso) => pedir<Viaje>('/api/pasos', { cuerpo }),
+  agregarPaso: (cuerpo: Paso, senal?: AbortSignal) => pedir<Viaje>('/api/pasos', { cuerpo, senal }),
   /** Quita el último paso. */
   deshacerPaso: () => pedir<Viaje>('/api/pasos/ultimo', { metodo: 'DELETE' }),
   quitarPasos: () => pedir<Viaje>('/api/pasos', { metodo: 'DELETE' }),
