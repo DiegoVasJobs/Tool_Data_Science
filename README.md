@@ -6,7 +6,7 @@ Herramienta local de análisis de datos para abrir un archivo o una tabla de una
 
 ![Viaje de los datos en escritorio: botón para descargar los datos del paso, diagrama con el origen y tres pasos (filtrar, columna calculada y agrupar), lista de pasos, botón para descargar el script de Python y detalle del paso elegido con filas antes y después](docs/capturas/escritorio-viaje.png)
 
-> Estado: [versión 1.0.0](https://github.com/DiegoVasJobs/Tool_Data_Science/releases/tag/v1.0.0) publicada en `main` (2026-12-23), con las fases 1 a 5 y la auditoría completa de seguridad, accesibilidad y rendimiento corregida. En `dev`, mejoras posteriores: las consultas canceladas se cortan en el servidor y la interfaz avisa cuando un cálculo tarda. Cómo está hecho cada archivo: [guía del proyecto](docs/guia/README.md). Ver [Estado del proyecto](#estado-del-proyecto).
+> Estado: [versión 1.0.0](https://github.com/DiegoVasJobs/Tool_Data_Science/releases/tag/v1.0.0) publicada en `main` (2026-12-23), con las fases 1 a 5 y la auditoría completa de seguridad, accesibilidad y rendimiento corregida. En `dev`, para la próxima versión: sesiones guardadas, consultas SQL escritas a mano, y cálculos que se cortan en el servidor al cancelarlos. Cómo está hecho cada archivo: [guía del proyecto](docs/guia/README.md). Ver [Estado del proyecto](#estado-del-proyecto).
 
 ## Qué se puede hacer
 
