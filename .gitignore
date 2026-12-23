@@ -5,6 +5,7 @@
 !.github/pull_request_template.md
 # Decisiones de arquitectura (ADR): se versionan porque son parte del portafolio
 !docs/decisiones/*.md
+!docs/guia/*.md
 
 # Mapa local del código (skill mapa-proyecto): solo para uso local
 docs/mapa/
