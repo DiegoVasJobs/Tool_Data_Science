@@ -3,6 +3,7 @@
 Todos los datos son ficticios y se crean en `tmp_path`.
 """
 
+import asyncio
 import csv
 import dataclasses
 import datetime
@@ -10,6 +11,7 @@ import io
 import os
 import threading
 import time
+import types
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -18,8 +20,9 @@ import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
+from app.api import exportar as ruta_exportar
 from app.config import Config
-from app.errores import ArchivoInvalido, Ocupado, ParametroInvalido, SinDataset
+from app.errores import ArchivoInvalido, Cancelada, Ocupado, ParametroInvalido, SinDataset
 from app.esquemas import MAX_FILAS_EXCEL, PasoFiltrar, TipoColumna
 from app.main import crear_app
 from app.motor.conexion import normalizar, tipo_contrato
@@ -42,6 +45,12 @@ TABLA: dict[str, list[Any]] = {
     ],
     "activo": [True, False, None, True],
 }
+
+
+@pytest.fixture(autouse=True)
+def espera_corta(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Las pruebas que esperan `Ocupado` no tienen que esperar los 2 s del cupo."""
+    monkeypatch.setattr(modulo_exportar, "SEGUNDOS_ESPERA_CUPO", 0.05)
 
 
 @pytest.fixture
@@ -628,3 +637,149 @@ def test_el_csv_neutraliza_un_enum_y_no_repite_encabezados() -> None:
     con.close()
     assert sorted(f[0] for f in filas) == ["'=a", "ok"]
     assert columnas == ["e", "'=a", "'=a_2"]
+
+
+# --- la persona cancela la descarga o pide otra justo al terminar (auditoría de rendimiento) ---
+
+
+def _escritura_lenta(
+    monkeypatch: pytest.MonkeyPatch,
+) -> threading.Event:
+    """`escribir` queda en una consulta que no termina sola; devuelve el aviso de que empezó."""
+    dentro = threading.Event()
+
+    def lenta(escritor: duckdb.DuckDBPyConnection, *args: Any, **kwargs: Any) -> Any:
+        dentro.set()
+        escritor.execute(LENTA)
+
+    monkeypatch.setattr(modulo_exportar, "escribir", lenta)
+    return dentro
+
+
+def test_cancelar_corta_la_escritura_libera_el_cupo_y_no_deja_archivos(
+    config: Config, hacer_gestor: Callable[..., GestorDataset], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    g = _abrir_t(config, hacer_gestor)
+    dentro = _escritura_lenta(monkeypatch)
+    cancelado = threading.Event()
+    errores: list[BaseException] = []
+
+    def exportar() -> None:
+        try:
+            g.exportar("xlsx", 0, cancelado)
+        except BaseException as error:
+            errores.append(error)
+
+    hilo = threading.Thread(target=exportar, daemon=True)
+    hilo.start()
+    assert dentro.wait(30)
+    inicio = time.monotonic()
+    cancelado.set()
+    hilo.join(timeout=30)
+    assert not hilo.is_alive() and time.monotonic() - inicio < 10
+    assert len(errores) == 1 and isinstance(errores[0], Cancelada)
+    assert errores[0].detalle == "Se canceló la exportación." and errores[0].estado == 409
+    assert g._cursores == {}
+    assert not list(modulo_exportar.carpeta_exportar(config).glob("*"))
+    monkeypatch.undo()
+    g.exportar("csv", 0).terminar()  # el cupo quedó libre
+
+
+def test_cancelar_antes_de_empezar_tambien_corta(
+    config: Config, hacer_gestor: Callable[..., GestorDataset], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Si el aviso ya está activo antes de que empiece la consulta, se repite hasta cortarla
+    (DuckDB ignora la interrupción de una consulta que todavía no empezó, E-025)."""
+    g = _abrir_t(config, hacer_gestor)
+    _escritura_lenta(monkeypatch)
+    cancelado = threading.Event()
+    cancelado.set()
+    with pytest.raises(Cancelada):
+        g.exportar("csv", 0, cancelado)
+    assert not list(modulo_exportar.carpeta_exportar(config).glob("*"))
+
+
+class _PedidoFalso:
+    """Lo que la ruta usa de `Request`: el gestor y si el navegador cortó."""
+
+    def __init__(self, gestor: GestorDataset, cortar: threading.Event) -> None:
+        self.app = types.SimpleNamespace(state=types.SimpleNamespace(gestor=gestor))
+        self._cortar = cortar
+
+    async def is_disconnected(self) -> bool:
+        return self._cortar.is_set()
+
+
+def test_la_ruta_cancela_la_exportacion_cuando_el_navegador_corta(
+    config: Config, hacer_gestor: Callable[..., GestorDataset], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    g = _abrir_t(config, hacer_gestor)
+    dentro = _escritura_lenta(monkeypatch)
+    cortar = threading.Event()
+    pedido = _PedidoFalso(g, cortar)
+
+    async def correr() -> None:
+        tarea = asyncio.ensure_future(
+            ruta_exportar.exportar(pedido, "csv", 0)  # type: ignore[arg-type]
+        )
+        assert await asyncio.to_thread(dentro.wait, 30)
+        cortar.set()  # el navegador cortó
+        with pytest.raises(Cancelada):
+            await asyncio.wait_for(tarea, 10)
+
+    asyncio.run(correr())
+    assert not list(modulo_exportar.carpeta_exportar(config).glob("*"))
+    monkeypatch.undo()
+    g.exportar("csv", 0).terminar()  # el cupo quedó libre
+
+
+def test_si_el_navegador_corta_justo_al_terminar_no_retiene_el_cupo(
+    config: Config, hacer_gestor: Callable[..., GestorDataset]
+) -> None:
+    g = _abrir_t(config, hacer_gestor)
+    cortar = threading.Event()
+    cortar.set()  # cortó antes de que la ruta mire: la exportación (rápida) puede terminar igual
+
+    async def correr() -> None:
+        with pytest.raises(Cancelada):
+            await ruta_exportar.exportar(
+                _PedidoFalso(g, cortar),  # type: ignore[arg-type]
+                "csv",
+                0,
+            )
+
+    asyncio.run(correr())
+    assert not list(modulo_exportar.carpeta_exportar(config).glob("*"))
+    g.exportar("csv", 0).terminar()
+
+
+def test_un_pedido_justo_despues_de_terminar_espera_el_cupo_en_vez_de_dar_429(
+    config: Config, hacer_gestor: Callable[..., GestorDataset], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(modulo_exportar, "SEGUNDOS_ESPERA_CUPO", 5.0)
+    g = _abrir_t(config, hacer_gestor)
+    anterior = g.exportar("csv", 0)
+    # La anterior termina de enviarse (y libera el cupo) un momento después del pedido nuevo.
+    temporizador = threading.Timer(0.3, anterior.terminar)
+    temporizador.start()
+    try:
+        g.exportar("csv", 0).terminar()
+    finally:
+        temporizador.join()
+
+
+def test_terminar_libera_el_cupo_aunque_no_pueda_borrar_la_carpeta(
+    config: Config, hacer_gestor: Callable[..., GestorDataset], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    g = _abrir_t(config, hacer_gestor)
+    archivo = g.exportar("csv", 0)
+
+    def falla(_: Path) -> None:
+        raise OSError("disco")
+
+    monkeypatch.setattr(modulo_exportar, "borrar_salida", falla)
+    with pytest.raises(OSError):
+        archivo.terminar()
+    monkeypatch.undo()
+    g.exportar("csv", 0).terminar()  # el cupo ya estaba libre
+    modulo_exportar.borrar_salida(archivo.carpeta)

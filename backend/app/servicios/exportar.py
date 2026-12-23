@@ -9,10 +9,12 @@ al abrir, cerrar o deshacer y le pone tiempo máximo) y las escribe una conexió
   ruta de salida (que arma el servidor) como parámetro.
 
 El archivo queda en `<carpeta temporal>_exportar/<carpeta única>/` hasta que se envía; después la
-ruta llama a `ArchivoExportado.terminar`, que borra la carpeta y recién entonces libera el cupo de
-la única exportación. Si el envío se cuelga o el cliente corta, un temporizador hace lo mismo a los
-`SEGUNDOS_MAX_ENVIO`. La carpeta se vacía al arrancar, y cada exportación nueva borra las carpetas
-`exportar_*` que llevan más de `MINUTOS_RESTO` minutos (por si un proceso murió antes de borrarlas).
+ruta llama a `ArchivoExportado.terminar`, que libera el cupo de la única exportación y borra la
+carpeta. Si el navegador corta la descarga mientras se escribe, la ruta lo detecta y la escritura
+se interrumpe (`Cancelada`). Si el envío se cuelga o el cliente corta durante el envío, un
+temporizador termina el archivo a los `SEGUNDOS_MAX_ENVIO`. La carpeta se vacía al arrancar, y
+cada exportación nueva borra las carpetas `exportar_*` que llevan más de `MINUTOS_RESTO` minutos
+(por si un proceso murió antes de borrarlas).
 """
 
 import dataclasses
@@ -58,6 +60,8 @@ _APOSTROFO = "''''"  # el texto `'` como literal de SQL
 _INICIOS_PELIGROSOS = "'=', '+', '-', '@', chr(9), chr(13)"
 _CARACTERES_PELIGROSOS = frozenset("=+-@\t\r")  # los mismos, para los nombres de columna
 _CUPO = threading.Semaphore(1)  # una exportación a la vez: cada una usa memoria y disco propios
+# Un pedido que llega justo cuando la anterior termina de enviarse espera esto antes del 429.
+SEGUNDOS_ESPERA_CUPO = 2.0
 SEGUNDOS_MAX_ENVIO = 600.0  # después de este tiempo se borra el archivo y se libera el cupo
 MINUTOS_RESTO = 15  # una carpeta `exportar_*` más vieja que esto es resto de un proceso muerto
 _PREFIJO_SALIDA = "exportar_"
@@ -90,7 +94,10 @@ class ArchivoExportado:
         temporizador.start()
 
     def terminar(self) -> None:
-        """Borra la carpeta y libera el cupo. Se puede llamar más de una vez: libera una sola."""
+        """Libera el cupo y borra la carpeta. Se puede llamar más de una vez: libera una sola.
+
+        El cupo se libera antes de borrar: la carpeta es única y una exportación nueva no la usa.
+        """
         with self._candado:
             if self._terminado:
                 return
@@ -98,10 +105,8 @@ class ArchivoExportado:
             temporizador = self._temporizador
         if temporizador is not None:
             temporizador.cancel()
-        try:
-            borrar_salida(self.carpeta)
-        finally:
-            _CUPO.release()
+        _CUPO.release()
+        borrar_salida(self.carpeta)
 
 
 def mensaje_excel() -> str:
@@ -118,11 +123,12 @@ def comprobar_filas(formato: FormatoExportacion, filas: int) -> None:
 
 
 def tomar_cupo() -> None:
-    """Reserva el lugar de la única exportación posible; si está tomado, lanza `Ocupado`.
+    """Reserva el lugar de la única exportación posible. Si sigue tomado después de
+    `SEGUNDOS_ESPERA_CUPO` (la anterior puede estar terminando de enviarse), lanza `Ocupado`.
 
     Se libera con `liberar_cupo` si la exportación falla, o con `ArchivoExportado.terminar`.
     """
-    if not _CUPO.acquire(blocking=False):
+    if not _CUPO.acquire(timeout=SEGUNDOS_ESPERA_CUPO):
         raise Ocupado(MSG_OCUPADO)
 
 

@@ -20,7 +20,7 @@ from app.config import Config
 from app.dominio import pasos as dominio_pasos
 from app.dominio import script as dominio_script
 from app.dominio.sql import ident
-from app.errores import ArchivoInvalido, ParametroInvalido, SinDataset
+from app.errores import ArchivoInvalido, Cancelada, ParametroInvalido, SinDataset
 from app.esquemas import (
     MAX_PASOS,
     Agregacion,
@@ -57,6 +57,7 @@ ESPERA_MAXIMA_CIERRE = 30.0  # segundos que se espera a que las consultas cortad
 # Cada cuánto se repite la interrupción: un cursor registrado puede no haber empezado todavía su
 # consulta cuando llega la primera, y en ese caso DuckDB la ignora.
 INTERVALO_INTERRUPCION = 0.2
+MSG_EXPORTACION_CANCELADA = "Se canceló la exportación."
 MSG_PASO_CORTADO = (
     "El archivo se cerró o se abrió otro mientras se creaba el paso. Vuelva a intentarlo."
 )
@@ -303,6 +304,7 @@ class GestorDataset:
         registro: _Registro | None = None,
         limitar: bool = True,
         escritor: duckdb.DuckDBPyConnection | None = None,
+        cancelado: threading.Event | None = None,
     ) -> Iterator[tuple[duckdb.DuckDBPyConnection, InfoDataset, int, str]]:
         """Cursor propio del paso pedido (None: el último), registrado para poder interrumpirlo.
 
@@ -314,7 +316,8 @@ class GestorDataset:
         mismo número, no se entrega el resultado del paso nuevo como si fuera el viejo.
 
         `escritor` es la conexión que exporta las filas del cursor (`exportar`): se interrumpe junto
-        con el cursor y tiene su propio tiempo máximo (`segundos_exportar`).
+        con el cursor y tiene su propio tiempo máximo (`segundos_exportar`). Si otro hilo activa
+        `cancelado` (la persona canceló la descarga), se interrumpe y responde `Cancelada`.
         """
         with self._estado:
             if self._con is None or self._info is None:
@@ -339,7 +342,7 @@ class GestorDataset:
                     pila.enter_context(corte.registrar(cursor))
                     if escritor is not None:
                         pila.enter_context(corte.registrar(escritor))
-                    pila.enter_context(corte.vigilar(segundos, INTERVALO_INTERRUPCION))
+                    pila.enter_context(corte.vigilar(segundos, INTERVALO_INTERRUPCION, cancelado))
                 yield cursor, info, generacion, relacion
             with self._estado:
                 cambio = self._generacion != generacion
@@ -349,6 +352,8 @@ class GestorDataset:
         except duckdb.InterruptException:
             with self._estado:
                 archivo_cambio = self._generacion != generacion
+            if corte.cancelada and not corte.vencida and not archivo_cambio:
+                raise Cancelada(MSG_EXPORTACION_CANCELADA) from None
             if corte.vencida and not archivo_cambio:
                 que = "La consulta" if escritor is None else "La exportación"
                 raise ParametroInvalido(
@@ -434,9 +439,14 @@ class GestorDataset:
             return any(isinstance(r.info.paso, PasoUnir) for r in self._pasos[:hasta])
 
     def exportar(
-        self, formato: FormatoExportacion, paso: int | None = None
+        self,
+        formato: FormatoExportacion,
+        paso: int | None = None,
+        cancelado: threading.Event | None = None,
     ) -> servicio_exportar.ArchivoExportado:
         """Escribe las filas del paso en un archivo temporal.
+
+        Si otro hilo activa `cancelado` mientras se escribe, se corta y lanza `Cancelada`.
 
         Una exportación a la vez (`Ocupado`). El cupo sigue tomado después de devolver el archivo:
         quien lo envía llama a `terminar()` (borra la carpeta y libera el cupo); si no lo hace, un
@@ -453,7 +463,7 @@ class GestorDataset:
             try:
                 escritor = servicio_exportar.abrir_escritor(self.config, salida, formato)
                 try:
-                    archivo = self._exportar(escritor, salida, formato, paso)
+                    archivo = self._exportar(escritor, salida, formato, paso, cancelado)
                 finally:
                     escritor.close()
             except BaseException:
@@ -471,8 +481,14 @@ class GestorDataset:
         salida: Path,
         formato: FormatoExportacion,
         paso: int | None,
+        cancelado: threading.Event | None,
     ) -> servicio_exportar.ArchivoExportado:
-        with self._consulta(paso, escritor=escritor) as (cursor, info, _, relacion):
+        with self._consulta(paso, escritor=escritor, cancelado=cancelado) as (
+            cursor,
+            info,
+            _,
+            relacion,
+        ):
             servicio_exportar.comprobar_filas(formato, info.filas)
             orden = self._orden_por_defecto(relacion, info)
             lector = cursor.sql(f"SELECT * FROM {ident(relacion)} {orden}").to_arrow_reader()

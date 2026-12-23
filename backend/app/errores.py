@@ -30,6 +30,12 @@ class SinDataset(ErrorUsuario):
         super().__init__(detalle)
 
 
+class Cancelada(ErrorUsuario):
+    """La persona usuaria cortó la operación (por ejemplo, canceló o cerró la descarga)."""
+
+    estado = 409
+
+
 class ArchivoInvalido(ErrorUsuario):
     estado = 422
 

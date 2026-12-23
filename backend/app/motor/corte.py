@@ -7,6 +7,7 @@ la lectura de las columnas de un archivo.
 
 import contextlib
 import threading
+import time
 from collections.abc import Iterator
 
 import duckdb
@@ -57,15 +58,29 @@ class Corte:
             raise CorteSolicitado
 
     @contextlib.contextmanager
-    def vigilar(self, segundos: int, intervalo: float) -> Iterator[None]:
+    def vigilar(
+        self, segundos: int, intervalo: float, cancelado: threading.Event | None = None
+    ) -> Iterator[None]:
         """Pasado `segundos`, marca la tarea como vencida y la interrumpe (repitiendo el aviso
-        cada `intervalo`) hasta que el bloque termina."""
+        cada `intervalo`) hasta que el bloque termina. Si se pasa `cancelado` y otro hilo lo
+        activa antes, la marca como cancelada y la interrumpe igual."""
         fin = threading.Event()
 
         def vigilante() -> None:
-            if fin.wait(segundos):
-                return
-            self.vencida = True
+            limite = time.monotonic() + segundos
+            # Sin `cancelado` basta con una espera; con él se revisa cada `intervalo`.
+            paso = segundos if cancelado is None else intervalo
+            while True:
+                if cancelado is not None and cancelado.is_set():
+                    with self._lock:
+                        self.cancelada = True
+                    break
+                restante = limite - time.monotonic()
+                if restante <= 0:
+                    self.vencida = True
+                    break
+                if fin.wait(min(paso, restante)):
+                    return
             while True:
                 self.interrumpir()
                 if fin.wait(intervalo):
