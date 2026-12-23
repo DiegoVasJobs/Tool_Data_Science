@@ -30,6 +30,11 @@ updates:
     groups:
       npm-menores-y-parches:
         update-types: ["minor", "patch"]
+    ignore:
+      # Los tipos de Node siguen la versión mayor de Node del CI (NODE_VERSION en ci.yml, hoy 24):
+      # solo parches y menores; la mayor se cambia a mano junto con NODE_VERSION.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -56,3 +61,9 @@ updates:
     # Una versión nueva se propone recién 7 días después de publicada (no aplica a las de seguridad).
     cooldown:
       default-days: 7
+    ignore:
+      # Las bases de prueba representan las versiones de soporte largo que más se usan en las
+      # empresas (PostgreSQL 17, MariaDB 11.8, SQL Server 2022): solo parches y nuevas imágenes de la
+      # misma versión. Cambiar de versión mayor es una decisión aparte (2026-12-23).
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
