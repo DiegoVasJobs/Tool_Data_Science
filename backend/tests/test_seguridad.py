@@ -208,3 +208,22 @@ def test_assets_con_cache_larga_y_pagina_sin_cache(cliente: TestClient) -> None:
     assert activo.headers["cache-control"] == "public, max-age=31536000, immutable"
     assert "default-src 'self'" in activo.headers["content-security-policy"]
     assert cliente.get("/").headers["cache-control"] == "no-store"
+
+
+def test_un_websocket_se_cierra_sin_llegar_a_la_aplicacion(config_prueba: Config) -> None:
+    from starlette.websockets import WebSocketDisconnect
+
+    app = crear_app(config_prueba)
+    llego = []
+
+    @app.websocket("/api/ws-prueba")
+    async def ws(websocket) -> None:  # type: ignore[no-untyped-def]
+        llego.append(True)
+        await websocket.accept()
+
+    with TestClient(app, base_url=BASE_URL) as c:
+        for ruta in ("/api/ws-prueba", "/ws-prueba"):
+            with pytest.raises(WebSocketDisconnect) as error, c.websocket_connect(ruta):
+                pass
+            assert error.value.code == 1008
+    assert llego == []

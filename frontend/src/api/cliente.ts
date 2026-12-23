@@ -1,5 +1,6 @@
 // Cliente de la API local. Pone el token de sesión y convierte los errores en ErrorApi.
 import type { components } from './esquema.ts'
+import { nombreDeContentDisposition } from '../lib/descarga.ts'
 import type {
   Agregacion,
   Archivo,
@@ -13,6 +14,8 @@ import type {
   PaginaFilas,
   Paso,
   Perfil,
+  FormatoExportacion,
+  ScriptPython,
   TablaBD,
   TipoGrafico,
   Viaje,
@@ -67,10 +70,10 @@ async function detalleDeError(respuesta: Response): Promise<string> {
   return MENSAJE_GENERICO
 }
 
-async function pedir<T>(
-  ruta: string,
-  opciones: { consulta?: Consulta; cuerpo?: unknown; metodo?: 'DELETE'; senal?: AbortSignal } = {},
-): Promise<T> {
+type Opciones = { consulta?: Consulta; cuerpo?: unknown; metodo?: 'DELETE'; senal?: AbortSignal }
+
+/** Hace la petición y devuelve la respuesta correcta; los fallos se convierten en ErrorApi. */
+async function pedirRespuesta(ruta: string, opciones: Opciones): Promise<Response> {
   const cabeceras: Record<string, string> = { 'X-TDS-Token': leerToken() }
   const init: RequestInit = { headers: cabeceras, signal: opciones.senal }
   if (opciones.metodo !== undefined) init.method = opciones.metodo
@@ -87,9 +90,26 @@ async function pedir<T>(
     throw new ErrorApi(MENSAJE_SIN_CONEXION, 0)
   }
   if (!respuesta.ok) throw new ErrorApi(await detalleDeError(respuesta), respuesta.status)
+  return respuesta
+}
+
+async function pedir<T>(ruta: string, opciones: Opciones = {}): Promise<T> {
+  const respuesta = await pedirRespuesta(ruta, opciones)
   // 204: la respuesta no tiene cuerpo (por ejemplo, al borrar una conexión).
   if (respuesta.status === 204) return undefined as T
   return (await respuesta.json()) as T
+}
+
+/** Descarga un archivo: el contenido y el nombre que propone el servidor (o `nombreAlterno`). */
+async function pedirArchivo(
+  ruta: string,
+  consulta: Consulta,
+  nombreAlterno: string,
+  senal?: AbortSignal,
+): Promise<{ blob: Blob; nombre: string }> {
+  const respuesta = await pedirRespuesta(ruta, { consulta, senal })
+  const nombre = nombreDeContentDisposition(respuesta.headers.get('Content-Disposition')) ?? nombreAlterno
+  return { blob: await respuesta.blob(), nombre }
 }
 
 type CuerpoAbrir = components['schemas']['AbrirDataset']
@@ -124,4 +144,9 @@ export const api = {
   /** Quita el último paso. */
   deshacerPaso: () => pedir<Viaje>('/api/pasos/ultimo', { metodo: 'DELETE' }),
   quitarPasos: () => pedir<Viaje>('/api/pasos', { metodo: 'DELETE' }),
+  /** Script de Python que repite el viaje hasta el paso `paso` (sin valor, el último). */
+  script: (paso?: number, senal?: AbortSignal) => pedir<ScriptPython>('/api/pasos/script', { consulta: { paso }, senal }),
+  /** Filas del paso `paso` (0 = origen; sin valor, el último) como archivo para guardar. */
+  exportar: (formato: FormatoExportacion, paso: number | undefined, nombreAlterno: string, senal?: AbortSignal) =>
+    pedirArchivo('/api/exportar', { formato, paso }, nombreAlterno, senal),
 }

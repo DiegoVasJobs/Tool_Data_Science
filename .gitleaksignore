@@ -1,4 +1,5 @@
 # Hallazgos de gitleaks revisados a mano: no son secretos.
 # 692a9e8: contraseña incorrecta inventada para probar que el servidor la rechaza. En los commits
-# siguientes se genera al azar en cada corrida.
+# siguientes se genera al azar en cada corrida. La entrada se deja: el commit puede seguir en las
+# referencias de PR del remoto (por ejemplo `refs/pull/*`), que no se borran al borrar la rama.
 692a9e89f762b5eafdab827eaf609f6ce031e543:backend/tests/integracion_bd/test_semillas.py:generic-api-key:42

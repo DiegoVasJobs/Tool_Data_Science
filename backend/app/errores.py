@@ -30,6 +30,12 @@ class SinDataset(ErrorUsuario):
         super().__init__(detalle)
 
 
+class Cancelada(ErrorUsuario):
+    """La persona usuaria cortó la operación (por ejemplo, canceló o cerró la descarga)."""
+
+    estado = 409
+
+
 class ArchivoInvalido(ErrorUsuario):
     estado = 422
 
@@ -44,10 +50,3 @@ class Ocupado(ErrorUsuario):
     """Hay demasiadas operaciones iguales en curso; conviene reintentar en un momento."""
 
     estado = 429
-
-
-class SinImplementar(ErrorUsuario):
-    estado = 501
-
-    def __init__(self, detalle: str = "Esta función todavía no está disponible.") -> None:
-        super().__init__(detalle)

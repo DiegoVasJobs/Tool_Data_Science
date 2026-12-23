@@ -1,7 +1,7 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../api/cliente.ts'
 import type { Grafico, InfoArchivo, TipoColumna } from '../api/tipos.ts'
-import { useAnunciarCuando } from '../hooks/useAnunciar.ts'
+import { useAnunciar, useAnunciarCuando } from '../hooks/useAnunciar.ts'
 import { useCarga } from '../hooks/useCarga.ts'
 import { useAnchoVentana } from '../hooks/useAnchoVentana.ts'
 import { usePaleta } from '../hooks/usePaleta.ts'
@@ -19,13 +19,35 @@ import {
   usaYOpcional,
   type Controles,
 } from '../lib/graficos.ts'
+import type { ExportadorGrafico } from '../lib/descarga.ts'
 import { construirOpciones, descripcionGrafico, etiquetaY, tituloGrafico } from '../lib/opcionesGrafico.ts'
+import { BotonesImagen } from './BotonesImagen.tsx'
 import { Cargando, MensajeError, Vacio } from './Estado.tsx'
 
 const cargarLienzo = () => import('./LienzoEcharts.tsx')
 const LienzoEcharts = lazy(cargarLienzo)
 
 const MAX_FILAS_TABLA = 500
+
+/** Una frase por tipo de gráfico, para quien no conoce el nombre técnico. */
+const EXPLICACION_TIPO: Record<Controles['tipo'], string> = {
+  barras: 'Compara una cantidad entre categorías.',
+  lineas: 'Muestra cómo cambia un valor a lo largo de otra columna, por ejemplo una fecha.',
+  dispersion: 'Cada punto es una fila: sirve para ver si dos columnas numéricas se relacionan.',
+  histograma: 'Cuenta cuántas filas caen en cada tramo de valores de una columna numérica.',
+}
+
+/** Hueco con el alto de un selector, oculto y fuera del teclado: el gráfico no se mueve al cambiar de tipo (E-016). */
+function CampoReservado() {
+  return (
+    <div className="campo campo-reservado" aria-hidden="true" inert>
+      <label>&nbsp;</label>
+      <select disabled tabIndex={-1}>
+        <option />
+      </select>
+    </div>
+  )
+}
 
 /** `info` describe el paso mostrado (sus columnas); `paso` es el que se pide al servidor (sin valor, el último). */
 export function GraficosVista({ info, paso }: { info: InfoArchivo; paso?: number }) {
@@ -50,6 +72,11 @@ export function GraficosVista({ info, paso }: { info: InfoArchivo; paso?: number
   }, [])
 
   const falta = explicarFalta(controles.tipo, info.columnas)
+  const idTipo = useId()
+  const idNota = useId()
+  const idX = useId()
+  const idY = useId()
+  const idAgregacion = useId()
   const valido = falta === null && esValido(controles, info.columnas)
   const usaAgregacion = usaYOpcional(controles.tipo)
 
@@ -68,7 +95,7 @@ export function GraficosVista({ info, paso }: { info: InfoArchivo; paso?: number
 
   useAnunciarCuando(
     falta === null && carga.datos !== null && !carga.cargando
-      ? `Gráfico listo: ${ETIQUETA_GRAFICO[controles.tipo].toLowerCase()} de ${controles.x}`
+      ? `Gráfico listo: ${tituloGrafico(carga.datos)} (${ETIQUETA_GRAFICO[carga.datos.tipo].toLowerCase()})`
       : null,
   )
 
@@ -86,20 +113,28 @@ export function GraficosVista({ info, paso }: { info: InfoArchivo; paso?: number
     <div>
       <form className="controles-grafico" onSubmit={(e) => e.preventDefault()} aria-label="Opciones del gráfico">
         <div className="campo">
-          <label htmlFor="g-tipo">Tipo de gráfico</label>
-          <select id="g-tipo" value={controles.tipo} onChange={(e) => cambiar({ tipo: e.target.value as Controles['tipo'] })}>
+          <label htmlFor={idTipo}>Tipo de gráfico</label>
+          <select id={idTipo} aria-describedby={idNota} value={controles.tipo} onChange={(e) => cambiar({ tipo: e.target.value as Controles['tipo'] })}>
             {TIPOS_GRAFICO.map((t) => (
               <option key={t} value={t}>
                 {ETIQUETA_GRAFICO[t]}
               </option>
             ))}
           </select>
+          {/* Las cuatro frases ocupan el mismo lugar (la más larga fija el alto): al cambiar de tipo, el gráfico no se mueve. */}
+          <p id={idNota} className="nota nota-apilada">
+            {TIPOS_GRAFICO.map((t) => (
+              <span key={t} data-activa={t === controles.tipo}>
+                {EXPLICACION_TIPO[t]}
+              </span>
+            ))}
+          </p>
         </div>
         {falta === null && (
           <>
             <div className="campo">
-              <label htmlFor="g-x">Columna del eje horizontal</label>
-              <select id="g-x" value={controles.x} onChange={(e) => cambiar({ x: e.target.value })}>
+              <label htmlFor={idX}>Columna del eje horizontal</label>
+              <select id={idX} value={controles.x} onChange={(e) => cambiar({ x: e.target.value })}>
                 {xs.map((c) => (
                   <option key={c.nombre} value={c.nombre}>
                     {c.nombre}
@@ -107,10 +142,12 @@ export function GraficosVista({ info, paso }: { info: InfoArchivo; paso?: number
                 ))}
               </select>
             </div>
-            {controles.tipo !== 'histograma' && (
+            {controles.tipo === 'histograma' ? (
+              <CampoReservado />
+            ) : (
               <div className="campo">
-                <label htmlFor="g-y">Columna del eje vertical</label>
-                <select id="g-y" value={controles.y} onChange={(e) => cambiar({ y: e.target.value })}>
+                <label htmlFor={idY}>Columna del eje vertical</label>
+                <select id={idY} value={controles.y} onChange={(e) => cambiar({ y: e.target.value })}>
                   {usaYOpcional(controles.tipo) && <option value="">(Contar filas)</option>}
                   {ys.map((c) => (
                     <option key={c.nombre} value={c.nombre}>
@@ -120,11 +157,13 @@ export function GraficosVista({ info, paso }: { info: InfoArchivo; paso?: number
                 </select>
               </div>
             )}
-            {usaAgregacion && (
+            {!usaAgregacion ? (
+              <CampoReservado />
+            ) : (
               <div className="campo">
-                <label htmlFor="g-agregacion">Cálculo</label>
+                <label htmlFor={idAgregacion}>Cálculo</label>
                 <select
-                  id="g-agregacion"
+                  id={idAgregacion}
                   value={controles.agregacion}
                   disabled={agregaciones.length <= 1}
                   onChange={(e) => cambiar({ agregacion: e.target.value as Controles['agregacion'] })}
@@ -174,14 +213,24 @@ function ResultadoGrafico({
   const ancho = useAnchoVentana()
   const tipoX: TipoColumna = info.columnas.find((c) => c.nombre === grafico.x)?.tipo ?? 'texto'
   const opciones = useMemo(() => construirOpciones(grafico, paleta, tipoX, ancho), [grafico, paleta, tipoX, ancho])
+  const exportador = useRef<ExportadorGrafico>(null)
+  const anunciar = useAnunciar()
+
+  function alternar() {
+    anunciar(comoTabla ? 'Se muestra el gráfico' : 'Se muestra la tabla')
+    alAlternar()
+  }
 
   return (
     <figure className="figura-grafico" aria-busy={cargando}>
       <div className="figura-cabecera">
         <h3>{tituloGrafico(grafico)}</h3>
-        <button type="button" className="boton boton-secundario" onClick={alAlternar}>
-          {comoTabla ? 'Ver gráfico' : 'Ver como tabla'}
-        </button>
+        <div className="acciones-figura">
+          <button type="button" className="boton boton-secundario" onClick={alternar}>
+            {comoTabla ? 'Ver gráfico' : 'Ver como tabla'}
+          </button>
+          {!comoTabla && <BotonesImagen exportador={exportador} nombreBase={info.nombre} tipo={grafico.tipo} />}
+        </div>
       </div>
       {grafico.nota && <p className="nota">{grafico.nota}</p>}
       {/* El aviso de actualización se superpone: no desplaza el gráfico. */}
@@ -195,7 +244,12 @@ function ResultadoGrafico({
           <TablaPuntos grafico={grafico} tipoX={tipoX} />
         ) : (
           <Suspense fallback={<Cargando texto="Preparando el gráfico…" />}>
-            <LienzoEcharts opciones={opciones} etiqueta={descripcionGrafico(grafico)} className="lienzo-grafico" />
+            <LienzoEcharts
+              opciones={opciones}
+              etiqueta={descripcionGrafico(grafico)}
+              className="lienzo-grafico"
+              exportador={exportador}
+            />
           </Suspense>
         )}
       </div>

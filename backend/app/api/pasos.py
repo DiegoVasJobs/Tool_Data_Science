@@ -1,8 +1,8 @@
 """Rutas de los pasos del viaje de los datos. Contrato fijo; la lógica vive en app/servicios/."""
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 
-from app.esquemas import Paso, Viaje, respuestas_error
+from app.esquemas import MAX_PASOS, Paso, ScriptPython, Viaje, respuestas_error
 from app.servicios.dataset import GestorDataset
 
 router = APIRouter(prefix="/api/pasos", tags=["pasos"])
@@ -36,3 +36,14 @@ def deshacer(request: Request) -> Viaje:
 def quitar_todos(request: Request) -> Viaje:
     """Quita todos los pasos; queda el origen."""
     return _gestor(request).quitar_pasos()
+
+
+@router.get("/script", response_model=ScriptPython, responses=ERRORES)
+def script(
+    request: Request,
+    paso: int | None = Query(
+        default=None, ge=0, le=MAX_PASOS, description="Hasta qué paso; por defecto, el último"
+    ),
+) -> ScriptPython:
+    """Script de Python con DuckDB que repite el viaje hasta el paso elegido."""
+    return _gestor(request).script(paso)

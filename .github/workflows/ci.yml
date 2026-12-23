@@ -101,12 +101,14 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - run: npm audit --audit-level=high
+      - name: Presupuesto de peso
+        run: npm run presupuesto
+      - run: npm audit --audit-level=moderate
 
   e2e:
     name: e2e
@@ -134,7 +136,7 @@ jobs:
       - name: Preparar y compilar el frontend
         working-directory: frontend
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build
       - name: Instalar Chromium de Playwright
         working-directory: frontend

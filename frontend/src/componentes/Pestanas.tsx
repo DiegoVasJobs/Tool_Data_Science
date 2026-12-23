@@ -100,6 +100,8 @@ export function Pestanas({ info, paso, viaje }: Props) {
           id={`panel-${p.id}`}
           aria-labelledby={`pestana-${p.id}`}
           hidden={activa !== p.id}
+          // Sin contenido enfocable (Perfil), el panel entra en el orden de Tab (guía WAI-ARIA de pestañas).
+          tabIndex={p.id === 'perfil' ? 0 : undefined}
           className="panel-pestana"
         >
           {/* Un panel oculto sigue cargando (por ejemplo, al elegir otro paso), pero no anuncia. */}

@@ -91,13 +91,13 @@ test.describe('región viva', () => {
       .getByRole('columnheader', { name: 'unidades', exact: true })
       .getByRole('button')
       .click()
-    await expect(region).toHaveText('Tabla actualizada, ordenada por unidades: filas 1–100 de 200')
+    await expect(region).toHaveText('Tabla actualizada, ordenada por unidades de menor a mayor: filas 1–100 de 200')
 
     await page.getByRole('tab', { name: 'Perfil' }).click()
     await expect(region).toHaveText('Perfil listo')
 
     await page.getByRole('tab', { name: 'Gráficos' }).click()
-    await expect(region).toHaveText('Gráfico listo: barras de region')
+    await expect(region).toHaveText('Gráfico listo: Cantidad de filas por region (barras)')
 
     // Sigue habiendo una sola región viva: no nacen regiones nuevas con texto.
     await expect(region).toHaveCount(1)
@@ -107,7 +107,7 @@ test.describe('región viva', () => {
     await abrirArchivo(page, 'ventas_mini.csv')
     await page.getByRole('tab', { name: 'Gráficos' }).click()
     const region = page.locator('.aplicacion > [role="status"]')
-    await expect(region).toHaveText('Gráfico listo: barras de region')
+    await expect(region).toHaveText('Gráfico listo: Cantidad de filas por region (barras)')
 
     const textos: string[] = []
     await page.exposeFunction('registrar', (t: string) => void textos.push(t))
@@ -125,7 +125,7 @@ test.describe('región viva', () => {
     const tipo = page.getByLabel('Tipo de gráfico')
     await tipo.selectOption({ label: 'Líneas' })
     await tipo.selectOption({ label: 'Histograma' })
-    await expect(region).toHaveText(/^Gráfico listo: histograma de /)
-    expect(textos.filter((t) => t.startsWith('Gráfico listo: líneas'))).toEqual([])
+    await expect(region).toHaveText(/^Gráfico listo: Distribución de .+ \(histograma\)$/)
+    expect(textos.filter((t) => t.endsWith('(líneas)'))).toEqual([])
   })
 })

@@ -1,4 +1,4 @@
-import { cloneElement, isValidElement, useEffect, useRef, useState, type FormEvent, type ReactElement, type ReactNode } from 'react'
+import { cloneElement, isValidElement, useEffect, useId, useRef, useState, type FormEvent, type ReactElement, type ReactNode } from 'react'
 import { api, type ErrorApi } from '../api/cliente.ts'
 import type { Columna, Paso, TipoPaso } from '../api/tipos.ts'
 import { useAnunciar } from '../hooks/useAnunciar.ts'
@@ -77,6 +77,7 @@ export function FormularioPaso({ columnas, posicion, alGuardar, alCancelar }: Pr
   const [errorSinCampo, setErrorSinCampo] = useState<string | null>(null)
   const anunciar = useAnunciar()
   const titulo = useRef<HTMLHeadingElement>(null)
+  const idTitulo = useId()
 
   useEffect(() => {
     titulo.current?.focus()
@@ -142,8 +143,8 @@ export function FormularioPaso({ columnas, posicion, alGuardar, alCancelar }: Pr
   )
 
   return (
-    <form className="formulario-paso" onSubmit={(e) => void enviar(e)} noValidate aria-labelledby="titulo-paso-nuevo">
-      <h3 id="titulo-paso-nuevo" ref={titulo} tabIndex={-1}>
+    <form className="formulario-paso" onSubmit={(e) => void enviar(e)} noValidate aria-labelledby={idTitulo}>
+      <h3 id={idTitulo} ref={titulo} tabIndex={-1}>
         Agregar paso
       </h3>
       <p className="nota">El paso se agrega {posicion}.</p>

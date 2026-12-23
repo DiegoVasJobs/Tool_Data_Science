@@ -6,6 +6,7 @@ escribe en logs ni en mensajes de error.
 """
 
 import contextlib
+import dataclasses
 import json
 import os
 import secrets
@@ -22,6 +23,7 @@ from sqlalchemy import Engine
 
 from app.conectores import bd
 from app.config import Config
+from app.dominio.script import FuenteBD
 from app.errores import ArchivoNoEncontrado, ErrorUsuario, Ocupado, ParametroInvalido
 from app.esquemas import AbrirTablaBD, Conexion, Mensaje, NuevaConexion, TablaBD
 from app.servicios.formato import miles
@@ -38,6 +40,17 @@ MSG_ARCHIVO_DANADO = (
 
 FabricaMotor = Callable[[Conexion, str | None, Config], Engine]
 Carga = Callable[[duckdb.DuckDBPyConnection], tuple[str | None, str | None]]
+
+
+@dataclasses.dataclass(frozen=True)
+class CargaBD:
+    """Lo que hace falta para abrir una tabla de una base: nombres, función de carga y fuente."""
+
+    nombre: str  # nombre de la conexión
+    tabla: str  # `esquema.tabla`
+    cargar: Carga
+    fuente: FuenteBD  # de dónde se lee y con qué límite (el mismo que usa la carga)
+    descartar: Callable[[], None]  # desecha el motor si la carga no llegó a correr (idempotente)
 
 
 class GestorConexiones:
@@ -204,11 +217,11 @@ class GestorConexiones:
         motor.dispose()
         return tablas
 
-    def preparar_carga(self, pedido: AbrirTablaBD) -> tuple[str, str, Carga]:
+    def preparar_carga(self, pedido: AbrirTablaBD) -> CargaBD:
         """Valida la tabla pedida contra la lista de la base y arma la función de carga.
 
-        Devuelve (nombre de la conexión, `esquema.tabla`, función). Si la tabla no está en la
-        lista no se arma ningún SQL.
+        Devuelve la conexión, `esquema.tabla`, la función y la fuente (con el límite). Si la tabla
+        no está en la lista no se arma ningún SQL.
         """
         conexion = self._buscar(pedido.conexion_id)
         motor, tablas = self._listar(conexion)
@@ -249,4 +262,5 @@ class GestorConexiones:
                 avisos.append(bd.AVISO_PUEDE_ESCRIBIR)
             return nombre, " ".join(avisos) or None
 
-        return conexion.nombre, nombre, cargar
+        fuente = FuenteBD(pedido.esquema, pedido.tabla, limite)
+        return CargaBD(conexion.nombre, nombre, cargar, fuente, motor.dispose)

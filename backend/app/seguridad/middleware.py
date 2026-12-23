@@ -54,6 +54,12 @@ class ProteccionLocal:
         self.origenes = frozenset(origenes)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "websocket":
+            # La herramienta no usa WebSocket: se cierra antes de que llegue a la aplicación, que
+            # no validaría Host, token ni Origin.
+            await receive()
+            await send({"type": "websocket.close", "code": 1008})
+            return
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return

@@ -75,13 +75,6 @@ _FUNCION_TEXTO = {
     "minimo": "mínimo",
     "maximo": "máximo",
 }
-_TIPO_DUCKDB = {
-    "entero": "BIGINT",
-    "decimal": "DOUBLE",
-    "texto": "VARCHAR",
-    "fecha": "DATE",
-    "booleano": "BOOLEAN",
-}
 _PATRON_ENTERO_SQL = "'^[+-]?[0-9]+$'"
 _PATRON_DECIMAL_SQL = "'^[+-]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][+-]?[0-9]+)?$'"
 _PATRON_FECHA_SQL = "'^[0-9]{4}-[0-9]{2}-[0-9]{2}$'"

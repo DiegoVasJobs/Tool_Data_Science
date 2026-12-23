@@ -115,3 +115,33 @@ def test_hilos_no_se_pisan_con_el_cerrojo(gestor: GestorDataset, config: Config)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         assert [f.result(timeout=30) for f in [pool.submit(pedir) for _ in range(4)]] == [100] * 4
+
+
+def test_cancelar_escribe_el_estado_con_el_candado_tomado() -> None:
+    import threading
+
+    from app.motor.corte import Corte
+
+    corte = Corte()
+    with corte._lock:  # quien tiene el candado ve el estado completo o ninguno
+        hilo = threading.Thread(target=corte.cancelar, args=("motivo",))
+        hilo.start()
+        hilo.join(timeout=0.3)
+        assert hilo.is_alive()  # espera el candado
+        assert not corte.cancelada and corte.motivo is None
+    hilo.join(timeout=5)
+    assert corte.cancelada and corte.motivo == "motivo"
+
+
+def test_cancelar_desde_varios_hilos_deja_un_motivo_coherente() -> None:
+    import threading
+
+    from app.motor.corte import Corte
+
+    corte = Corte()
+    hilos = [threading.Thread(target=corte.cancelar, args=(f"motivo {i}",)) for i in range(16)]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join()
+    assert corte.cancelada and corte.motivo is not None and corte.motivo.startswith("motivo ")

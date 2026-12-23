@@ -5,6 +5,7 @@
 !.github/pull_request_template.md
 # Decisiones de arquitectura (ADR): se versionan porque son parte del portafolio
 !docs/decisiones/*.md
+!docs/guia/*.md
 
 # Mapa local del código (skill mapa-proyecto): solo para uso local
 docs/mapa/
@@ -116,3 +117,8 @@ Thumbs.db
 # Carpeta temporal de DuckDB (dentro de la carpeta de datos que se use, incluso datos_ejemplo/)
 .tmp_duckdb/
 .tmp_duckdb_desechable/
+
+# Conexiones guardadas y temporales de DuckDB: se ignoran en cualquier carpeta, también dentro de
+# datos_ejemplo/ (que se re-incluye arriba con `!datos_ejemplo/**`). Estas reglas van al final.
+.tds/
+.tmp_duckdb*/

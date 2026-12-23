@@ -552,3 +552,16 @@ def test_los_valores_de_los_graficos_no_tienen_nan_ni_infinito(
     g = gestor.grafico("dispersion", "x", "y", "conteo")
     assert [tuple(p) for p in g.puntos] == [(1.0, 2.5), (4.0, 1.5)]
     assert all(math.isfinite(float(v)) for p in g.puntos for v in p if v is not None)
+
+
+def test_un_error_de_duckdb_en_el_origen_se_traduce_a_una_frase(abierto: GestorDataset) -> None:
+    import duckdb
+
+    with pytest.raises(ArchivoInvalido) as error, abierto._consulta(0) as (cursor, _, _, _):
+        cursor.execute("SELECT CAST('abc' AS INTEGER)")
+    assert "abc" not in error.value.detalle and "Conversion" not in error.value.detalle
+    assert error.value.detalle == (
+        "No se pudo leer el resultado de los datos abiertos. Pruebe abrir el archivo de nuevo."
+    )
+    assert error.value.estado == 422
+    assert not isinstance(error.value, duckdb.Error)

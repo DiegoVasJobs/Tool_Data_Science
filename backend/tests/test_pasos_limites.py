@@ -132,7 +132,7 @@ def test_abrir_y_cerrar_interrumpen_un_paso_en_construccion(
     try:
         # El paso ya tiene el candado y está publicado. No hace falta esperar a que la consulta
         # empiece: la interrupción se repite hasta que termina (E-025).
-        _esperar(lambda: g._construccion is not None)
+        _esperar(lambda: g._corte_del_paso is not None)
         if accion == "abrir":
             g.abrir(config.carpetas[0] / "otro.parquet", None)
         else:
@@ -425,7 +425,7 @@ def test_deshacer_y_quitar_cortan_un_paso_en_construccion(
     hilo_paso.daemon = hilo_quitar.daemon = True
     hilo_paso.start()
     try:
-        _esperar(lambda: g._construccion is not None)
+        _esperar(lambda: g._corte_del_paso is not None)
         hilo_quitar.start()
         hilo_quitar.join(timeout=30)
         assert not hilo_quitar.is_alive(), "quitar esperó a que terminara el paso en creación"

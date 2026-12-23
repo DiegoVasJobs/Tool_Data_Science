@@ -2,7 +2,9 @@
 # Revisión local antes de cada commit.
 #
 # Rechaza el commit si lo que se va a guardar contiene:
-#   1. Archivos de carpetas con datos reales o secretos (datos/, privado/, CREDENCIALES.md, .env).
+#   1. Archivos de carpetas con datos reales o secretos (datos/, privado/, CREDENCIALES.md, .env, en
+#      la raíz o en subcarpetas), claves y certificados (*.pem, *.key, *.pfx, *.p12, id_rsa*) y lo
+#      local de la herramienta (.tds/, .tmp_duckdb*/), también dentro de datos_ejemplo/.
 #   2. Archivos de datos (CSV, Excel, Parquet, bases, JSON por líneas, JSON de más de 1 MB) fuera de
 #      datos_ejemplo/ y de los fixtures de pruebas.
 #   3. Imágenes o videos fuera de frontend/public/ y docs/capturas/.
@@ -33,9 +35,15 @@ MAX_JSON_BYTES=$((1024 * 1024))
 while IFS= read -r -d '' f; do
   minus="${f,,}"
   case "$minus" in
-    datos/*|privado/*|credenciales.md|.env|*.env|.env.*)
+    datos/*|privado/*|credenciales.md|.env|*.env|.env.*|*/datos/*|*/privado/*|*/credenciales.md|*/.env.*)
       case "$f" in *.env.example) continue ;; esac
       echo "BLOQUEADO: $f contiene datos reales o secretos y no se puede versionar."; fallo=1 ;;
+    *.pem|*.key|*.pfx|*.p12|id_rsa*|*/id_rsa*)
+      echo "BLOQUEADO: $f parece una clave privada o un certificado y no se versiona."; fallo=1 ;;
+    .tds/*|*/.tds/*|.tmp_duckdb*/*|*/.tmp_duckdb*/*)
+      # Conexiones guardadas y carpetas temporales de DuckDB: pueden estar dentro de datos_ejemplo/,
+      # que se permite más abajo, así que se bloquean antes.
+      echo "BLOQUEADO: $f es un archivo local de la herramienta (conexiones o temporal) y no se versiona."; fallo=1 ;;
     spikes/*/archivos/*|*.bin|*.log)
       echo "BLOQUEADO: $f es un archivo generado (datos de prueba, binario o registro) y no se versiona."; fallo=1 ;;
     datos_ejemplo/*|backend/tests/fixtures/*|frontend/tests/fixtures/*|frontend/public/*|docs/capturas/*) ;;

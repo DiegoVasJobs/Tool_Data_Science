@@ -1,19 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { api, ErrorApi, MENSAJE_SIN_CONEXION } from './api/cliente.ts'
 import type { Archivo, Conexion, InfoArchivo, Paso, TablaBD } from './api/tipos.ts'
+import { DescargarDatos } from './componentes/DescargarDatos.tsx'
 import { Cargando, MensajeError, Vacio } from './componentes/Estado.tsx'
 import { PanelArchivos } from './componentes/PanelArchivos.tsx'
 import { PanelBasesDatos } from './componentes/PanelBasesDatos.tsx'
 import { Pestanas } from './componentes/Pestanas.tsx'
+import { RegionViva } from './componentes/RegionViva.tsx'
 import { AnunciosContexto } from './hooks/useAnunciar.ts'
 import { useCarga } from './hooks/useCarga.ts'
 import { useViaje } from './hooks/useViaje.ts'
+import { anunciar, escribirAnuncio } from './lib/anuncios.ts'
 import { cuerpoAbrirBD, type ModoCarga } from './lib/conexion.ts'
 import { etiquetaTabla, formatearEntero } from './lib/formato.ts'
 import { encabezadoPaso, formaDelPaso } from './lib/viaje.ts'
-
-/** Espera antes de anunciar el fin de una carga de las vistas; agrupa cambios seguidos. */
-const RETARDO_ANUNCIO_MS = 400
 
 /** De dónde viene lo abierto: un archivo de la carpeta de datos o una tabla de una base en un servidor. */
 type Origen = { tipo: 'archivo'; archivoId: string; formato: Archivo['formato'] } | { tipo: 'bd'; conexionId: string }
@@ -40,9 +40,8 @@ function App() {
   // En celular cada panel se pliega por separado; al abrir algo se pliegan los dos.
   const [archivosPlegado, setArchivosPlegado] = useState(false)
   const [basesPlegado, setBasesPlegado] = useState(false)
-  // Región viva permanente: está montada desde el inicio, así que los lectores anuncian los cambios de su texto.
-  const [anuncio, setAnuncio] = useState('')
   const titulo = useRef<HTMLHeadingElement>(null)
+  const idTitulo = useId()
   const numeroAbierto = abierto?.numero
 
   // Paso elegido de los pasos del archivo abierto. Sin elección (o tras agregar, deshacer o quitar
@@ -71,15 +70,6 @@ function App() {
     [numeroAbierto],
   )
 
-  // Los anuncios de las vistas esperan un momento: si llegan varios seguidos (por ejemplo, al
-  // recorrer una lista de opciones con el teclado), solo se anuncia el último.
-  const temporizador = useRef<number | undefined>(undefined)
-  const anunciar = useCallback((texto: string) => {
-    window.clearTimeout(temporizador.current)
-    temporizador.current = window.setTimeout(() => setAnuncio(texto), RETARDO_ANUNCIO_MS)
-  }, [])
-  useEffect(() => () => window.clearTimeout(temporizador.current), [])
-
   // Al terminar de abrir, el foco pasa al encabezado del archivo (el botón pulsado ya no es el contexto).
   useEffect(() => {
     if (numeroAbierto !== undefined) titulo.current?.focus()
@@ -93,20 +83,23 @@ function App() {
   /** Flujo común de apertura: estado "abriendo", anuncio, y al terminar panel plegado y foco en el encabezado. */
   async function abrirOrigen(nombre: string, texto: string, origen: Origen, pedir: () => Promise<InfoArchivo>) {
     setApertura({ estado: 'abriendo', nombre, texto })
-    window.clearTimeout(temporizador.current)
-    setAnuncio(`Abriendo ${nombre}…`)
+    escribirAnuncio(`Abriendo ${nombre}…`)
     try {
       const info = await pedir()
       setAbierto((previo) => ({ numero: (previo?.numero ?? 0) + 1, origen, info }))
       setApertura({ estado: 'libre' })
-      setAnuncio(`Se abrió ${info.nombre}: ${formatearEntero(info.filas)} filas${info.nota ? `. ${info.nota}` : ''}`)
+      const tipoTabla = origen.tipo === 'bd' ? 'tabla' : (etiquetaTabla(origen.formato) ?? 'hoja').toLowerCase()
+      const detalle = info.tabla !== null ? ` (${tipoTabla} ${info.tabla})` : ''
+      escribirAnuncio(
+        `Se abrió ${info.nombre}${detalle}: ${formatearEntero(info.filas)} filas${info.nota ? `. ${info.nota}` : ''}`,
+      )
       setArchivosPlegado(true)
       setBasesPlegado(true)
     } catch (e) {
       // El servidor cierra el archivo anterior antes de abrir el nuevo: sus vistas ya no responderían.
       setAbierto(null)
       // El error visible tiene role="alert" y se anuncia solo; aquí se vacía la región viva.
-      setAnuncio('')
+      escribirAnuncio('')
       setApertura({ estado: 'error', error: e instanceof ErrorApi ? e : new ErrorApi(MENSAJE_SIN_CONEXION, 0) })
     }
   }
@@ -129,6 +122,12 @@ function App() {
     )
   }
 
+  // El enlace «Ir al contenido» mueve el foco al contenido principal (un ancla sola no siempre lo hace).
+  function saltarAlContenido(evento: MouseEvent<HTMLAnchorElement>) {
+    evento.preventDefault()
+    document.getElementById('contenido')?.focus()
+  }
+
   const abriendo = apertura.estado === 'abriendo'
   // El panel de bases y el texto inicial se muestran cuando llegaron las dos listas: si aparecieran
   // antes, la lista que llega después los movería de lugar (CLS).
@@ -136,89 +135,98 @@ function App() {
     (archivos.datos !== null || archivos.error !== null) && (conexiones.datos !== null || conexiones.error !== null)
 
   return (
-    <div className="aplicacion">
-      <div role="status" aria-live="polite" className="solo-lectores">
-        {anuncio}
-      </div>
-      <header className="encabezado">
-        <h1>Tool Data Science</h1>
-        <p>Todo se procesa en este equipo</p>
-      </header>
-      <div className="cuerpo">
-        <aside className="lateral">
-          <PanelArchivos
-            archivos={archivos.datos}
-            cargando={archivos.cargando}
-            error={archivos.error}
-            abriendo={abriendo}
-            abiertoId={abierto?.origen.tipo === 'archivo' ? abierto.origen.archivoId : null}
-            abiertaHoja={abierto?.origen.tipo === 'archivo' ? abierto.info.tabla : null}
-            plegado={archivosPlegado}
-            alActualizar={archivos.recargar}
-            alAbrir={abrir}
-            alPlegar={() => setArchivosPlegado((v) => !v)}
-          />
-          {listasCargadas && (
-            <PanelBasesDatos
-              conexiones={conexiones}
+    <AnunciosContexto.Provider value={anunciar}>
+      <div className="aplicacion">
+        <a className="enlace-saltar" href="#contenido" onClick={saltarAlContenido}>
+          Ir al contenido
+        </a>
+        <RegionViva />
+        <header className="encabezado">
+          <h1>Tool Data Science</h1>
+          <p>Todo se procesa en este equipo</p>
+        </header>
+        <div className="cuerpo">
+          <aside className="lateral">
+            <PanelArchivos
+              archivos={archivos.datos}
+              cargando={archivos.cargando}
+              error={archivos.error}
               abriendo={abriendo}
-              abiertaConexionId={abierto?.origen.tipo === 'bd' ? abierto.origen.conexionId : null}
-              plegado={basesPlegado}
-              alAbrir={abrirBD}
-              alPlegar={() => setBasesPlegado((v) => !v)}
+              abiertoId={abierto?.origen.tipo === 'archivo' ? abierto.origen.archivoId : null}
+              abiertaHoja={abierto?.origen.tipo === 'archivo' ? abierto.info.tabla : null}
+              plegado={archivosPlegado}
+              alActualizar={archivos.recargar}
+              alAbrir={abrir}
+              alPlegar={() => setArchivosPlegado((v) => !v)}
             />
-          )}
-        </aside>
-        <main className="principal" id="contenido" aria-label="Contenido">
-          {apertura.estado === 'error' && <MensajeError error={apertura.error} />}
-          {abriendo && <Cargando texto={apertura.texto} />}
-          {listasCargadas && abierto === null && !abriendo && apertura.estado !== 'error' && (
-            <Vacio>Abra un archivo o una tabla de una base de datos para ver su contenido.</Vacio>
-          )}
-          {abierto !== null && (
-            <section aria-labelledby="titulo-abierto" aria-busy={abriendo}>
-              <h2 id="titulo-abierto" ref={titulo} tabIndex={-1} className="titulo-abierto">
-                {abierto.info.nombre}
-                {abierto.info.tabla !== null && (
-                  <span className="hoja">
-                    {' '}
-                    · {abierto.origen.tipo === 'bd' ? 'Tabla' : (etiquetaTabla(abierto.origen.formato) ?? 'Hoja')} {abierto.info.tabla}
-                  </span>
+            {listasCargadas && (
+              <PanelBasesDatos
+                conexiones={conexiones}
+                abriendo={abriendo}
+                abiertaConexionId={abierto?.origen.tipo === 'bd' ? abierto.origen.conexionId : null}
+                plegado={basesPlegado}
+                alAbrir={abrirBD}
+                alPlegar={() => setBasesPlegado((v) => !v)}
+              />
+            )}
+          </aside>
+          <main className="principal" id="contenido" tabIndex={-1} aria-label="Contenido">
+            {apertura.estado === 'error' && <MensajeError error={apertura.error} />}
+            {abriendo && <Cargando texto={apertura.texto} />}
+            {listasCargadas && abierto === null && !abriendo && apertura.estado !== 'error' && (
+              <Vacio>Abra un archivo o una tabla de una base de datos para ver su contenido.</Vacio>
+            )}
+            {abierto !== null && (
+              <section aria-labelledby={idTitulo} aria-busy={abriendo}>
+                <h2 id={idTitulo} ref={titulo} tabIndex={-1} className="titulo-abierto">
+                  {abierto.info.nombre}
+                  {abierto.info.tabla !== null && (
+                    <span className="hoja">
+                      {' '}
+                      · {abierto.origen.tipo === 'bd' ? 'Tabla' : (etiquetaTabla(abierto.origen.formato) ?? 'Hoja')} {abierto.info.tabla}
+                    </span>
+                  )}
+                </h2>
+                <p className="resumen">
+                  {formatearEntero(infoPaso?.filas ?? abierto.info.filas)} filas ·{' '}
+                  {formatearEntero(infoPaso?.columnas.length ?? abierto.info.columnas.length)} columnas
+                </p>
+                {totalPasos > 0 && <p className="paso-mostrado">Mostrando: {encabezadoPaso(viaje, indicePaso)}</p>}
+                {abierto.info.nota && <p className="nota-abierta">{abierto.info.nota}</p>}
+                {/* Al abrir otro archivo, el servidor cierra este: sus vistas se desmontan y cancelan sus pedidos. */}
+                {!abriendo && (
+                  <>
+                    <DescargarDatos
+                      key={abierto.numero}
+                      paso={paso}
+                      nombreArchivo={abierto.info.nombre}
+                      filas={infoPaso?.filas ?? abierto.info.filas}
+                    />
+                    <Pestanas
+                      key={abierto.numero}
+                      info={infoPaso ?? abierto.info}
+                      paso={paso}
+                      viaje={{
+                        info: abierto.info,
+                        viaje,
+                        error: viajeActual.error,
+                        alReintentar: viajeActual.recargar,
+                        ocupado: viajeActual.ocupado,
+                        elegido: indicePaso,
+                        alElegir: elegirPaso,
+                        alAgregar: (nuevo: Paso) => viajeActual.agregar(nuevo),
+                        alDeshacer: viajeActual.deshacer,
+                        alQuitarTodos: viajeActual.quitarTodos,
+                      }}
+                    />
+                  </>
                 )}
-              </h2>
-              <p className="resumen">
-                {formatearEntero(infoPaso?.filas ?? abierto.info.filas)} filas ·{' '}
-                {formatearEntero(infoPaso?.columnas.length ?? abierto.info.columnas.length)} columnas
-              </p>
-              {totalPasos > 0 && <p className="paso-mostrado">Mostrando: {encabezadoPaso(viaje, indicePaso)}</p>}
-              {abierto.info.nota && <p className="nota-abierta">{abierto.info.nota}</p>}
-              {/* Al abrir otro archivo, el servidor cierra este: sus vistas se desmontan y cancelan sus pedidos. */}
-              {!abriendo && (
-                <AnunciosContexto.Provider value={anunciar}>
-                  <Pestanas
-                    key={abierto.numero}
-                    info={infoPaso ?? abierto.info}
-                    paso={paso}
-                    viaje={{
-                      info: abierto.info,
-                      viaje,
-                      error: viajeActual.error,
-                      alReintentar: viajeActual.recargar,
-                      ocupado: viajeActual.ocupado,
-                      elegido: indicePaso,
-                      alElegir: elegirPaso,
-                      alAgregar: (nuevo: Paso) => viajeActual.agregar(nuevo),
-                      alDeshacer: viajeActual.deshacer,
-                      alQuitarTodos: viajeActual.quitarTodos,
-                    }}
-                  />
-                </AnunciosContexto.Provider>
-              )}
-            </section>
-          )}
-        </main>
+              </section>
+            )}
+          </main>
+        </div>
       </div>
-    </div>
+    </AnunciosContexto.Provider>
   )
 }
 

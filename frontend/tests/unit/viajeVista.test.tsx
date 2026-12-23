@@ -176,7 +176,7 @@ describe('Viaje', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Viaje' }))
     fireEvent.click(screen.getByRole('button', { name: /^Origen/ }))
-    expect(screen.getByText('Origen', { selector: '#titulo-detalle-paso' })).toBeTruthy()
+    expect(screen.getByText('Origen', { selector: 'h3.viaje-titulo' })).toBeTruthy()
     // La tabla se cargó con el origen y no cambió de paso mientras estuvo oculta: no repite la petición (P-2).
     fireEvent.click(screen.getByRole('tab', { name: 'Tabla' }))
     await screen.findByRole('table')
@@ -477,3 +477,44 @@ async function abrirYIrAViaje0() {
   fireEvent.click(await screen.findByRole('button', { name: /ventas\.csv/ }))
   fireEvent.click(await screen.findByRole('tab', { name: 'Viaje' }))
 }
+
+describe('Descargar script de Python', () => {
+  it('pide el script hasta el paso mostrado y lo guarda con el nombre del servidor', async () => {
+    const guardados: string[] = []
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:prueba', revokeObjectURL: vi.fn() }))
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      guardados.push(this.download)
+    })
+    const { llamadas } = servidor()
+    const base = (globalThis.fetch as typeof fetch).bind(globalThis)
+    vi.stubGlobal('fetch', (entrada: RequestInfo | URL, init?: RequestInit) =>
+      String(entrada).startsWith('/api/pasos/script')
+        ? Promise.resolve(json({ nombre_archivo: 'viaje_ventas.py', contenido: 'print(1)\n' }))
+        : base(entrada, init),
+    )
+    await abrirYIrAViaje()
+    fireEvent.click(screen.getByRole('button', { name: 'Descargar script de Python' }))
+    await waitFor(() => expect(guardados).toEqual(['viaje_ventas.py']))
+    void llamadas
+    vi.restoreAllMocks()
+  })
+
+  it('limpia el nombre del servidor antes de guardar', async () => {
+    const guardados: string[] = []
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:prueba', revokeObjectURL: vi.fn() }))
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      guardados.push(this.download)
+    })
+    servidor()
+    const base = (globalThis.fetch as typeof fetch).bind(globalThis)
+    vi.stubGlobal('fetch', (entrada: RequestInfo | URL, init?: RequestInit) =>
+      String(entrada).startsWith('/api/pasos/script')
+        ? Promise.resolve(json({ nombre_archivo: '..\\x/viaje.py', contenido: 'print(1)\n' }))
+        : base(entrada, init),
+    )
+    await abrirYIrAViaje()
+    fireEvent.click(screen.getByRole('button', { name: 'Descargar script de Python' }))
+    await waitFor(() => expect(guardados).toEqual(['.._x_viaje.py']))
+    vi.restoreAllMocks()
+  })
+})

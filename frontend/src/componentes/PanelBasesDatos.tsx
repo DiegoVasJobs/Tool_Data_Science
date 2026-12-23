@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { api, ErrorApi, MENSAJE_SIN_CONEXION } from '../api/cliente.ts'
 import type { Conexion, TablaBD } from '../api/tipos.ts'
 import type { useCarga } from '../hooks/useCarga.ts'
@@ -76,22 +76,24 @@ export function PanelBasesDatos({ conexiones, abriendo, abiertaConexionId, plega
   }
 
   const lista = conexiones.datos
+  const idTitulo = useId()
+  const idCuerpo = useId()
 
   return (
-    <section className="panel" aria-labelledby="titulo-bases">
+    <section className="panel" aria-labelledby={idTitulo}>
       <div className="panel-cabecera">
-        <h2 id="titulo-bases">Bases de datos</h2>
+        <h2 id={idTitulo}>Bases de datos</h2>
         <button
           type="button"
           className="boton boton-secundario solo-celular"
           aria-expanded={!plegado}
-          aria-controls="cuerpo-bases"
+          aria-controls={idCuerpo}
           onClick={alPlegar}
         >
           {plegado ? 'Mostrar bases' : 'Ocultar bases'}
         </button>
       </div>
-      <div id="cuerpo-bases" className="panel-cuerpo panel-cuerpo-bd" data-plegado={plegado}>
+      <div id={idCuerpo} className="panel-cuerpo panel-cuerpo-bd" data-plegado={plegado}>
         <div role="status" className="aviso-panel">
           {aviso}
         </div>
