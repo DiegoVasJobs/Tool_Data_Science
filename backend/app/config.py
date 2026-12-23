@@ -1,6 +1,7 @@
 """Configuración local. Las carpetas permitidas salen solo de este equipo, nunca de la interfaz."""
 
 import os
+import re
 import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -69,6 +70,16 @@ def _entero_env(nombre: str, defecto: int) -> int:
     return int(texto) if texto.isascii() and texto.isdecimal() and int(texto) > 0 else defecto
 
 
+_TAMANO_DUCKDB = re.compile(r"[0-9]+(?:\.[0-9]+)?\s?(?:[KMGT]i?B)", re.IGNORECASE)
+
+
+def _tamano_env(nombre: str, defecto: str) -> str:
+    """Tamaño de una variable de entorno (número con unidad: KB, MB, GB, TB, KiB, MiB, GiB, TiB);
+    si falta o no es válido, el valor por defecto."""
+    texto = os.environ.get(nombre, "").strip()
+    return texto if _TAMANO_DUCKDB.fullmatch(texto) else defecto
+
+
 def _tiene_comodines(ruta: Path) -> bool:
     """DuckDB interpreta * ? [ ] en la ruta de un archivo como patrón: esas carpetas no sirven."""
     return any(c in str(ruta) for c in "*?[]")
@@ -98,8 +109,8 @@ def cargar_config(carpeta_datos: Path | None = None, puerto: int = PUERTO) -> Co
         carpeta_temporal=datos / ".tmp_duckdb",
         dist=RAIZ_REPO / "frontend" / "dist",
         puerto=puerto,
-        memoria_duckdb=os.environ.get("TDS_MEMORIA_DUCKDB", "2GB"),
-        max_temp_duckdb=os.environ.get("TDS_MAX_TEMP_DUCKDB", "20GB"),
+        memoria_duckdb=_tamano_env("TDS_MEMORIA_DUCKDB", "2GB"),
+        max_temp_duckdb=_tamano_env("TDS_MAX_TEMP_DUCKDB", "20GB"),
         max_excel_descomprimido=_entero_env("TDS_MAX_EXCEL_DESCOMPRIMIDO", MAX_EXCEL_DESCOMPRIMIDO),
         filas_bd=_entero_env("TDS_FILAS_BD", FILAS_BD),
         segundos_consulta_bd=_entero_env("TDS_SEGUNDOS_CONSULTA_BD", SEGUNDOS_CONSULTA_BD),

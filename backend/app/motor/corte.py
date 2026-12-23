@@ -44,9 +44,10 @@ class Corte:
                     con.interrupt()
 
     def cancelar(self, motivo: str | None = None) -> None:
-        self.cancelada = True
-        if motivo is not None:
-            self.motivo = motivo
+        with self._lock:
+            self.cancelada = True
+            if motivo is not None:
+                self.motivo = motivo
         self.interrumpir()
 
     def comprobar(self) -> None:

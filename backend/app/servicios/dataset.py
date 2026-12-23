@@ -81,6 +81,9 @@ MSG_CALCULO_FALLO = (
     "No se pudo calcular el resultado de este paso con los datos actuales. "
     "Pruebe quitar el paso o cambiar sus valores."
 )
+MSG_ORIGEN_FALLO = (
+    "No se pudo leer el resultado de los datos abiertos. Pruebe abrir el archivo de nuevo."
+)
 
 
 def _mensaje_de_fallo(error: duckdb.Error, generico: str) -> str:
@@ -136,7 +139,7 @@ class GestorDataset:
         self._quitando: int | None = None
         # Paso que se está creando (agregar_paso lo tiene todo el tiempo), para que abrir y cerrar
         # puedan interrumpirlo sin esperar a que termine.
-        self._construccion: Corte | None = None
+        self._corte_del_paso: Corte | None = None
         # El perfil de un paso no cambia mientras el paso exista: se calcula una vez (una sola
         # vez aunque lleguen varios pedidos juntos: los demás esperan el mismo resultado).
         # Se guarda por número de paso y se descarta al quitarlo.
@@ -180,7 +183,7 @@ class GestorDataset:
         verá quien pidió ese paso."""
         while not self._lock_abrir.acquire(timeout=INTERVALO_INTERRUPCION):
             with self._estado:
-                construccion = self._construccion
+                construccion = self._corte_del_paso
             if construccion is not None:
                 construccion.cancelar(motivo)
         try:
@@ -354,11 +357,10 @@ class GestorDataset:
                 ) from None
             raise _cortada(archivo_cambio) from None
         except duckdb.Error as error:
-            if indice == 0:
-                raise
-            # Un paso puede fallar al calcularse (por ejemplo, un desborde): sin texto de DuckDB.
-            mensaje = _mensaje_de_fallo(error, MSG_CALCULO_FALLO)
-            raise ArchivoInvalido(mensaje) from None
+            # Un paso (o el origen) puede fallar al calcularse, por ejemplo por un desborde: se
+            # informa en una frase, sin el texto de DuckDB.
+            generico = MSG_ORIGEN_FALLO if indice == 0 else MSG_CALCULO_FALLO
+            raise ArchivoInvalido(_mensaje_de_fallo(error, generico)) from None
         finally:
             with self._estado:
                 self._cursores.pop(cursor, None)
@@ -569,7 +571,7 @@ class GestorDataset:
             aux = f"aux_{n}" if isinstance(paso, PasoUnir) else None
             construccion = Corte()
             with self._estado:
-                self._construccion = construccion
+                self._corte_del_paso = construccion
             try:
                 with construccion.vigilar(self.config.segundos_paso, INTERVALO_INTERRUPCION):
                     registro = self._crear_paso(
@@ -581,7 +583,7 @@ class GestorDataset:
                 raise
             finally:
                 with self._estado:
-                    self._construccion = None
+                    self._corte_del_paso = None
             with self._estado:
                 self._pasos.append(registro)
                 return self._viaje()

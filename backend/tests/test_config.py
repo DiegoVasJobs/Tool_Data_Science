@@ -48,3 +48,26 @@ def test_los_tiempos_maximos_de_lectura_salen_del_entorno(
     monkeypatch.setenv("TDS_SEGUNDOS_COLUMNAS", "abc")
     config = cargar_config(tmp_path / "datos")
     assert (config.segundos_consulta, config.segundos_columnas) == (60, 15)
+
+
+@pytest.mark.parametrize("variable", ["TDS_MEMORIA_DUCKDB", "TDS_MAX_TEMP_DUCKDB"])
+@pytest.mark.parametrize("valor", ["", "mucho", "2", "GB", "-1GB", "2 PB", "2GB; DROP", "1.5.2GB"])
+def test_los_limites_de_duckdb_invalidos_usan_el_valor_por_defecto(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variable: str, valor: str
+) -> None:
+    por_defecto = cargar_config(tmp_path / "datos")
+    monkeypatch.setenv(variable, valor)
+    config = cargar_config(tmp_path / "datos")
+    assert config.memoria_duckdb == por_defecto.memoria_duckdb
+    assert config.max_temp_duckdb == por_defecto.max_temp_duckdb
+
+
+@pytest.mark.parametrize("valor", ["512MB", "4gb", "1.5GiB", " 8 tb ", "100KB"])
+def test_los_limites_de_duckdb_validos_se_aceptan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, valor: str
+) -> None:
+    monkeypatch.setenv("TDS_MEMORIA_DUCKDB", valor)
+    monkeypatch.setenv("TDS_MAX_TEMP_DUCKDB", valor)
+    config = cargar_config(tmp_path / "datos")
+    assert config.memoria_duckdb == valor.strip()
+    assert config.max_temp_duckdb == valor.strip()

@@ -48,7 +48,12 @@ def abrir_bd(request: Request, cuerpo: AbrirTablaBD) -> InfoDataset:
     """Copia una tabla de una base de datos (toda o sus primeras filas) y la abre."""
     conexiones: GestorConexiones = request.app.state.conexiones
     carga = conexiones.preparar_carga(cuerpo)
-    return _gestor(request).abrir_bd(carga.nombre, carga.tabla, carga.cargar, carga.fuente)
+    try:
+        return _gestor(request).abrir_bd(carga.nombre, carga.tabla, carga.cargar, carga.fuente)
+    except BaseException:
+        # Si falló antes de cargar, la función de carga no llegó a desechar el motor.
+        carga.descartar()
+        raise
 
 
 @router.get("", response_model=InfoDataset, responses=ERRORES)

@@ -532,3 +532,42 @@ def test_preparar_carga_entrega_la_fuente_con_el_limite(config: Config, sqlite_r
     carga = gestor.preparar_carga(pedido)
     assert carga.nombre == "Ventas" and carga.tabla == "main.pedidos"
     assert carga.fuente == FuenteBD("main", "pedidos", 7)
+
+
+def test_si_abrir_falla_antes_de_cargar_el_motor_se_desecha(
+    config: Config, sqlite_ruta: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    motores: list[Engine] = []
+
+    def fabrica(*_: Any) -> Engine:
+        motores.append(motor_sqlite(sqlite_ruta))
+        return motores[-1]
+
+    desechados: list[Engine] = []
+    real = Engine.dispose
+
+    def dispose(self: Engine, *args: Any, **kwargs: Any) -> None:
+        desechados.append(self)
+        real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Engine, "dispose", dispose)
+
+    def sin_conexion(_: Config) -> Any:
+        raise RuntimeError("fallo antes de cargar")
+
+    monkeypatch.setattr("app.servicios.dataset.abrir_conexion", sin_conexion)
+    app = crear_app(config)
+    app.state.conexiones = GestorConexiones(config, fabrica)
+    conexion = app.state.conexiones.crear(NuevaConexion(**CUERPO))
+    pedido = AbrirTablaBD(conexion_id=conexion.id, esquema="main", tabla="pedidos")
+    desechados.clear()
+    from app.api import dataset as api_dataset
+
+    class Peticion:
+        pass
+
+    peticion = Peticion()
+    peticion.app = app  # type: ignore[attr-defined]
+    with pytest.raises(RuntimeError):
+        api_dataset.abrir_bd(peticion, pedido)  # type: ignore[arg-type]
+    assert motores and all(m in desechados for m in motores)

@@ -50,6 +50,7 @@ class CargaBD:
     tabla: str  # `esquema.tabla`
     cargar: Carga
     fuente: FuenteBD  # de dónde se lee y con qué límite (el mismo que usa la carga)
+    descartar: Callable[[], None]  # desecha el motor si la carga no llegó a correr (idempotente)
 
 
 class GestorConexiones:
@@ -262,4 +263,4 @@ class GestorConexiones:
             return nombre, " ".join(avisos) or None
 
         fuente = FuenteBD(pedido.esquema, pedido.tabla, limite)
-        return CargaBD(conexion.nombre, nombre, cargar, fuente)
+        return CargaBD(conexion.nombre, nombre, cargar, fuente, motor.dispose)
