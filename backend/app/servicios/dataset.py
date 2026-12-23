@@ -13,10 +13,12 @@ from concurrent.futures import Future
 from pathlib import Path
 
 import duckdb
+import pyarrow
 
 from app.conectores import archivos, base_archivo, cargar
 from app.config import Config
 from app.dominio import pasos as dominio_pasos
+from app.dominio import script as dominio_script
 from app.dominio.sql import ident
 from app.errores import ArchivoInvalido, ParametroInvalido, SinDataset
 from app.esquemas import (
@@ -24,6 +26,7 @@ from app.esquemas import (
     Agregacion,
     Columna,
     Direccion,
+    FormatoExportacion,
     Grafico,
     InfoDataset,
     InfoPaso,
@@ -32,6 +35,7 @@ from app.esquemas import (
     PasoCambiarTipo,
     PasoUnir,
     Perfil,
+    ScriptPython,
     TipoGrafico,
     Viaje,
 )
@@ -43,6 +47,7 @@ from app.motor.conexion import (
     vaciar_temporal,
 )
 from app.motor.corte import Corte, CorteSolicitado
+from app.servicios import exportar as servicio_exportar
 from app.servicios import pasos as servicio_pasos
 from app.servicios.formato import miles
 from app.servicios.grafico import graficar
@@ -95,6 +100,7 @@ class _Registro:
     esquema: InfoDataset  # filas y columnas después del paso (lo que ven filas, perfil y gráfico)
     vista: str  # `paso_N`
     aux: str | None  # `aux_N`: tabla con el archivo que se unió
+    derecha: list[Columna] | None  # columnas de `aux_N`
 
 
 class _Cortada(SinDataset):
@@ -118,6 +124,8 @@ class GestorDataset:
         self._estado = threading.Condition()
         self._con: duckdb.DuckDBPyConnection | None = None
         self._info: InfoDataset | None = None
+        # De dónde salieron los datos abiertos (para el script de Python del viaje).
+        self._fuente: dominio_script.Fuente | None = None
         self._generacion = 0  # cambia en cada apertura o cierre
         # Cada cursor en curso y el paso (0 = origen) que consulta.
         self._cursores: dict[duckdb.DuckDBPyConnection, int] = {}
@@ -137,6 +145,7 @@ class GestorDataset:
         vaciar_temporal(config)
         base_archivo.limpiar_desechable(config)
         servicio_pasos.limpiar_union(config)
+        servicio_exportar.limpiar_exportar(config)
 
     # --- abrir y cerrar ---------------------------------------------------------------------
 
@@ -144,22 +153,25 @@ class GestorDataset:
         def cargar_archivo(con: duckdb.DuckDBPyConnection) -> tuple[str | None, str | None]:
             return cargar.cargar(con, ruta, tabla, self.config), None
 
-        return self._abrir(ruta.name, cargar_archivo, lambda m: cargar.no_se_pudo(ruta, m))
+        formato = cargar.FORMATOS.get(ruta.suffix.lower())
+        fuente = dominio_script.FuenteArchivo(str(ruta), formato, tabla) if formato else None
+        return self._abrir(ruta.name, cargar_archivo, lambda m: cargar.no_se_pudo(ruta, m), fuente)
 
     def abrir_bd(
         self,
         nombre: str,
         tabla: str,
         cargar_bd: Callable[[duckdb.DuckDBPyConnection], tuple[str | None, str | None]],
+        fuente: dominio_script.FuenteBD | None = None,
     ) -> InfoDataset:
         """Abre una tabla de una base de datos. `cargar_bd(con)` crea `datos` y devuelve
         (nombre de la tabla, nota). `nombre` es el de la conexión y `tabla`, el que va en los
-        mensajes de error."""
+        mensajes de error. `fuente` es de dónde se leyó, para el script del viaje."""
 
         def sin_datos(motivo: str) -> ArchivoInvalido:
             return ArchivoInvalido(f"No se pudo leer la tabla «{tabla}»: {motivo}")
 
-        return self._abrir(nombre, cargar_bd, sin_datos)
+        return self._abrir(nombre, cargar_bd, sin_datos, fuente)
 
     @contextlib.contextmanager
     def _exclusivo_cortando_el_paso(self, motivo: str = MSG_PASO_CORTADO) -> Iterator[None]:
@@ -181,6 +193,7 @@ class GestorDataset:
         nombre: str,
         cargar_datos: Callable[[duckdb.DuckDBPyConnection], tuple[str | None, str | None]],
         no_se_pudo: Callable[[str], ArchivoInvalido],
+        fuente: dominio_script.Fuente | None = None,
     ) -> InfoDataset:
         with self._exclusivo_cortando_el_paso():
             self._cerrar()
@@ -205,7 +218,7 @@ class GestorDataset:
                 nombre=nombre, tabla=nombre_tabla, filas=filas, columnas=columnas, nota=nota
             )
             with self._estado:
-                self._con, self._info = con, info
+                self._con, self._info, self._fuente = con, info, fuente
             return info
 
     def cerrar(self) -> None:
@@ -219,6 +232,7 @@ class GestorDataset:
             con = self._con
             self._con = None
             self._info = None
+            self._fuente = None
             self._pasos = []
             self._quitando = None
             self._perfiles.clear()
@@ -281,7 +295,11 @@ class GestorDataset:
 
     @contextlib.contextmanager
     def _consulta(
-        self, paso: int | None = None, registro: _Registro | None = None, limitar: bool = True
+        self,
+        paso: int | None = None,
+        registro: _Registro | None = None,
+        limitar: bool = True,
+        escritor: duckdb.DuckDBPyConnection | None = None,
     ) -> Iterator[tuple[duckdb.DuckDBPyConnection, InfoDataset, int, str]]:
         """Cursor propio del paso pedido (None: el último), registrado para poder interrumpirlo.
 
@@ -291,6 +309,9 @@ class GestorDataset:
         Entrega (cursor, columnas y filas del paso, generación, nombre de la relación). Si se pasa
         `registro`, el paso pedido tiene que seguir siendo ese: si se quitó y se agregó otro con el
         mismo número, no se entrega el resultado del paso nuevo como si fuera el viejo.
+
+        `escritor` es la conexión que exporta las filas del cursor (`exportar`): se interrumpe junto
+        con el cursor y tiene su propio tiempo máximo (`segundos_exportar`).
         """
         with self._estado:
             if self._con is None or self._info is None:
@@ -303,14 +324,19 @@ class GestorDataset:
             cursor = self._con.cursor()
             generacion = self._generacion
             self._cursores[cursor] = indice
+            if escritor is not None:
+                self._cursores[escritor] = indice
         corte = Corte()
+        segundos = (
+            self.config.segundos_consulta if escritor is None else self.config.segundos_exportar
+        )
         try:
             with contextlib.ExitStack() as pila:
                 if limitar:
                     pila.enter_context(corte.registrar(cursor))
-                    pila.enter_context(
-                        corte.vigilar(self.config.segundos_consulta, INTERVALO_INTERRUPCION)
-                    )
+                    if escritor is not None:
+                        pila.enter_context(corte.registrar(escritor))
+                    pila.enter_context(corte.vigilar(segundos, INTERVALO_INTERRUPCION))
                 yield cursor, info, generacion, relacion
             with self._estado:
                 cambio = self._generacion != generacion
@@ -321,9 +347,9 @@ class GestorDataset:
             with self._estado:
                 archivo_cambio = self._generacion != generacion
             if corte.vencida and not archivo_cambio:
-                segundos = self.config.segundos_consulta
+                que = "La consulta" if escritor is None else "La exportación"
                 raise ParametroInvalido(
-                    f"La consulta tardó más de {segundos} segundo{'s' if segundos != 1 else ''} "
+                    f"{que} tardó más de {segundos} segundo{'s' if segundos != 1 else ''} "
                     "y se canceló. Pruebe con un paso anterior o con menos filas."
                 ) from None
             raise _cortada(archivo_cambio) from None
@@ -336,6 +362,8 @@ class GestorDataset:
         finally:
             with self._estado:
                 self._cursores.pop(cursor, None)
+                if escritor is not None:
+                    self._cursores.pop(escritor, None)
                 self._estado.notify_all()
             cursor.close()
 
@@ -354,23 +382,11 @@ class GestorDataset:
         paso: int | None = None,
     ) -> PaginaFilas:
         with self._consulta(paso) as (cursor, info, _, relacion):
-            # `datos` tiene rowid; una vista no: sus filas salen en el orden de la tabla (las
-            # agrupaciones llevan su propio ORDER BY; con una unión se ordena por todas las
-            # columnas, ver `_hay_union_hasta`) y, al ordenar por una columna, las demás
-            # columnas desempatan para que dos páginas nunca repitan ni salteen filas.
-            if relacion == "datos":
-                desempate = "rowid ASC"
-            else:
-                desempate = ", ".join(f"{ident(c.nombre)} ASC NULLS LAST" for c in info.columnas)
+            # Al ordenar por una columna, las demás columnas desempatan para que dos páginas nunca
+            # repitan ni salteen filas.
+            desempate = self._desempate(relacion, info)
             if orden is None:
-                if relacion == "datos":
-                    clausula = "ORDER BY rowid ASC"
-                elif self._hay_union_hasta(relacion):
-                    # Un hash join en paralelo devuelve las filas en un orden distinto cada vez:
-                    # sin un orden total, dos lecturas de la misma página no coincidirían.
-                    clausula = f"ORDER BY {desempate}"
-                else:
-                    clausula = ""
+                clausula = self._orden_por_defecto(relacion, info)
             else:
                 if orden not in {c.nombre for c in info.columnas}:
                     raise ParametroInvalido(
@@ -390,11 +406,78 @@ class GestorDataset:
             ]
             return PaginaFilas(total=info.filas, filas=filas)
 
+    @staticmethod
+    def _desempate(relacion: str, info: InfoDataset) -> str:
+        """`datos` tiene rowid; una vista no: sus filas se desempatan por todas las columnas."""
+        if relacion == "datos":
+            return "rowid ASC"
+        return ", ".join(f"{ident(c.nombre)} ASC NULLS LAST" for c in info.columnas)
+
+    def _orden_por_defecto(self, relacion: str, info: InfoDataset) -> str:
+        """Cláusula ORDER BY de las filas sin orden elegido (tabla, exportación): el orden de la
+        tabla; las agrupaciones llevan su propio ORDER BY y con una unión se ordena por todas las
+        columnas (ver `_hay_union_hasta`)."""
+        if relacion == "datos":
+            return "ORDER BY rowid ASC"
+        if self._hay_union_hasta(relacion):
+            # Un hash join en paralelo devuelve las filas en un orden distinto cada vez: sin un
+            # orden total, dos lecturas de la misma página no coincidirían.
+            return f"ORDER BY {self._desempate(relacion, info)}"
+        return ""
+
     def _hay_union_hasta(self, relacion: str) -> bool:
         """True si el paso `relacion` (`paso_N`) o alguno anterior es una unión."""
         hasta = int(relacion.removeprefix("paso_"))
         with self._estado:
             return any(isinstance(r.info.paso, PasoUnir) for r in self._pasos[:hasta])
+
+    def exportar(
+        self, formato: FormatoExportacion, paso: int | None = None
+    ) -> servicio_exportar.ArchivoExportado:
+        """Escribe las filas del paso en un archivo temporal. Quien lo envía borra su carpeta.
+
+        Una exportación a la vez (`Ocupado`). Si falla, no queda ningún archivo.
+        """
+        with servicio_exportar.cupo():
+            salida = servicio_exportar.reservar_salida(self.config)
+            try:
+                escritor = servicio_exportar.abrir_escritor(self.config, salida, formato)
+                try:
+                    return self._exportar(escritor, salida, formato, paso)
+                finally:
+                    escritor.close()
+            except BaseException:
+                servicio_exportar.borrar_salida(salida)
+                raise
+
+    def _exportar(
+        self,
+        escritor: duckdb.DuckDBPyConnection,
+        salida: Path,
+        formato: FormatoExportacion,
+        paso: int | None,
+    ) -> servicio_exportar.ArchivoExportado:
+        with self._consulta(paso, escritor=escritor) as (cursor, info, _, relacion):
+            servicio_exportar.comprobar_filas(formato, info.filas)
+            orden = self._orden_por_defecto(relacion, info)
+            lector = cursor.sql(f"SELECT * FROM {ident(relacion)} {orden}").to_arrow_reader()
+            try:
+                ruta = servicio_exportar.escribir(escritor, lector, formato, salida)
+            except duckdb.InterruptException:
+                raise
+            except (duckdb.Error, pyarrow.ArrowException) as error:
+                mensaje = servicio_exportar.MSG_FALLO
+                if isinstance(error, duckdb.Error):
+                    mensaje = _mensaje_de_fallo(error, mensaje)
+                raise ArchivoInvalido(mensaje) from None
+            indice = int(relacion.removeprefix("paso_")) if relacion != "datos" else 0
+            nombre = servicio_exportar.nombre_descarga(info.nombre, info.tabla, indice, formato)
+            return servicio_exportar.ArchivoExportado(
+                ruta=ruta,
+                carpeta=salida,
+                nombre=nombre,
+                tipo=servicio_exportar.TIPOS[formato],
+            )
 
     def perfil(self, paso: int | None = None) -> Perfil:
         with self._estado:
@@ -561,7 +644,13 @@ class GestorDataset:
         esquema = InfoDataset(
             nombre=anterior.nombre, tabla=anterior.tabla, filas=filas, columnas=columnas, nota=None
         )
-        return _Registro(info=info, esquema=esquema, vista=vista, aux=aux)
+        return _Registro(
+            info=info,
+            esquema=esquema,
+            vista=vista,
+            aux=aux,
+            derecha=derecha[1] if derecha is not None else None,
+        )
 
     @staticmethod
     def _nota_conversion(
@@ -585,6 +674,42 @@ class GestorDataset:
         if aux is not None:
             with contextlib.suppress(duckdb.Error):
                 con.execute(f"DROP TABLE IF EXISTS {ident(aux)}")
+
+    def script(self, paso: int | None = None) -> ScriptPython:
+        """Script de Python con DuckDB que repite el viaje hasta el paso elegido (None: el último).
+
+        Usa el mismo SQL que creó cada vista (`dominio.pasos.sql_de`). No consulta los datos.
+        """
+        with self._estado:
+            if self._info is None or self._fuente is None:
+                raise SinDataset()
+            hasta = self._resolver(paso)[0]
+            origen, fuente, registros = self._info, self._fuente, self._pasos[:hasta]
+        # Fuera del candado: decidir si un `.db` es SQLite o DuckDB lee el archivo.
+        pasos = [self._paso_de_script(r) for r in registros]
+        if isinstance(fuente, dominio_script.FuenteArchivo):
+            fuente = self._fuente_real(fuente)
+        return dominio_script.generar(origen, fuente, pasos, hasta)
+
+    def _paso_de_script(self, registro: _Registro) -> dominio_script.PasoDeScript:
+        union = None
+        if isinstance(registro.info.paso, PasoUnir):
+            ruta = archivos.resolver(self.config, registro.info.paso.archivo_id)
+            formato = cargar.formato_de(ruta)
+            union = self._fuente_real(
+                dominio_script.FuenteArchivo(str(ruta), formato, registro.info.paso.tabla)
+            )
+        return dominio_script.PasoDeScript(
+            info=registro.info, union=union, columnas_derecha=registro.derecha
+        )
+
+    @staticmethod
+    def _fuente_real(fuente: dominio_script.FuenteArchivo) -> dominio_script.FuenteArchivo:
+        """Un `.db` es SQLite o DuckDB según su cabecera."""
+        if fuente.formato in ("sqlite", "duckdb"):
+            real = base_archivo.tipo_de_base(Path(fuente.ruta), fuente.formato)
+            return dataclasses.replace(fuente, formato=real)
+        return fuente
 
     def deshacer_paso(self) -> Viaje:
         """Quita el último paso: corta sus consultas en curso y borra su vista."""

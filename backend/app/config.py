@@ -14,6 +14,7 @@ SEGUNDOS_CONSULTA_BD = 3600  # tiempo máximo de la consulta que copia una tabla
 SEGUNDOS_PASO = 60  # tiempo máximo para crear un paso del viaje (y copiar el archivo de una unión)
 SEGUNDOS_CONSULTA = 60  # tiempo máximo de una consulta de lectura (filas, perfil, gráfico)
 SEGUNDOS_COLUMNAS = 15  # tiempo máximo de leer las columnas de un archivo sin abrirlo
+SEGUNDOS_EXPORTAR = 600  # tiempo máximo de exportar las filas de un paso a un archivo
 MAX_FILAS_UNION = 50_000_000  # filas máximas del resultado de una unión
 MAX_FILAS_ARCHIVO_UNION = 10_000_000  # filas máximas del archivo que se une
 
@@ -43,6 +44,7 @@ class Config:
     # Tiempo máximo de una consulta de lectura de un paso y de leer las columnas de un archivo.
     segundos_consulta: int = SEGUNDOS_CONSULTA
     segundos_columnas: int = SEGUNDOS_COLUMNAS
+    segundos_exportar: int = SEGUNDOS_EXPORTAR
     max_filas_archivo_union: int = MAX_FILAS_ARCHIVO_UNION
 
     @property
@@ -104,6 +106,7 @@ def cargar_config(carpeta_datos: Path | None = None, puerto: int = PUERTO) -> Co
         segundos_paso=_entero_env("TDS_SEGUNDOS_PASO", SEGUNDOS_PASO),
         segundos_consulta=_entero_env("TDS_SEGUNDOS_CONSULTA", SEGUNDOS_CONSULTA),
         segundos_columnas=_entero_env("TDS_SEGUNDOS_COLUMNAS", SEGUNDOS_COLUMNAS),
+        segundos_exportar=_entero_env("TDS_SEGUNDOS_EXPORTAR", SEGUNDOS_EXPORTAR),
         max_filas_union=_entero_env("TDS_MAX_FILAS_UNION", MAX_FILAS_UNION),
         max_filas_archivo_union=_entero_env("TDS_MAX_FILAS_ARCHIVO_UNION", MAX_FILAS_ARCHIVO_UNION),
     )

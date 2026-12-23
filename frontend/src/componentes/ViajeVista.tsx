@@ -1,7 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ErrorApi } from '../api/cliente.ts'
+import { api, type ErrorApi } from '../api/cliente.ts'
 import type { InfoArchivo, InfoPaso, Paso, Viaje } from '../api/tipos.ts'
 import { useAnunciar } from '../hooks/useAnunciar.ts'
+import { useDescarga } from '../hooks/useDescarga.ts'
 import { ETIQUETA_TIPO, formatearEntero, textoColumnas, textoFilas } from '../lib/formato.ts'
 import { cambioDeFilas, construirDiagrama, formaDelPaso } from '../lib/viaje.ts'
 import { Cargando, MensajeError, Vacio } from './Estado.tsx'
@@ -34,6 +35,7 @@ interface Pendiente {
 
 export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido, alElegir, alAgregar, alDeshacer, alQuitarTodos }: PropsViaje) {
   const anunciar = useAnunciar()
+  const descargaScript = useDescarga()
   const [formulario, setFormulario] = useState(false)
   const [confirmando, setConfirmando] = useState(false)
   const [errorAccion, setErrorAccion] = useState<ErrorApi | null>(null)
@@ -117,6 +119,14 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
     setErrorAccion(null)
   }
 
+  function descargarScript() {
+    if (descargaScript.ocupado) return Promise.resolve()
+    return descargaScript.descargar(async () => {
+      const { nombre_archivo, contenido } = await api.script(elegido)
+      return { blob: new Blob([contenido], { type: 'text/x-python' }), nombre: nombre_archivo }
+    })
+  }
+
   function cancelarConfirmacion() {
     setConfirmando(false)
     botonQuitar.current?.focus()
@@ -169,7 +179,17 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
         >
           Quitar todos los pasos
         </button>
+        <button
+          type="button"
+          className="boton boton-secundario"
+          aria-disabled={descargaScript.ocupado}
+          onClick={() => void descargarScript()}
+        >
+          Descargar script de Python
+        </button>
       </div>
+      {descargaScript.ocupado && <Cargando texto="Preparando la descarga…" />}
+      {descargaScript.error && <MensajeError error={descargaScript.error} />}
 
       {confirmando && (
         <div
@@ -255,7 +275,7 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
         </section>
       </div>
 
-      {total > 0 && <SankeyFilas viaje={viaje} />}
+      {total > 0 && <SankeyFilas viaje={viaje} nombreArchivo={info.nombre} />}
     </div>
   )
 }

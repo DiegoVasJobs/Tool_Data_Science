@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ErrorApi, MENSAJE_SIN_CONEXION } from './api/cliente.ts'
 import type { Archivo, Conexion, InfoArchivo, Paso, TablaBD } from './api/tipos.ts'
+import { DescargarDatos } from './componentes/DescargarDatos.tsx'
 import { Cargando, MensajeError, Vacio } from './componentes/Estado.tsx'
 import { PanelArchivos } from './componentes/PanelArchivos.tsx'
 import { PanelBasesDatos } from './componentes/PanelBasesDatos.tsx'
@@ -195,6 +196,7 @@ function App() {
               {/* Al abrir otro archivo, el servidor cierra este: sus vistas se desmontan y cancelan sus pedidos. */}
               {!abriendo && (
                 <AnunciosContexto.Provider value={anunciar}>
+                  <DescargarDatos key={abierto.numero} paso={paso} nombreArchivo={abierto.info.nombre} />
                   <Pestanas
                     key={abierto.numero}
                     info={infoPaso ?? abierto.info}

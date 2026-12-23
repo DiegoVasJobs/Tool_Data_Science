@@ -1,0 +1,470 @@
+"""Exportar las filas de un paso a CSV, Parquet o Excel (Fase 5).
+
+Todos los datos son ficticios y se crean en `tmp_path`.
+"""
+
+import dataclasses
+import datetime
+import threading
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import duckdb
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import Config
+from app.errores import ArchivoInvalido, Ocupado, ParametroInvalido, SinDataset
+from app.esquemas import MAX_FILAS_EXCEL, PasoFiltrar, TipoColumna
+from app.main import crear_app
+from app.motor.conexion import normalizar, tipo_contrato
+from app.servicios import exportar as modulo_exportar
+from app.servicios.dataset import GestorDataset
+from tests.datos import escribir_csv, hacer_config
+
+LENTA = "SELECT sum(i * i) FROM range(100000000000) t(i)"  # no termina en minutos
+
+TABLA: dict[str, list[Any]] = {
+    "id": [1, 2, 3, 4],
+    "año": [2020, 2021, None, 2023],
+    "descripción": ["café con leche", "ñandú", None, 'dice "hola", y sigue'],
+    "precio": [1.5, 2.25, None, 1000000.125],
+    "alta": [
+        datetime.date(2020, 1, 31),
+        datetime.date(2021, 2, 28),
+        None,
+        datetime.date(2023, 12, 1),
+    ],
+    "activo": [True, False, None, True],
+}
+
+
+@pytest.fixture
+def config(tmp_path: Path) -> Config:
+    return hacer_config(tmp_path)
+
+
+@pytest.fixture
+def cliente(config: Config) -> Iterator[TestClient]:
+    base = f"http://127.0.0.1:{config.puerto}"
+    cabeceras = {"X-TDS-Token": config.token, "Origin": config.origenes[0]}
+    with TestClient(crear_app(config), base_url=base, headers=cabeceras) as c:
+        yield c
+
+
+@pytest.fixture
+def abierto(cliente: TestClient, config: Config) -> TestClient:
+    escribir_csv(TABLA, config.carpetas[0] / "Ventas Año.csv")
+    r = cliente.post("/api/dataset", json={"archivo_id": "0/Ventas Año.csv"})
+    assert r.status_code == 200, r.text
+    return cliente
+
+
+@pytest.fixture
+def hacer_gestor() -> Iterator[Callable[..., GestorDataset]]:
+    creados: list[GestorDataset] = []
+
+    def hacer(config: Config, **cambios: Any) -> GestorDataset:
+        g = GestorDataset(dataclasses.replace(config, **cambios))
+        creados.append(g)
+        return g
+
+    yield hacer
+    for g in creados:
+        g.cerrar()
+
+
+def _filas_del_paso(cliente: TestClient, paso: int | None) -> list[dict[str, Any]]:
+    params: dict[str, Any] = {"cantidad": 500, "orden": "id"}
+    if paso is not None:
+        params["paso"] = paso
+    return list(cliente.get("/api/dataset/filas", params=params).json()["filas"])
+
+
+def _leer_de_vuelta(
+    ruta: Path, formato: str
+) -> tuple[list[str], list[TipoColumna], list[tuple[Any, ...]]]:
+    """(nombres, tipos del contrato, filas normalizadas ordenadas por id) del archivo exportado."""
+    con = duckdb.connect(":memory:")
+    try:
+        if formato == "xlsx":
+            con.execute("LOAD excel")
+            origen = "read_xlsx(?, header = true)"
+        else:
+            origen = "read_csv(?, auto_detect = true)" if formato == "csv" else "read_parquet(?)"
+        cursor = con.execute(f"SELECT * FROM {origen} ORDER BY id", [str(ruta)])
+        nombres = [str(d[0]) for d in cursor.description]
+        tipos = [tipo_contrato(str(d[1])) for d in cursor.description]
+        filas = [tuple(normalizar(v) for v in f) for f in cursor.fetchall()]
+    finally:
+        con.close()
+    return nombres, tipos, filas
+
+
+def _guardar(tmp_path: Path, contenido: bytes, formato: str) -> Path:
+    ruta = tmp_path / f"descargado.{formato}"
+    ruta.write_bytes(contenido)
+    return ruta
+
+
+@pytest.mark.parametrize("formato", ["csv", "parquet", "xlsx"])
+def test_exportar_el_origen_devuelve_las_mismas_filas_que_la_tabla(
+    abierto: TestClient, tmp_path: Path, formato: str
+) -> None:
+    r = abierto.get("/api/exportar", params={"formato": formato, "paso": 0})
+    assert r.status_code == 200, r.text
+    nombres, tipos, filas = _leer_de_vuelta(_guardar(tmp_path, r.content, formato), formato)
+    esperado = _filas_del_paso(abierto, 0)
+    assert nombres == list(TABLA)  # tildes en los nombres de columna
+    assert filas == [tuple(f[n] for n in nombres) for f in esperado]
+    if formato != "xlsx":  # Excel guarda fechas y booleanos con otras marcas
+        assert tipos == ["entero", "entero", "texto", "decimal", "fecha", "booleano"]
+    assert filas[2][2] is None and filas[2][3] is None  # los nulos siguen siendo nulos
+    assert filas[0][2] == "café con leche" and filas[3][2] == 'dice "hola", y sigue'
+
+
+def test_el_tipo_de_contenido_de_cada_formato(abierto: TestClient) -> None:
+    esperado = {
+        "csv": "text/csv",
+        "parquet": "application/vnd.apache.parquet",
+        "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    }
+    for formato, tipo in esperado.items():
+        r = abierto.get("/api/exportar", params={"formato": formato})
+        assert r.headers["content-type"].startswith(tipo)
+
+
+@pytest.mark.parametrize("formato", ["csv", "parquet", "xlsx"])
+def test_exportar_un_paso_intermedio_y_el_ultimo_por_defecto(
+    abierto: TestClient, tmp_path: Path, formato: str
+) -> None:
+    abierto.post(
+        "/api/pasos", json={"tipo": "filtrar", "columna": "id", "operador": "mayor", "valor": 1}
+    )
+    abierto.post(
+        "/api/pasos", json={"tipo": "filtrar", "columna": "id", "operador": "menor", "valor": 4}
+    )
+    for paso, ids in ((0, [1, 2, 3, 4]), (1, [2, 3, 4]), (2, [2, 3]), (None, [2, 3])):
+        params: dict[str, Any] = {"formato": formato}
+        if paso is not None:
+            params["paso"] = paso
+        r = abierto.get("/api/exportar", params=params)
+        assert r.status_code == 200
+        _, _, filas = _leer_de_vuelta(_guardar(tmp_path, r.content, formato), formato)
+        assert [f[0] for f in filas] == ids
+
+
+def test_exportar_conserva_el_orden_de_la_tabla(abierto: TestClient, tmp_path: Path) -> None:
+    r = abierto.get("/api/exportar", params={"formato": "csv"})
+    lineas = r.text.splitlines()
+    assert lineas[0].startswith("id,año,descripción")
+    assert [linea.split(",")[0] for linea in lineas[1:5]] == ["1", "2", "3", "4"]
+
+
+def test_el_paso_debe_existir(abierto: TestClient) -> None:
+    r = abierto.get("/api/exportar", params={"formato": "csv", "paso": 3})
+    assert r.status_code == 400 and "No existe el paso 3" in r.json()["detalle"]
+    assert abierto.get("/api/exportar", params={"formato": "pdf"}).status_code == 422
+    assert abierto.get("/api/exportar", params={"formato": "csv", "paso": -1}).status_code == 422
+    assert abierto.get("/api/exportar", params={"formato": "csv", "paso": 51}).status_code == 422
+    assert abierto.get("/api/exportar").status_code == 422
+
+
+def test_sin_archivo_abierto_responde_409(cliente: TestClient) -> None:
+    r = cliente.get("/api/exportar", params={"formato": "csv"})
+    assert r.status_code == 409 and "No hay ningún archivo abierto" in r.json()["detalle"]
+
+
+def test_la_exportacion_exige_el_token(config: Config) -> None:
+    with TestClient(crear_app(config), base_url=f"http://127.0.0.1:{config.puerto}") as c:
+        assert c.get("/api/exportar", params={"formato": "csv"}).status_code == 401
+
+
+# --- nombre de la descarga -------------------------------------------------------------------
+
+
+def test_el_nombre_de_la_descarga_lleva_el_archivo_el_paso_y_la_extension(
+    abierto: TestClient,
+) -> None:
+    r = abierto.get("/api/exportar", params={"formato": "parquet", "paso": 0})
+    disposicion = r.headers["content-disposition"]
+    assert disposicion.startswith("attachment;")
+    # Nombre con tilde (el espacio pasa a guion bajo): codificado según la RFC 5987.
+    assert "filename*=utf-8''Ventas_A%C3%B1o_paso0.parquet" in disposicion
+
+
+@pytest.mark.parametrize(
+    ("nombre", "tabla", "paso", "formato", "esperado"),
+    [
+        ("ventas.csv", None, 2, "csv", "ventas_paso2.csv"),
+        ("ventas.csv", "Hoja 1", 0, "xlsx", "ventas_Hoja_1_paso0.xlsx"),
+        ("..\\..\\sistema/x.csv", None, 1, "csv", "x_paso1.csv"),
+        ('a"b;c\r\nd.csv', None, 1, "csv", "a_b_c_d_paso1.csv"),
+        ("café.csv", None, 1, "parquet", "café_paso1.parquet"),
+        ("clientes", "public.pedidos", 3, "csv", "clientes_public_pedidos_paso3.csv"),
+        ("...", None, 1, "csv", "datos_paso1.csv"),
+        ("a" * 500 + ".csv", None, 1, "csv", "a" * 80 + "_paso1.csv"),
+    ],
+)
+def test_nombre_de_descarga_saneado(
+    nombre: str, tabla: str | None, paso: int, formato: str, esperado: str
+) -> None:
+    assert modulo_exportar.nombre_descarga(nombre, tabla, paso, formato) == esperado  # type: ignore[arg-type]
+
+
+def test_el_nombre_de_descarga_nunca_tiene_caracteres_de_ruta_ni_de_cabecera(
+    abierto: TestClient, config: Config
+) -> None:
+    escribir_csv({"id": [1]}, config.carpetas[0] / "x;y,z'w.csv")
+    abierto.post("/api/dataset", json={"archivo_id": "0/x;y,z'w.csv"})
+    r = abierto.get("/api/exportar", params={"formato": "csv"})
+    disposicion = r.headers["content-disposition"]
+    assert "x_y_z_w_paso0.csv" in disposicion
+    assert "\n" not in disposicion and "/" not in disposicion and "\\" not in disposicion
+
+
+# --- Excel: límite de filas ------------------------------------------------------------------
+
+
+def test_excel_con_mas_filas_que_el_limite_responde_422(
+    abierto: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert MAX_FILAS_EXCEL == 1_048_575
+    monkeypatch.setattr(modulo_exportar, "MAX_FILAS_EXCEL", 3)
+    r = abierto.get("/api/exportar", params={"formato": "xlsx"})
+    assert r.status_code == 422
+    assert r.json()["detalle"] == (
+        "Excel admite hasta 3 filas: exporte en CSV o Parquet, o agregue un filtro."
+    )
+    # El mismo paso se exporta en los otros formatos, y con un filtro cabe en Excel.
+    assert abierto.get("/api/exportar", params={"formato": "csv"}).status_code == 200
+    abierto.post(
+        "/api/pasos", json={"tipo": "filtrar", "columna": "id", "operador": "menor", "valor": 4}
+    )
+    assert abierto.get("/api/exportar", params={"formato": "xlsx"}).status_code == 200
+
+
+def test_el_mensaje_de_excel_con_el_limite_real(
+    config: Config, hacer_gestor: Callable[..., GestorDataset], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    g = hacer_gestor(config)
+    escribir_csv(TABLA, config.carpetas[0] / "t.csv")
+    g.abrir(config.carpetas[0] / "t.csv", None)
+    monkeypatch.setattr(modulo_exportar, "MAX_FILAS_EXCEL", 3)
+    with pytest.raises(ArchivoInvalido) as error:
+        g.exportar("xlsx", None)
+    assert "Excel admite hasta 3 filas" in error.value.detalle
+    # No queda ninguna carpeta de salida.
+    assert not list(modulo_exportar.carpeta_exportar(config).glob("*"))
+    monkeypatch.undo()
+    assert modulo_exportar.mensaje_excel() == (
+        "Excel admite hasta 1.048.575 filas: exporte en CSV o Parquet, o agregue un filtro."
+    )
+
+
+# --- el temporal, la conexión principal y los errores ----------------------------------------
+
+
+def test_el_archivo_temporal_se_borra_despues_de_enviarlo(
+    abierto: TestClient, config: Config
+) -> None:
+    carpeta = modulo_exportar.carpeta_exportar(config)
+    for formato in ("csv", "parquet", "xlsx"):
+        assert abierto.get("/api/exportar", params={"formato": formato}).status_code == 200
+        assert list(carpeta.glob("*")) == []
+
+
+def test_un_error_al_exportar_no_deja_archivos_ni_texto_de_duckdb(
+    config: Config, hacer_gestor: Callable[..., GestorDataset], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    g = hacer_gestor(config)
+    escribir_csv(TABLA, config.carpetas[0] / "t.csv")
+    g.abrir(config.carpetas[0] / "t.csv", None)
+
+    def falla(*args: Any, **kwargs: Any) -> None:
+        raise duckdb.InvalidInputException("detalle secreto de DuckDB C:\\ruta")
+
+    monkeypatch.setattr(modulo_exportar, "escribir", falla)
+    with pytest.raises(ArchivoInvalido) as error:
+        g.exportar("csv", 0)
+    assert "secreto" not in error.value.detalle and "DuckDB" not in error.value.detalle
+    assert error.value.detalle.startswith("No se pudo exportar")
+    assert not list(modulo_exportar.carpeta_exportar(config).glob("*"))
+    assert g._cursores == {}
+
+
+def test_exportar_no_desbloquea_la_conexion_principal(
+    config: Config, hacer_gestor: Callable[..., GestorDataset], tmp_path: Path
+) -> None:
+    g = hacer_gestor(config)
+    escribir_csv(TABLA, config.carpetas[0] / "t.csv")
+    g.abrir(config.carpetas[0] / "t.csv", None)
+    g.exportar("csv", 0)
+    assert g._con is not None
+    destino = str(tmp_path / "fuera.csv").replace("'", "''")
+    with pytest.raises(duckdb.Error):
+        g._con.execute(f"COPY (SELECT 1) TO '{destino}' (FORMAT csv)")
+    assert not (tmp_path / "fuera.csv").exists()
+    with pytest.raises(duckdb.Error):
+        g._con.execute("SET enable_external_access = true")
+
+
+def test_el_escritor_solo_puede_escribir_en_su_carpeta(config: Config, tmp_path: Path) -> None:
+    salida = modulo_exportar.reservar_salida(config)
+    escritor = modulo_exportar.abrir_escritor(config, salida, "csv")
+    try:
+        destino = str(tmp_path / "fuera.csv").replace("'", "''")
+        with pytest.raises(duckdb.PermissionException):
+            escritor.execute(f"COPY (SELECT 1) TO '{destino}' (FORMAT csv)")
+        with pytest.raises(duckdb.PermissionException):
+            escritor.execute("SELECT * FROM read_csv(?)", [str(tmp_path / "fuera.csv")])
+        with pytest.raises(duckdb.Error):
+            escritor.execute("SET allowed_directories = []")
+        assert not (tmp_path / "fuera.csv").exists()
+    finally:
+        escritor.close()
+        modulo_exportar.borrar_salida(salida)
+
+
+def test_exportar_deja_la_carpeta_temporal_limpia_al_arrancar(config: Config) -> None:
+    carpeta = modulo_exportar.carpeta_exportar(config)
+    carpeta.mkdir(parents=True)
+    (carpeta / "resto.csv").write_text("a", encoding="utf-8")
+    GestorDataset(config)
+    assert not carpeta.exists() or not list(carpeta.glob("*"))
+
+
+def test_solo_una_exportacion_a_la_vez(
+    config: Config, hacer_gestor: Callable[..., GestorDataset], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    g = hacer_gestor(config)
+    escribir_csv(TABLA, config.carpetas[0] / "t.csv")
+    g.abrir(config.carpetas[0] / "t.csv", None)
+    dentro = threading.Event()
+    soltar = threading.Event()
+    escribir = modulo_exportar.escribir
+
+    def lenta(*args: Any, **kwargs: Any) -> Any:
+        dentro.set()
+        assert soltar.wait(30)
+        return escribir(*args, **kwargs)
+
+    monkeypatch.setattr(modulo_exportar, "escribir", lenta)
+    resultado: list[Any] = []
+    hilo = threading.Thread(target=lambda: resultado.append(g.exportar("csv", 0)), daemon=True)
+    hilo.start()
+    try:
+        assert dentro.wait(30)
+        with pytest.raises(Ocupado) as error:
+            g.exportar("csv", 0)
+        assert error.value.estado == 429 and "exportación en curso" in error.value.detalle
+    finally:
+        soltar.set()
+        hilo.join(timeout=30)
+    modulo_exportar.borrar_salida(resultado[0].carpeta)
+    # Cuando termina, se puede volver a exportar.
+    modulo_exportar.borrar_salida(g.exportar("csv", 0).carpeta)
+
+
+# --- tiempo máximo y cancelación -------------------------------------------------------------
+
+
+def test_la_exportacion_tiene_tiempo_maximo(
+    config: Config, hacer_gestor: Callable[..., GestorDataset], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    g = hacer_gestor(config, segundos_exportar=1)
+    escribir_csv(TABLA, config.carpetas[0] / "t.csv")
+    g.abrir(config.carpetas[0] / "t.csv", None)
+
+    def lenta(escritor: duckdb.DuckDBPyConnection, *args: Any, **kwargs: Any) -> Any:
+        escritor.execute(LENTA)
+
+    monkeypatch.setattr(modulo_exportar, "escribir", lenta)
+    hilos = threading.active_count()
+    inicio = time.monotonic()
+    with pytest.raises(ParametroInvalido) as error:
+        g.exportar("csv", 0)
+    assert time.monotonic() - inicio < 20
+    assert error.value.detalle.startswith("La exportación tardó más de 1 segundo")
+    assert "DuckDB" not in error.value.detalle
+    assert threading.active_count() <= hilos
+    assert g._cursores == {}
+    assert not list(modulo_exportar.carpeta_exportar(config).glob("*"))
+    monkeypatch.undo()
+    modulo_exportar.borrar_salida(g.exportar("csv", 0).carpeta)  # sigue funcionando
+
+
+@pytest.mark.parametrize("accion", ["cerrar", "abrir", "deshacer"])
+def test_abrir_cerrar_o_deshacer_cortan_la_exportacion_en_curso(
+    config: Config,
+    hacer_gestor: Callable[..., GestorDataset],
+    monkeypatch: pytest.MonkeyPatch,
+    accion: str,
+) -> None:
+    g = hacer_gestor(config)
+    escribir_csv(TABLA, config.carpetas[0] / "t.csv")
+    g.abrir(config.carpetas[0] / "t.csv", None)
+    g.agregar_paso(PasoFiltrar(columna="id", operador="mayor", valor=1))
+    dentro = threading.Event()
+
+    def lenta(escritor: duckdb.DuckDBPyConnection, *args: Any, **kwargs: Any) -> Any:
+        dentro.set()
+        escritor.execute(LENTA)
+
+    monkeypatch.setattr(modulo_exportar, "escribir", lenta)
+    errores: list[BaseException] = []
+
+    def exportar() -> None:
+        try:
+            g.exportar("csv", 1)
+        except BaseException as error:
+            errores.append(error)
+
+    hilo = threading.Thread(target=exportar, daemon=True)
+    hilo.start()
+    try:
+        assert dentro.wait(30)
+        if accion == "cerrar":
+            g.cerrar()
+        elif accion == "abrir":
+            g.abrir(config.carpetas[0] / "t.csv", None)
+        else:
+            g.deshacer_paso()
+        hilo.join(timeout=30)
+        assert not hilo.is_alive()
+    finally:
+        g.cerrar()  # corta lo que quede (E-013)
+        hilo.join(timeout=30)
+    assert len(errores) == 1 and isinstance(errores[0], SinDataset)
+    assert "mientras se calculaba" in errores[0].detalle
+    assert not list(modulo_exportar.carpeta_exportar(config).glob("*"))
+
+
+def test_el_tiempo_maximo_corta_una_escritura_real_sin_dejar_archivos(
+    config: Config, hacer_gestor: Callable[..., GestorDataset]
+) -> None:
+    """Sin simular nada: una tabla grande tarda más que el máximo y el lector de Arrow, cortado
+    a mitad de la escritura, termina en el error de una frase."""
+    grande = config.carpetas[0] / "grande.parquet"
+    con = duckdb.connect(":memory:")
+    try:
+        destino = str(grande).replace("'", "''")
+        con.execute(
+            "COPY (SELECT i AS id, 'texto ñ ' || i AS t, i * 1.5 AS x, "
+            "DATE '2020-01-01' + (i % 1000)::INT AS f, i % 2 = 0 AS b FROM range(15000000) t(i)) "
+            f"TO '{destino}' (FORMAT parquet)"
+        )
+    finally:
+        con.close()
+    g = hacer_gestor(config, segundos_exportar=1)
+    g.abrir(grande, None)
+    inicio = time.monotonic()
+    with pytest.raises(ParametroInvalido) as error:
+        g.exportar("csv", 0)
+    assert time.monotonic() - inicio < 20
+    assert error.value.detalle.startswith("La exportación tardó más de 1 segundo")
+    assert g._cursores == {}
+    assert not list(modulo_exportar.carpeta_exportar(config).glob("*"))
+    assert g.filas(0, 3, None, "asc").total == 15_000_000  # la tabla sigue respondiendo

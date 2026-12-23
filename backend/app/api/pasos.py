@@ -2,7 +2,6 @@
 
 from fastapi import APIRouter, Query, Request
 
-from app.errores import SinImplementar
 from app.esquemas import MAX_PASOS, Paso, ScriptPython, Viaje, respuestas_error
 from app.servicios.dataset import GestorDataset
 
@@ -47,4 +46,4 @@ def script(
     ),
 ) -> ScriptPython:
     """Script de Python con DuckDB que repite el viaje hasta el paso elegido."""
-    raise SinImplementar()
+    return _gestor(request).script(paso)

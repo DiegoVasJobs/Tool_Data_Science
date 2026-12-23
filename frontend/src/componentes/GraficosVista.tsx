@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api/cliente.ts'
 import type { Grafico, InfoArchivo, TipoColumna } from '../api/tipos.ts'
 import { useAnunciarCuando } from '../hooks/useAnunciar.ts'
@@ -19,7 +19,9 @@ import {
   usaYOpcional,
   type Controles,
 } from '../lib/graficos.ts'
+import type { ExportadorGrafico } from '../lib/descarga.ts'
 import { construirOpciones, descripcionGrafico, etiquetaY, tituloGrafico } from '../lib/opcionesGrafico.ts'
+import { BotonesImagen } from './BotonesImagen.tsx'
 import { Cargando, MensajeError, Vacio } from './Estado.tsx'
 
 const cargarLienzo = () => import('./LienzoEcharts.tsx')
@@ -174,14 +176,18 @@ function ResultadoGrafico({
   const ancho = useAnchoVentana()
   const tipoX: TipoColumna = info.columnas.find((c) => c.nombre === grafico.x)?.tipo ?? 'texto'
   const opciones = useMemo(() => construirOpciones(grafico, paleta, tipoX, ancho), [grafico, paleta, tipoX, ancho])
+  const exportador = useRef<ExportadorGrafico>(null)
 
   return (
     <figure className="figura-grafico" aria-busy={cargando}>
       <div className="figura-cabecera">
         <h3>{tituloGrafico(grafico)}</h3>
-        <button type="button" className="boton boton-secundario" onClick={alAlternar}>
-          {comoTabla ? 'Ver gráfico' : 'Ver como tabla'}
-        </button>
+        <div className="acciones-figura">
+          <button type="button" className="boton boton-secundario" onClick={alAlternar}>
+            {comoTabla ? 'Ver gráfico' : 'Ver como tabla'}
+          </button>
+          {!comoTabla && <BotonesImagen exportador={exportador} nombreBase={info.nombre} tipo={grafico.tipo} />}
+        </div>
       </div>
       {grafico.nota && <p className="nota">{grafico.nota}</p>}
       {/* El aviso de actualización se superpone: no desplaza el gráfico. */}
@@ -195,7 +201,12 @@ function ResultadoGrafico({
           <TablaPuntos grafico={grafico} tipoX={tipoX} />
         ) : (
           <Suspense fallback={<Cargando texto="Preparando el gráfico…" />}>
-            <LienzoEcharts opciones={opciones} etiqueta={descripcionGrafico(grafico)} className="lienzo-grafico" />
+            <LienzoEcharts
+              opciones={opciones}
+              etiqueta={descripcionGrafico(grafico)}
+              className="lienzo-grafico"
+              exportador={exportador}
+            />
           </Suspense>
         )}
       </div>

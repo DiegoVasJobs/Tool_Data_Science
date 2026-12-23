@@ -4,21 +4,43 @@ import { BarChart, LineChart, SankeyChart, ScatterChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
 import * as echarts from 'echarts/core'
 import type { ECharts, EChartsCoreOption } from 'echarts/core'
-import { CanvasRenderer } from 'echarts/renderers'
-import { useEffect, useRef } from 'react'
+import { CanvasRenderer, SVGRenderer } from 'echarts/renderers'
+import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
+import type { ExportadorGrafico } from '../lib/descarga.ts'
 
-echarts.use([BarChart, LineChart, SankeyChart, ScatterChart, GridComponent, TooltipComponent, CanvasRenderer])
+echarts.use([BarChart, LineChart, SankeyChart, ScatterChart, GridComponent, TooltipComponent, CanvasRenderer, SVGRenderer])
 
 interface Props {
   opciones: EChartsCoreOption
   /** Resumen del gráfico para lectores de pantalla. Sin etiqueta, el lienzo se oculta (decorativo). */
   etiqueta?: string
   className?: string
+  /** Permite pedir la imagen del gráfico (PNG o SVG) para guardarla. */
+  exportador?: Ref<ExportadorGrafico>
 }
 
-export default function LienzoEcharts({ opciones, etiqueta, className }: Props) {
+export default function LienzoEcharts({ opciones, etiqueta, className, exportador }: Props) {
   const contenedor = useRef<HTMLDivElement>(null)
   const instancia = useRef<ECharts | null>(null)
+
+  useImperativeHandle(exportador, () => ({
+    png: (fondo) => {
+      if (!instancia.current) throw new Error('El gráfico no está listo.')
+      return instancia.current.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: fondo })
+    },
+    svg: (fondo) => {
+      const actual = instancia.current
+      if (!actual) throw new Error('El gráfico no está listo.')
+      // Instancia aparte en modo SVG, sin DOM: se dibuja con las mismas opciones y se destruye.
+      const aparte = echarts.init(null, null, { renderer: 'svg', ssr: true, width: actual.getWidth(), height: actual.getHeight() })
+      try {
+        aparte.setOption({ ...opciones, animation: false, backgroundColor: fondo })
+        return aparte.renderToSVGString()
+      } finally {
+        aparte.dispose()
+      }
+    },
+  }), [opciones])
 
   useEffect(() => {
     const elemento = contenedor.current

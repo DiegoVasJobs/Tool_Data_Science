@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Query, Request
 
 from app.conectores import archivos
+from app.dominio.script import FuenteBD
 from app.esquemas import (
     MAX_CANTIDAD_FILAS,
     MAX_PASOS,
@@ -48,7 +49,10 @@ def abrir_bd(request: Request, cuerpo: AbrirTablaBD) -> InfoDataset:
     """Copia una tabla de una base de datos (toda o sus primeras filas) y la abre."""
     conexiones: GestorConexiones = request.app.state.conexiones
     nombre, tabla, cargar = conexiones.preparar_carga(cuerpo)
-    return _gestor(request).abrir_bd(nombre, tabla, cargar)
+    config = request.app.state.config
+    limite = None if cuerpo.modo == "completa" else (cuerpo.filas or config.filas_bd)
+    fuente = FuenteBD(cuerpo.esquema, cuerpo.tabla, limite)
+    return _gestor(request).abrir_bd(nombre, tabla, cargar, fuente)
 
 
 @router.get("", response_model=InfoDataset, responses=ERRORES)

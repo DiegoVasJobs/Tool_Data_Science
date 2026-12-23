@@ -1278,3 +1278,33 @@ button.orden {
   height: 320px;
   background: var(--grafico-superficie);
 }
+
+/* ---------- Descargas ---------- */
+
+.descarga-datos {
+  margin-bottom: var(--espacio-4);
+}
+
+.descarga-datos-controles {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espacio-3);
+  align-items: end;
+}
+
+.acciones-figura,
+.acciones-imagen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-2);
+}
+
+.acciones-imagen .estado-error {
+  flex-basis: 100%;
+}
+
+@media (min-width: 640px) {
+  .descarga-datos-controles {
+    grid-template-columns: minmax(0, 12rem) auto;
+  }
+}

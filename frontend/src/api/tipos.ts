@@ -29,3 +29,5 @@ export type Agregacion = Grafico['agregacion']
 export type Direccion = 'asc' | 'desc'
 export type Valor = Esquemas['Frecuente']['valor']
 export type Fila = PaginaFilas['filas'][number]
+export type ScriptPython = Esquemas['ScriptPython']
+export type FormatoExportacion = 'csv' | 'parquet' | 'xlsx'
