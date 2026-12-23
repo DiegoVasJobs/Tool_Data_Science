@@ -50,7 +50,7 @@ function TarjetaColumna({ columna, filas }: { columna: PerfilColumna; filas: num
           <dt>Valores distintos</dt>
           <dd>
             {formatearUnicos(columna.unicos, columna.unicos_aproximado)}
-            {columna.unicos_aproximado && <span className="solo-lectores"> (aproximado)</span>}
+            {columna.unicos_aproximado && ' (aproximado)'}
           </dd>
         </div>
         {conRango && (

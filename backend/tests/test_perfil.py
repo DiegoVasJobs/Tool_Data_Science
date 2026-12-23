@@ -72,7 +72,8 @@ def test_filas_y_grafico_responden_mientras_el_perfil_esta_en_curso(
             assert len(gestor.filas(0, 5, "id", "desc").filas) == 5
             assert gestor.grafico("barras", "id", None, "conteo").puntos
             assert gestor.info().filas == 100
-            assert time.perf_counter() - inicio < 0.5
+            # Margen amplio para un CI cargado: lo que importa es que no esperó al perfil (~100 s).
+            assert time.perf_counter() - inicio < 2
             assert not futuro.done()
         finally:
             gestor.cerrar()  # corta el perfil; sin esto, la prueba esperaría a que termine

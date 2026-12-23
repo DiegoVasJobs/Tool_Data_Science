@@ -87,7 +87,9 @@ def _listar(
     for esquema, tabla in filas:
         if formato == "sqlite" and str(tabla).startswith("sqlite_"):
             continue  # tablas internas de SQLite (por ejemplo sqlite_sequence)
-        nombre = str(tabla) if esquema == "main" else f"{esquema}.{tabla}"
+        # Una tabla de `main` con un punto en el nombre lleva el esquema, para que no se confunda
+        # con la tabla de otro esquema (por ejemplo `a.b` en main frente a `b` en el esquema `a`).
+        nombre = str(tabla) if esquema == "main" and "." not in str(tabla) else f"{esquema}.{tabla}"
         resultado[nombre] = (str(esquema), str(tabla))
     return resultado
 

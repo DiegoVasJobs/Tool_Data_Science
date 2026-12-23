@@ -6,6 +6,7 @@
 
 import contextlib
 import threading
+import time
 from collections.abc import Iterator
 from concurrent.futures import Future
 from pathlib import Path
@@ -37,6 +38,9 @@ from app.servicios.grafico import graficar
 from app.servicios.perfil import perfilar
 
 ESPERA_MAXIMA_CIERRE = 30.0  # segundos que se espera a que las consultas cortadas terminen
+# Cada cuánto se repite la interrupción: un cursor registrado puede no haber empezado todavía su
+# consulta cuando llega la primera, y en ese caso DuckDB la ignora.
+INTERVALO_INTERRUPCION = 0.2
 
 
 class GestorDataset:
@@ -103,15 +107,23 @@ class GestorDataset:
             self._perfil = None
             self._perfil_futuro = None
             self._generacion += 1
-            for cursor in self._cursores:
-                with contextlib.suppress(duckdb.Error):
-                    cursor.interrupt()
-            terminaron = self._estado.wait_for(
-                lambda: not self._cursores, timeout=ESPERA_MAXIMA_CIERRE
-            )
-        # Si alguna consulta no terminó a tiempo no se cierra a la fuerza: la conexión se libera
-        # cuando su último cursor se cierre.
-        if con is not None and terminaron:
+            limite = time.monotonic() + ESPERA_MAXIMA_CIERRE
+            terminaron = not self._cursores
+            while not terminaron:
+                for cursor in self._cursores:
+                    with contextlib.suppress(duckdb.Error):
+                        cursor.interrupt()
+                restante = limite - time.monotonic()
+                if restante <= 0:
+                    break
+                terminaron = self._estado.wait_for(
+                    lambda: not self._cursores, timeout=min(INTERVALO_INTERRUPCION, restante)
+                )
+        # Si alguna consulta no terminó a tiempo no se cierra a la fuerza ni se vacía la carpeta
+        # temporal que todavía usa: la conexión se libera cuando su último cursor se cierre.
+        if not terminaron:
+            return
+        if con is not None:
             con.close()
         vaciar_temporal(self.config)
 

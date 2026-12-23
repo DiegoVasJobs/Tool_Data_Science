@@ -93,6 +93,10 @@ def cargar(
             )
     except duckdb.Error as error:
         raise no_se_pudo(ruta, "el formato no es válido o el archivo está dañado.") from error
+    except OSError as error:
+        raise no_se_pudo(
+            ruta, "no se pudo abrir el archivo. Revise que exista y que no esté en uso."
+        ) from error
     return None
 
 

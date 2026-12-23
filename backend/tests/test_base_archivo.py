@@ -162,6 +162,20 @@ def test_elegir_tabla_de_otro_esquema_por_su_nombre_completo(
     assert gestor.abrir(ruta, None).tabla == "alfa"  # la primera de la lista
 
 
+def test_tabla_de_main_con_punto_no_se_confunde_con_la_de_otro_esquema(
+    config: Config, gestor: GestorDataset
+) -> None:
+    ruta = config.carpetas[0] / "puntos.duckdb"
+    con = duckdb.connect(str(ruta))
+    con.execute('CREATE TABLE main."a.b" AS SELECT 1 AS n')
+    con.execute("CREATE SCHEMA a")
+    con.execute("CREATE TABLE a.b AS SELECT 2 AS n UNION ALL SELECT 3")
+    con.close()
+    assert cargar.tablas(ruta, config) == ["main.a.b", "a.b"]
+    assert gestor.abrir(ruta, "main.a.b").filas == 1
+    assert gestor.abrir(ruta, "a.b").filas == 2
+
+
 @pytest.mark.parametrize(
     "pedida",
     ["no_existe", "vista_alfa", "pedidos", "main.zeta", '"zeta"', 'zeta"; DROP TABLE zeta; --', ""],
