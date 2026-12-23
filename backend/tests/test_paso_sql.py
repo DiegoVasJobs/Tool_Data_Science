@@ -25,10 +25,12 @@ from app.esquemas import (
     PasoSQL,
     PasoUnir,
 )
+from app.motor import aislado
 from app.motor.conexion import normalizar
 from app.servicios import pasos as servicio_pasos
 from app.servicios.dataset import GestorDataset
 from tests.datos import escribir_csv, hacer_config
+from tests.test_sql_libre import limpiar
 
 VENTAS: dict[str, list[Any]] = {
     "id": [1, 2, 3, 4, 5, 6],
@@ -63,6 +65,21 @@ def hacer_gestor(config: Config) -> Iterator[Callable[..., GestorDataset]]:
 @pytest.fixture
 def g(hacer_gestor: Callable[..., GestorDataset]) -> GestorDataset:
     return hacer_gestor()
+
+
+@pytest.fixture
+def procesos(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """Los procesos que lanzan las consultas SQL."""
+    lanzados: list[Any] = []
+    popen = aislado.subprocess.Popen
+
+    def anotar(*args: Any, **kwargs: Any) -> Any:
+        proceso = popen(*args, **kwargs)
+        lanzados.append(proceso)
+        return proceso
+
+    monkeypatch.setattr(aislado.subprocess, "Popen", anotar)
+    return lanzados
 
 
 def relaciones(g: GestorDataset) -> list[str]:
@@ -201,7 +218,6 @@ ESCAPES = [
     "select generate_series(1, 1000000000)",
     "select repeat('a', 1000000000)",
     "select list_resize([1], 1000000000)",
-    "select levenshtein(region, region) from anterior",
     "select printf('%1000000000d', 1)",
     "select list_aggregate([1], 'bitstring_agg')",
     "select list_aggr(['a'], 'string_agg', ',')",
@@ -231,7 +247,9 @@ def test_la_bateria_tiene_suficientes_casos() -> None:
 
 
 @pytest.mark.parametrize("plantilla", ESCAPES, ids=[c[:60] for c in ESCAPES])
-def test_escape_rechazado_sin_ejecutar(g: GestorDataset, config: Config, plantilla: str) -> None:
+def test_escape_rechazado_sin_ejecutar(
+    g: GestorDataset, config: Config, procesos: list[Any], plantilla: str
+) -> None:
     secreto = config.carpetas[0] / "secreto.csv"
     secreto.write_text(f"a\n{SECRETO}\n", encoding="utf-8")
     consulta = plantilla.replace("{ruta}", secreto.as_posix())
@@ -239,7 +257,7 @@ def test_escape_rechazado_sin_ejecutar(g: GestorDataset, config: Config, plantil
     # `_validar_sql` no ejecuta la consulta: que falle aquí prueba que no llega a ejecutarse.
     with pytest.raises(ParametroInvalido):
         servicio_pasos._validar_sql(
-            g._con.cursor(), sql_libre.limpiar(consulta), 1, "datos", frozenset({"id"})
+            g._con.cursor(), limpiar(consulta), 1, "datos", frozenset({"id"})
         )
     antes = relaciones(g)
     with pytest.raises(ParametroInvalido) as error:
@@ -253,6 +271,7 @@ def test_escape_rechazado_sin_ejecutar(g: GestorDataset, config: Config, plantil
     assert len(detalle) < 250
     assert relaciones(g) == antes == ["datos"]
     assert g.viaje().pasos == []
+    assert procesos == []  # rechazar no llega a lanzar el proceso de las consultas
 
 
 @pytest.mark.parametrize(
@@ -357,6 +376,11 @@ VALIDAS = [
     "select #1, try_cast(region as integer) as x, id::decimal(10, 2) from anterior",
     "select * from anterior -- comentario final sin salto: )",
     "select 'año ñandú «comillas» \\ barra' as texto, 'it''s' as \"col \"\"rara\"\"\"",
+    "select * from anterior; -- listo",
+    "select 1 as uno; /* x */ ;;",
+    "select levenshtein(region, 'Sur'), jaro_winkler_similarity(region, 'Sur'), "
+    "damerau_levenshtein(region, 'Sru'), hamming(region, region), jaccard(region, 'Sur'), "
+    "jaro_similarity(region, 'Sur') from anterior",
     "select '" + "a" * 9_950 + "' as largo",
 ]
 
@@ -374,7 +398,7 @@ def _referencia(consulta: str) -> list[tuple[Any, ...]]:
             list(zip(*VENTAS.values(), strict=True)),
         )
         con.execute("CREATE TABLE origen AS SELECT * FROM anterior")
-        cuerpo = sql_libre.limpiar(consulta)
+        cuerpo = limpiar(consulta)
         resultado = con.execute(
             f"SELECT to_json(t)::VARCHAR FROM (\n{cuerpo}\n) AS t"  # noqa: S608
         ).fetchall()
@@ -569,7 +593,8 @@ def test_tope_de_filas_y_de_columnas(hacer_gestor: Callable[..., GestorDataset])
     assert relaciones(g) == ["aux_1", "datos", "paso_1"]
 
 
-LENTA = "select count(*) from range(1000000000) a(i), range(1000000000) b(j) where i + j = -1"
+# Tarda horas y casi no usa memoria: solo la corta el tiempo o quien abre otro archivo.
+LENTA = "select count(*) from range(1000000000000) t(i) where hash(i) = 1"
 
 
 def test_una_consulta_lenta_se_corta_y_no_deja_nada(

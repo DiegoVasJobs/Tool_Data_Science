@@ -6,8 +6,10 @@ que una función nueva de otra versión queda fuera hasta revisarla. No se agreg
 - ejecutan SQL o leen archivos, cambian el estado o escriben en registros;
 - ejecutan otra función por su nombre (`list_aggregate`, `array_aggr`): saltarían esta lista;
 - leen un tipo escrito como texto (`from_json`, `json_transform`): permiten tamaños fijos;
-- arman un valor enorme o tardan sin poder cortarse (`repeat`, `list_resize`, `levenshtein`,
-  `format`, `approx_top_k`, `reservoir_quantile`, `bitstring_agg`, `equi_width_bins`, ...).
+- arman un valor enorme a partir de un número escrito (`repeat`, `range` como lista,
+  `list_resize`, `format`, `to_base`, `bitstring_agg`, `equi_width_bins`, ...).
+La consulta corre en un proceso aparte con tope de memoria que se puede matar, así que una función
+lenta o que crece ya no deja ocupada la herramienta: esta lista no es la única barrera.
 `lpad` y `rpad` además exigen un largo escrito como número (lo comprueba `sql_libre`).
 """
 
@@ -42,7 +44,8 @@ _TEXTO = _nombres("""
     split str_split string_split string_to_array str_split_regex string_split_regex
     array_to_string strip_accents nfc_normalize ascii ord unicode chr like_escape
     not_like_escape ilike_escape not_ilike_escape url_encode url_decode to_base64 base64
-    from_base64 encode decode md5 md5_number sha1 sha256 hash
+    from_base64 encode decode md5 md5_number sha1 sha256 hash levenshtein damerau_levenshtein
+    hamming jaro_similarity jaro_winkler_similarity jaccard
 """)
 
 _REGEXP = _nombres("""

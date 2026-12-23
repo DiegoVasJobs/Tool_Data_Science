@@ -248,6 +248,15 @@ def test_el_script_de_un_paso_sql_da_lo_mismo_que_la_herramienta(
     texto = g.script(None).contenido
     assert 'CREATE TABLE "paso_2" AS ' in texto.replace("'\n    '", "")
     assert "# Paso 2: Consulta SQL: -- comentario inicial" in texto
+    assert (
+        "# Contiene 3 consultas SQL escritas a mano (pasos 2, 3 y 4): revíselas antes de "
+        "ejecutarlo." in texto
+    )
+    assert "'autoload_known_extensions': False" in texto
+    uno = g.script(2).contenido
+    assert "# Contiene 1 consulta SQL escrita a mano (paso 2): revísela antes" in uno
+    sin_sql = g.script(1).contenido
+    assert "consulta SQL" not in sin_sql and "autoload_known_extensions" not in sin_sql
 
 
 # --- cada formato de origen ------------------------------------------------------------------

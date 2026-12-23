@@ -210,15 +210,18 @@ Cancelación (P-1b): las rutas `GET /api/dataset/filas`, `/perfil` y `/grafico` 
 
 `_crear_paso` con `PasoSQL` llama a `servicios.pasos.crear_sql` (con el cursor registrado en el `Corte`):
 
-1. `sql_libre.limpiar` (quita el `;` final; rechaza caracteres de control y consultas vacías).
+1. `duckdb.tokenize` y `sql_libre.limpiar` (corta desde el primer `;` de la tanda final de `;` y comentarios; rechaza caracteres de control y consultas vacías).
 2. `extract_statements`: un solo `SELECT` (no ejecuta nada).
-3. `json_serialize_sql` y `sql_libre.validar`: recorre todo el árbol sin recursión. Tablas: solo `anterior`, `origen`, `paso_k` o un `WITH` visible en ese punto. Tipos de nodo y clases de expresión: solo los conocidos. Funciones y operadores: solo los de `funciones_sql.py`; `lpad` y `rpad` con largo escrito como número de 0 a 10.000. Sin esquema ni catálogo, sin parámetros, sin `SHOW`. Las palabras sin paréntesis que DuckDB resuelve como función de sesión (`current_user`, `user`, `current_schema`…) se rechazan salvo que exista una columna con ese nombre.
-4. `envolver` y `misma_consulta`: el árbol de la subconsulta del texto final tiene que ser el validado.
-5. `DESCRIBE`, `sql_del_resultado` (nombres por posición y conversión de tipos), `CREATE TABLE aux_n AS … LIMIT max_filas_union + 1` y `CREATE VIEW paso_n`.
+3. `json_serialize_sql` y `sql_libre.validar`: recorre todo el árbol sin recursión y devuelve las relaciones que se leen. Tablas: solo `anterior`, `origen`, `paso_k` o un `WITH` visible en ese punto. Tipos de nodo y clases de expresión: solo los conocidos. Funciones y operadores: solo los de `funciones_sql.py`; `lpad` y `rpad` con largo escrito como número de 0 a 10.000. Sin esquema ni catálogo, sin parámetros, sin `SHOW`. Las palabras sin paréntesis que DuckDB resuelve como función de sesión (`current_user`, `user`, `current_schema`…) se rechazan salvo que exista una columna con ese nombre.
+4. `envolver` y `misma_consulta`: el árbol de la subconsulta del texto final tiene que ser el validado. Hasta aquí no se planifica nada.
+5. `_exportar_entrada`: cada relación que se lee va a un archivo Arrow (con el orden con el que la ve la persona); `datos` y la relación anterior, si no se leen, van vacías.
+6. `aislado.ProcesoSql`: lanza `proceso_sql.py`, le pone el tope y le manda el pedido. El hijo crea las vistas con sus tipos, bloquea la conexión, hace `DESCRIBE` y responde las columnas.
+7. El principal arma el `SELECT` con `sql_del_resultado` (la misma función que usa el script) y el hijo lo ejecuta y escribe el resultado, contando filas y revisando el largo de las celdas.
+8. `_cargar_resultado`: `CREATE TABLE aux_n` desde el archivo y `CREATE VIEW paso_n`. La carpeta se borra siempre.
 
 Los errores de DuckDB se traducen con `sql_libre.traducir_error`, que solo cita nombres que están en la consulta. En el orden por defecto (tabla y exportación), un paso SQL anula el orden total que exige una unión anterior: su tabla ya tiene un orden fijo.
 
-Lo que la validación no cubre: el coste de calcular. Un texto que crece al concatenarse o reemplazarse muchas veces (`replace` anidados) puede no responder al corte durante mucho tiempo. La conexión bloqueada impide en cualquier caso leer o escribir archivos.
+El coste de calcular lo acotan el proceso aparte (tope de memoria y muerte al vencer el tiempo) y los topes de filas, columnas, celda y disco. Si el hijo muere sin responder, la frase es «La consulta necesitó demasiada memoria o no se pudo completar…».
 
 ### 2.7 Unir con otro archivo
 
@@ -484,6 +487,17 @@ Corte de un trabajo largo desde otro hilo.
 
 Lección: E-025 (un trabajo caro dentro de un candado no se puede cancelar; la interrupción se pierde si la consulta no empezó).
 
+### 3.9b `app/motor/aislado.py` y `proceso_sql.py` (ADR 0007)
+
+| Elemento | Qué hace |
+|---|---|
+| `ProcesoSql(carpeta, tope_memoria)` | Administrador de contexto: lanza el hijo con `python -I`, entorno mínimo y sin ventana; al salir lo mata y espera. `pedir(pedido, corte)` manda una línea JSON y espera la respuesta mirando el `Corte` |
+| `_job_de_windows` | Job Object: tope de memoria, un solo proceso y muerte al cerrar el job |
+| `_ejecutable_y_entorno` | En un entorno virtual de Windows llama al intérprete base (`__PYVENV_LAUNCHER__`), para limitar el proceso que trabaja |
+| `memoria_del_hijo`, `bytes_de`, `MARGEN_PROCESO` | `memory_limit` del hijo (la mitad de lo configurado) y tope del proceso (+1 GiB en Windows, +3 GiB en Linux) |
+| `SinAislamiento`, `ProcesoMuerto` | No se pudo poner el tope; el hijo terminó sin responder |
+| `proceso_sql.py` | Script autónomo (solo biblioteca estándar, DuckDB y pyarrow). En Linux se pone `RLIMIT_DATA` |
+
 ### 3.10 `app/dominio/nombres.py`
 
 | Elemento | Hace |
@@ -571,6 +585,7 @@ Funciones puras sobre el texto y el árbol de una consulta escrita a mano.
 | `comprobar_sentencias` | Un solo `SELECT`; frase propia para `PIVOT` sin `IN` |
 | `validar(nodo, permitidos, columnas)` | Recorre el árbol con una pila; cada nodo lleva los `WITH` visibles |
 | `misma_consulta` | Lo ejecutado contiene exactamente lo validado |
+| `comprobar_caracteres` | Caracteres de control; va antes de separar en símbolos |
 | `sql_del_resultado` | `SELECT` que guarda el resultado, con nombres sin repetir (`_1`, `_2`) y tipos que la herramienta maneja |
 | `traducir_error` | Frase para un error de DuckDB |
 
@@ -598,7 +613,7 @@ Arma el texto del script de Python que repite el viaje. Función pura: no lee ar
 | `FuenteArchivo` | `ruta`, `formato` (ya el real), `tabla` |
 | `FuenteBD` | `esquema`, `tabla`, `limite` (`None`: toda la tabla) |
 | `Fuente` | `FuenteArchivo` o `FuenteBD` |
-| `PasoDeScript` | `info` (`InfoPaso`), `union` (`FuenteArchivo` o `None`), `columnas_derecha` |
+| `PasoDeScript` | `info` (`InfoPaso`), `union` (`FuenteArchivo` o `None`), `columnas_derecha`, `sql` (paso SQL: el `SELECT` ejecutado) |
 | `_Constantes` | Acumula las constantes del encabezado: `agregar(nombre, valor, explicacion)` devuelve el nombre |
 
 **Funciones**
@@ -611,7 +626,7 @@ Arma el texto del script de Python que repite el viaje. Función pura: no lee ar
 | `_carga_de_bd(destino, fuente, constantes)` | Línea `leer_tabla_de_bd(...)` con `ESQUEMA`, `TABLA`, `LIMITE_FILAS` como constantes |
 | `_nombre_del_script(origen)` | `viaje_<nombre saneado>.py` |
 | `_fuentes(origen_fuente, pasos)` | Origen más los archivos de las uniones |
-| `generar(origen, fuente, pasos, hasta)` | Arma el script: encabezado, constantes, ayudas, origen, un `CREATE VIEW` por paso con `pasos.sql_de` (el mismo SQL de la herramienta; un paso SQL es un `CREATE TABLE` con el `SELECT` que se ejecutó, campo `PasoDeScript.sql`) y la escritura del resultado en `resultado_paso_N.csv` (o `resultado_origen.csv`). Lanza `ParametroInvalido` si un paso no se puede escribir; `ValueError` si falta el archivo de una unión |
+| `generar(origen, fuente, pasos, hasta)` | Arma el script: encabezado, constantes, ayudas, origen, un `CREATE VIEW` por paso con `pasos.sql_de` (el mismo SQL de la herramienta; un paso SQL es un `CREATE TABLE` con el `SELECT` que se ejecutó, campo `PasoDeScript.sql`) y la escritura del resultado en `resultado_paso_N.csv` (o `resultado_origen.csv`). Lanza `ParametroInvalido` si un paso no se puede escribir; `ValueError` si falta el archivo de una unión. Con pasos SQL, el encabezado avisa cuántos son y en qué pasos, y la conexión no instala ni carga extensiones sola |
 | `_requisitos(formatos, fuente)` | Texto de requisitos extra (`pyarrow`, `sqlalchemy`, acceso a internet para las extensiones de DuckDB) |
 
 Por qué existe la conexión del script a la base solo por variable de entorno: la URL puede llevar la contraseña y el script se comparte. La URL de ejemplo del encabezado se escribe partida para no activar el hook de pre-commit (E-001).
@@ -787,7 +802,7 @@ Apoyo de los pasos (ADR 0005).
 | Elemento | Qué hace |
 |---|---|
 | `MSG_UNION_MULTIPLICA` | «La unión multiplica las filas: revise las columnas de unión.» |
-| `crear_sql(...)`, `_validar_sql`, `_arbol`, `MAX_COLUMNAS_SQL` = 1000 | Paso SQL (ver 2.6b) |
+| `crear_sql(...)`, `_validar_sql`, `_exportar_entrada`, `_cargar_resultado`, `limpiar_sql`, `MAX_COLUMNAS_SQL` = 1000, `MAX_CARACTERES_CELDA` = 1.000.000 | Paso SQL (ver 2.6b) |
 | `describir(cursor, relacion)` | `DESCRIBE` de una tabla o vista como `list[Columna]` |
 | `contar(cursor, relacion)` | `SELECT count(*)` |
 | `comprobar_union(cursor, sql, maximo)` | Cuenta con `LIMIT maximo + 1` sin calcular la unión entera; si pasa de `maximo`, `ParametroInvalido(MSG_UNION_MULTIPLICA)` |

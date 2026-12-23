@@ -162,6 +162,7 @@ class GestorDataset:
         vaciar_temporal(config)
         base_archivo.limpiar_desechable(config)
         servicio_pasos.limpiar_union(config)
+        servicio_pasos.limpiar_sql(config)
         servicio_exportar.limpiar_exportar(config)
 
     # --- abrir y cerrar ---------------------------------------------------------------------
@@ -467,6 +468,15 @@ class GestorDataset:
             return f"ORDER BY {self._desempate(relacion, info)}"
         return ""
 
+    def _orden_para_consulta(self, relacion: str) -> str:
+        """ORDER BY con el que una consulta SQL recibe las filas: el que ve la persona. `datos` ya
+        se recorre en su orden."""
+        if relacion == "datos":
+            return ""
+        with self._estado:
+            esquema = self._pasos[int(relacion.removeprefix("paso_")) - 1].esquema
+        return self._orden_por_defecto(relacion, esquema)
+
     def _union_sin_orden(self, relacion: str) -> bool:
         """True si las filas de `relacion` (`paso_N`) vienen de una unión sin un paso SQL después:
         el paso SQL guarda una tabla, que ya tiene un orden estable (el de su ORDER BY)."""
@@ -766,6 +776,7 @@ class GestorDataset:
             if isinstance(paso, PasoSQL):
                 assert aux is not None
                 sql = servicio_pasos.crear_sql(
+                    self.config,
                     cursor,
                     paso,
                     n,
@@ -773,7 +784,8 @@ class GestorDataset:
                     leibles,
                     aux,
                     vista,
-                    self.config.max_filas_union,
+                    self._orden_para_consulta,
+                    construccion,
                 )
             else:
                 assert sql is not None

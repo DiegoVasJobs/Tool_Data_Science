@@ -88,10 +88,11 @@ La prueba de junction de `tests/test_archivos.py` solo corre en Windows. Los dat
 ## Consultas SQL (Fase 7, ADR 0007)
 
 - Paso `{"tipo": "sql", "consulta": "..."}` (hasta 10.000 caracteres). Puede leer `anterior`, `origen` y `paso_1`…`paso_{n-1}`.
-- `dominio/sql_libre.py` valida el árbol de `json_serialize_sql` con listas de lo permitido (tablas, tipos de nodo, funciones de `dominio/funciones_sql.py`). `servicios/pasos.py::crear_sql` comprueba que el texto final (`WITH anterior AS (…), origen AS (…) SELECT * FROM (<consulta>)`) contenga el mismo árbol, ejecuta, guarda el resultado en `aux_N` y crea `paso_N` como vista sobre ella.
-- Topes: `TDS_MAX_FILAS_UNION` filas, 1.000 columnas y `TDS_SEGUNDOS_PASO`. Listas, estructuras, mapas, intervalos, binarios y otros tipos quedan como texto; `HUGEINT` (suma de enteros) pasa a `BIGINT`; una fecha con zona horaria pasa a fecha sin zona.
+- `dominio/sql_libre.py` valida el árbol de `json_serialize_sql` con listas de lo permitido (tablas, tipos de nodo, funciones de `dominio/funciones_sql.py`). `servicios/pasos.py::crear_sql` comprueba que el texto final (`WITH anterior AS (…), origen AS (…) SELECT * FROM (<consulta>)`) contenga el mismo árbol. Guarda el resultado en `aux_N` y crea `paso_N` como vista sobre ella.
+- La consulta se planifica y ejecuta en un proceso aparte (`motor/aislado.py` lanza `motor/proceso_sql.py`) con tope de memoria del sistema, que se mata al vencer el tiempo o al cancelar. Las filas van y vuelven en archivos Arrow de `<carpeta temporal>_sql/`, que se borra al terminar y al iniciar.
+- Topes: `TDS_MAX_FILAS_UNION` filas, 1.000 columnas y `TDS_SEGUNDOS_PASO`. Listas, estructuras, mapas, intervalos, binarios y otros tipos quedan como texto; `HUGEINT` (suma de enteros) pasa a `BIGINT`; una fecha con zona horaria pasa a fecha sin zona; una celda no puede pasar de 1.000.000 de caracteres.
 - No se aceptan: funciones con punto (`columna.upper()`), listas de tamaño fijo (`INTEGER[3]`), parámetros, `SHOW`, `DESCRIBE`, `SUMMARIZE` ni `PIVOT` sin `IN`.
-- Agregar una función a la lista exige revisarla: que no lea configuración ni catálogos, que no ejecute otra función por su nombre y que se pueda cortar. Pruebas: `test_sql_libre.py` y `test_paso_sql.py`; al actualizar DuckDB hay que volver a correrlas.
+- Agregar una función a la lista exige revisarla: que no lea configuración ni catálogos, que no ejecute otra función por su nombre y que no reserve memoria según un número escrito. Pruebas: `test_sql_libre.py` y `test_paso_sql.py`; al actualizar DuckDB hay que volver a correrlas.
 
 ## Exportar (Fase 5)
 

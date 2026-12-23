@@ -26,7 +26,6 @@ Decisiones de comportamiento:
 import re
 
 from app.dominio.sql import ident, literal, mostrar, mostrar_numero
-from app.dominio.sql_libre import envolver, limpiar
 from app.errores import ParametroInvalido
 from app.esquemas import (
     Columna,
@@ -475,8 +474,8 @@ def sql_de(paso: Paso, origen: str, columnas: list[Columna], derecha: Derecha | 
     if isinstance(paso, PasoAgrupar):
         return _agrupar(paso, origen, columnas)
     if isinstance(paso, PasoSQL):
-        # La consulta ya se validó al agregar el paso (`servicios.pasos.crear_sql`).
-        return envolver(limpiar(paso.consulta), _origen(origen))
+        # Este SQL no se arma aquí: `servicios.pasos.crear_sql` lo valida y lo ejecuta aparte.
+        raise ValueError("Un paso SQL no tiene un SELECT armado por este módulo.")
     return _unir(paso, origen, columnas, derecha)
 
 

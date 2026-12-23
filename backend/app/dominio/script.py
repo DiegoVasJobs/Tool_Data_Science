@@ -280,6 +280,33 @@ def _nombre_del_script(origen: InfoDataset) -> str:
     return f"viaje_{sanear(sin_extension(origen.nombre, _EXTENSIONES))}.py"
 
 
+def _aviso_sql(pasos: list[PasoDeScript]) -> list[str]:
+    """Aviso del encabezado: el script puede venir de una sesión ajena."""
+    numeros = [str(n) for n, p in enumerate(pasos, start=1) if isinstance(p.info.paso, PasoSQL)]
+    if not numeros:
+        return []
+    if len(numeros) == 1:
+        que, donde, verbo = "1 consulta SQL escrita a mano", f"paso {numeros[0]}", "revísela"
+    else:
+        que = f"{len(numeros)} consultas SQL escritas a mano"
+        donde = f"pasos {', '.join(numeros[:-1])} y {numeros[-1]}"
+        verbo = "revíselas"
+    return [f"# Contiene {que} ({donde}): {verbo} antes de ejecutarlo."]
+
+
+def _conexion_del_script(con_sql: bool) -> list[str]:
+    """Con consultas escritas a mano, DuckDB no instala ni carga extensiones por su cuenta (las
+    que el script necesita se instalan y cargan de forma explícita)."""
+    if not con_sql:
+        return ["con = duckdb.connect()  # base de datos en memoria"]
+    return [
+        "# Base en memoria que no instala ni carga extensiones por su cuenta.",
+        "con = duckdb.connect(",
+        "    config={'autoinstall_known_extensions': False, 'autoload_known_extensions': False}",
+        ")",
+    ]
+
+
 def _fuentes(origen_fuente: Fuente, pasos: list[PasoDeScript]) -> list[Fuente]:
     return [origen_fuente] + [p.union for p in pasos if p.union is not None]
 
@@ -370,6 +397,7 @@ def generar(
         else "# Solo el origen: sin pasos.",
         "# Cada paso lee el anterior (vista o tabla de DuckDB) y `datos` es el origen.",
         "# Ningún paso modifica los archivos de entrada.",
+        *_aviso_sql(pasos),
         *(_AVISO_RUTAS if formatos else []),
         "# Requisitos: Python 3.11 o más nuevo y `pip install duckdb`"
         + _requisitos(formatos, fuente),
@@ -404,7 +432,7 @@ def generar(
             "# Un carácter que la consola no admite se reemplaza en vez de detener el script.",
             "sys.stdout.reconfigure(errors='replace')",
             "",
-            "con = duckdb.connect()  # base de datos en memoria",
+            *_conexion_del_script(bool(_aviso_sql(pasos))),
             "",
             *cuerpo,
             "",

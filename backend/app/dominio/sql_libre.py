@@ -40,10 +40,12 @@ MSG_TAMANO_FIJO = "No se permiten listas de tamaño fijo: use una lista sin tama
 MSG_DISTINTA = "La consulta no se pudo comprobar. Revise paréntesis, comillas y comentarios."
 MSG_GENERAL = "La consulta no es válida. Revise nombres de columnas, tipos y funciones."
 MSG_SINTAXIS = "Error de sintaxis en la consulta."
+MSG_NUMERO_GRANDE = (
+    "Un número del resultado es demasiado grande. Conviértalo a DOUBLE en la consulta."
+)
 
 _MINUSCULAS = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 _SOLO_COMENTARIOS = re.compile(r"(?:\s|--[^\n]*|/\*.*?\*/)*", re.DOTALL)
-_PUNTO_Y_COMA_FINAL = re.compile(r";\s*\Z")
 _RELACION_ANTERIOR = re.compile(r"datos|paso_[0-9]{1,3}")
 # Nombres sin paréntesis que DuckDB resuelve como función de la sesión si no hay esa columna.
 _PALABRAS_DE_SESION = frozenset(
@@ -106,16 +108,34 @@ def _rechazar(mensaje: str = MSG_NO_PERMITIDA) -> NoReturn:
 # --- texto -----------------------------------------------------------------------------------
 
 
-def limpiar(consulta: str) -> str:
-    """La consulta sin los espacios del final ni un «;» final. Rechaza los caracteres de control
-    (salvo tabulación y saltos de línea) y una consulta vacía o con solo comentarios."""
+def comprobar_caracteres(consulta: str) -> None:
+    """Rechaza los caracteres de control (salvo tabulación y saltos de línea) y los que no se
+    pueden codificar. Va antes de separar la consulta en símbolos."""
     if any((ord(c) < 32 and c not in "\t\n\r") or ord(c) == 127 for c in consulta):
         _rechazar(MSG_CARACTERES)
     try:
         consulta.encode("utf-8")
     except UnicodeEncodeError:
         _rechazar(MSG_CARACTERES)
-    limpia = _PUNTO_Y_COMA_FINAL.sub("", consulta).rstrip()
+
+
+def limpiar(consulta: str, simbolos: list[tuple[int, bool]]) -> str:
+    """La consulta sin la tanda final de «;» y comentarios (desde el primer «;» de esa tanda) ni
+    espacios al final. Rechaza una consulta vacía o con solo comentarios.
+
+    `simbolos` son los de DuckDB: (posición en bytes de UTF-8, es un comentario). Así un «;» o un
+    «--» dentro de un texto no se confunden con los de la consulta.
+    """
+    comprobar_caracteres(consulta)
+    datos = consulta.encode("utf-8")
+    corte = None
+    for posicion, comentario in reversed(simbolos):
+        if comentario:
+            continue
+        if datos[posicion : posicion + 1] != b";":
+            break
+        corte = posicion
+    limpia = (consulta if corte is None else datos[:corte].decode("utf-8")).rstrip()
     if _SOLO_COMENTARIOS.fullmatch(limpia):
         _rechazar(MSG_VACIA)
     return limpia
@@ -152,14 +172,18 @@ def comprobar_sentencias(tipos: list[str], consulta: str) -> None:
 
 def validar(
     nodo: dict[str, Any], permitidos: list[str], columnas: frozenset[str] = frozenset()
-) -> None:
+) -> frozenset[str]:
     """Valida el árbol de una consulta (el `node` de `json_serialize_sql`).
 
     `permitidos` son los nombres de tabla que puede leer; `columnas`, las columnas de esas tablas
     (para distinguir una columna llamada `user` de la función de la sesión). Recorre todo el árbol
     sin recursión; cada nodo lleva los nombres de `WITH` visibles en ese punto.
+
+    Devuelve los nombres permitidos que la consulta lee de verdad, en minúsculas.
     """
-    _Validador(permitidos, columnas).recorrer(nodo)
+    validador = _Validador(permitidos, columnas)
+    validador.recorrer(nodo)
+    return frozenset(validador.usados)
 
 
 class _Validador:
@@ -167,6 +191,7 @@ class _Validador:
         self.permitidos = permitidos
         self.nombres = frozenset(_clave(p) for p in permitidos)
         self.columnas = frozenset(_clave(c) for c in columnas)
+        self.usados: set[str] = set()
         # (valor, contexto: "consulta", "tabla" u "otro", nombres de WITH visibles)
         self.pendientes: list[tuple[Any, str, frozenset[str]]] = []
 
@@ -247,6 +272,8 @@ class _Validador:
                     f"No existe la tabla «{mostrar(nombre)}». Puede leer: "
                     f"{', '.join(self.permitidos)}."
                 )
+            if _clave(nombre) in self.nombres:
+                self.usados.add(_clave(nombre))
         elif tipo == "TABLE_FUNCTION":
             funcion = tabla.get("function")
             if not isinstance(funcion, dict) or funcion.get("class") != "FUNCTION":
@@ -452,10 +479,16 @@ MSG_CONVERSION = (
 MSG_DESBORDE = "Un cálculo da un número fuera de rango. Convierta a DOUBLE antes de calcular."
 
 
+# Un entero de más de 64 bits (por ejemplo, una suma muy grande) no cabe en el resultado.
+_NO_CABE = re.compile(r"\A[A-Za-z ]+Error: Type U?INT128 [^\n]*destination type U?INT64")
+
+
 def traducir_error(clase: str, mensaje: str, consulta: str) -> str:
     """Frase para un error de DuckDB. `clase` es el nombre de la excepción. Solo cita un nombre si
     aparece en la consulta de la persona (así no salen nombres internos, rutas ni datos)."""
     escrito = consulta.casefold()
+    if _NO_CABE.match(mensaje):
+        return MSG_NUMERO_GRANDE
     encontrado = _SINTAXIS.match(mensaje)
     if encontrado:
         cerca = encontrado.group(1)

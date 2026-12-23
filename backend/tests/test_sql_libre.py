@@ -25,13 +25,20 @@ json_serialize_sql json_deserialize_sql json_serialize_plan from_json from_json_
 json_transform json_transform_strict write_log parse_duckdb_log_message sleep_ms combine finalize
 to_aggregate_state create_sort_key cast_to_type replace_type remap_struct make_type error
 list_aggregate list_aggr array_aggregate array_aggr aggregate range generate_series repeat
-list_resize array_resize bitstring bitstring_agg levenshtein damerau_levenshtein editdist3
-jaro_similarity jaro_winkler_similarity jaccard format printf bar factorial to_base approx_top_k
+list_resize array_resize bitstring bitstring_agg editdist3 format printf bar factorial to_base
+approx_top_k
 reservoir_quantile equi_width_bins combine_aggr enum_range query query_table
 json_execute_serialized_sql read_csv read_text read_blob glob
 """.split()
 # No aparecen en `duckdb_functions()`: se escriben con OVER o son sintaxis.
 SIN_FICHA = VENTANA | {"unnest"}
+
+
+def limpiar(consulta: str) -> str:
+    """Como lo hace el servicio: los símbolos salen de DuckDB."""
+    sql_libre.comprobar_caracteres(consulta)
+    simbolos = [(int(p), t == duckdb.token_type.comment) for p, t in duckdb.tokenize(consulta)]
+    return sql_libre.limpiar(consulta, simbolos)
 
 
 def arbol(consulta: str) -> dict[str, Any]:
@@ -64,13 +71,21 @@ def test_ninguna_funcion_prohibida_esta_en_la_lista() -> None:
         ("select 1", "select 1"),
         ("select 1  \n\t ", "select 1"),
         ("select 1 ;  ", "select 1"),
-        ("select 1;;", "select 1;"),
+        ("select 1;;", "select 1"),
         ("select 'a;' -- fin", "select 'a;' -- fin"),
+        ("select 1; -- listo", "select 1"),
+        ("select 1; /* x */", "select 1"),
+        ("select 1; /* x */ ; -- y\n ;", "select 1"),
+        ("select * from anterior;\n-- fin", "select * from anterior"),
+        ("select 'año; --x' ; -- ñandú", "select 'año; --x'"),
+        ("select '; --x'", "select '; --x'"),
+        ("select 1 -- a; b", "select 1 -- a; b"),
+        ("select 1; select 2; -- z", "select 1; select 2"),
         ("\tselect\r\n1", "\tselect\r\n1"),
     ],
 )
 def test_limpiar(consulta: str, esperada: str) -> None:
-    assert sql_libre.limpiar(consulta) == esperada
+    assert limpiar(consulta) == esperada
 
 
 @pytest.mark.parametrize(
@@ -78,14 +93,14 @@ def test_limpiar(consulta: str, esperada: str) -> None:
 )
 def test_limpiar_rechaza_una_consulta_vacia(consulta: str) -> None:
     with pytest.raises(ParametroInvalido) as error:
-        sql_libre.limpiar(consulta)
+        limpiar(consulta)
     assert error.value.detalle == sql_libre.MSG_VACIA
 
 
 @pytest.mark.parametrize("caracter", ["\x00", "\x01", "\x08", "\x0b", "\x1b", "\x7f", "\ud800"])
 def test_limpiar_rechaza_los_caracteres_de_control(caracter: str) -> None:
     with pytest.raises(ParametroInvalido) as error:
-        sql_libre.limpiar(f"select '{caracter}'")
+        limpiar(f"select '{caracter}'")
     assert error.value.detalle == sql_libre.MSG_CARACTERES
 
 
@@ -133,6 +148,20 @@ def test_validar_respeta_el_alcance_de_with(consulta: str) -> None:
 def test_validar_un_with_no_autoriza_su_nombre_fuera_de_su_alcance(consulta: str) -> None:
     with pytest.raises(ParametroInvalido, match="No existe la tabla"):
         sql_libre.validar(arbol(consulta), ["anterior", "origen"])
+
+
+@pytest.mark.parametrize(
+    ("consulta", "usadas"),
+    [
+        ("select 1", set()),
+        ("select * from Anterior", {"anterior"}),
+        ("select * from origen, paso_2 where exists (select 1 from paso_1)",
+         {"origen", "paso_1", "paso_2"}),
+        ("with x as (select * from paso_1) select * from x", {"paso_1"}),
+    ],
+)  # fmt: skip
+def test_validar_devuelve_las_relaciones_que_se_leen(consulta: str, usadas: set[str]) -> None:
+    assert sql_libre.validar(arbol(consulta), sql_libre.nombres_permitidos(3)) == usadas
 
 
 def test_validar_rechaza_un_nodo_que_no_conoce() -> None:
@@ -206,6 +235,13 @@ def test_los_nombres_del_resultado_no_se_repiten_ni_pasan_del_maximo() -> None:
             sql_libre.MSG_CONVERSION,
         ),
         ("OutOfRangeException", "Out of Range Error: Overflow", "x", sql_libre.MSG_DESBORDE),
+        (
+            "ConversionException",
+            "Conversion Error: Type INT128 with value 1 can't be cast because the value is out of "
+            "range for the destination type INT64",
+            "x",
+            sql_libre.MSG_NUMERO_GRANDE,
+        ),
         ("Otra", "Algo en C:/ruta/interna", "x", sql_libre.MSG_GENERAL),
     ],
 )

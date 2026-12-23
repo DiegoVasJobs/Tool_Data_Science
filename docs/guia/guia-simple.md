@@ -270,6 +270,10 @@ Para cada archivo: qué hace y por qué existe, y sus funciones y variables impo
 - `Corte`: guarda las conexiones de una tarea. `interrumpir()` pide a DuckDB que corte la consulta. `cancelar(motivo)` marca la tarea como cancelada. `comprobar()` lanza `CorteSolicitado` si se pidió cortar. `vigilar(segundos, intervalo, cancelado)` arranca un hilo que, al vencer el tiempo o cuando llega el aviso `cancelado` (la persona canceló la descarga), repite la interrupción hasta que la tarea termina. Se repite porque DuckDB ignora una interrupción si la consulta aún no empezó.
 - `CorteSolicitado`: el error que avisa «hay que terminar este trabajo».
 
+**`aislado.py`** y **`proceso_sql.py`**: ejecutan una consulta SQL escrita a mano en un programa aparte.
+- El programa principal le pasa copias de las tablas que la consulta lee y recibe el resultado.
+- Ese programa aparte tiene un máximo de memoria puesto por el sistema operativo. Si la consulta pide más o tarda demasiado, se cierra ese programa y la herramienta sigue funcionando.
+
 ### 4.4 Backend: reglas puras (`backend/app/dominio/`)
 
 Son funciones **puras**: dan el mismo resultado con los mismos datos y no tocan archivos ni bases de datos. Por eso son fáciles de probar.
