@@ -38,6 +38,17 @@ CREDENCIALES.md
 *.XLSX
 *.XLS
 *.PARQUET
+*.FEATHER
+*.ARROW
+*.DB
+*.SQLITE
+*.SQLITE3
+*.DUCKDB
+# JSON por líneas es casi siempre un archivo de datos (el .json no se ignora: lo usan las configuraciones).
+*.jsonl
+*.ndjson
+*.JSONL
+*.NDJSON
 !datos_ejemplo/**
 !backend/tests/fixtures/**
 !frontend/tests/fixtures/**
