@@ -182,6 +182,12 @@ export function FormularioConexion({ alGuardar, alCancelar, refTitulo }: Props) 
     )
   }
 
+  // En el panel lateral con desplazamiento el resultado queda debajo de los botones: se lleva a la vista.
+  const zonaResultado = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (resultado !== null || ocupado !== null) zonaResultado.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [resultado, ocupado])
+
   return (
     <form className="formulario-conexion" onSubmit={(e) => void guardar(e)} noValidate aria-labelledby={`${id}-titulo`}>
       <h3 id={`${id}-titulo`} ref={refTitulo} tabIndex={-1}>
@@ -226,13 +232,19 @@ export function FormularioConexion({ alGuardar, alCancelar, refTitulo }: Props) 
       </div>
       <div className="campo">
         <label htmlFor={`${id}-cifrado`}>Cifrado de la conexión</label>
-        <select id={`${id}-cifrado`} value={cifradoEfectivo} onChange={(e) => setCifrado(e.target.value as Cifrado)}>
+        <select
+          id={`${id}-cifrado`}
+          aria-describedby={`${id}-cifrado-ayuda`}
+          value={cifradoEfectivo} onChange={(e) => setCifrado(e.target.value as Cifrado)}>
           {opcionesCifrado(motor, servidor).map((o) => (
             <option key={o.valor} value={o.valor}>
               {o.texto}
             </option>
           ))}
         </select>
+        <p id={`${id}-cifrado-ayuda`} className="nota">
+          El cifrado protege la contraseña y los datos mientras viajan por la red hasta el servidor.
+        </p>
       </div>
       {/* Región permanente: las notas del cifrado se anuncian al aparecer. */}
       <div role="status">
@@ -265,6 +277,7 @@ export function FormularioConexion({ alGuardar, alCancelar, refTitulo }: Props) 
         </button>
       </div>
       {/* Región permanente: el resultado correcto se anuncia al cambiar su texto; el error tiene su propio role="alert". */}
+      <div ref={zonaResultado}>
       <div role="status">
         {ocupado === 'probando' && <Cargando texto="Probando la conexión…" />}
         {ocupado === 'guardando' && <Cargando texto="Guardando…" />}
@@ -282,6 +295,7 @@ export function FormularioConexion({ alGuardar, alCancelar, refTitulo }: Props) 
           </p>
         </div>
       )}
+      </div>
     </form>
   )
 }

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api/cliente.ts'
 import type { Grafico, InfoArchivo, TipoColumna } from '../api/tipos.ts'
-import { useAnunciarCuando } from '../hooks/useAnunciar.ts'
+import { useAnunciar, useAnunciarCuando } from '../hooks/useAnunciar.ts'
 import { useCarga } from '../hooks/useCarga.ts'
 import { useAnchoVentana } from '../hooks/useAnchoVentana.ts'
 import { usePaleta } from '../hooks/usePaleta.ts'
@@ -28,6 +28,14 @@ const cargarLienzo = () => import('./LienzoEcharts.tsx')
 const LienzoEcharts = lazy(cargarLienzo)
 
 const MAX_FILAS_TABLA = 500
+
+/** Una frase por tipo de gráfico, para quien no conoce el nombre técnico. */
+const EXPLICACION_TIPO: Record<Controles['tipo'], string> = {
+  barras: 'Compara una cantidad entre categorías.',
+  lineas: 'Muestra cómo cambia un valor a lo largo de otra columna, por ejemplo una fecha.',
+  dispersion: 'Cada punto es una fila: sirve para ver si dos columnas numéricas se relacionan.',
+  histograma: 'Cuenta cuántas filas caen en cada tramo de valores de una columna numérica.',
+}
 
 /** `info` describe el paso mostrado (sus columnas); `paso` es el que se pide al servidor (sin valor, el último). */
 export function GraficosVista({ info, paso }: { info: InfoArchivo; paso?: number }) {
@@ -70,7 +78,7 @@ export function GraficosVista({ info, paso }: { info: InfoArchivo; paso?: number
 
   useAnunciarCuando(
     falta === null && carga.datos !== null && !carga.cargando
-      ? `Gráfico listo: ${ETIQUETA_GRAFICO[controles.tipo].toLowerCase()} de ${controles.x}`
+      ? `Gráfico listo: ${tituloGrafico(carga.datos)} (${ETIQUETA_GRAFICO[carga.datos.tipo].toLowerCase()})`
       : null,
   )
 
@@ -89,13 +97,21 @@ export function GraficosVista({ info, paso }: { info: InfoArchivo; paso?: number
       <form className="controles-grafico" onSubmit={(e) => e.preventDefault()} aria-label="Opciones del gráfico">
         <div className="campo">
           <label htmlFor="g-tipo">Tipo de gráfico</label>
-          <select id="g-tipo" value={controles.tipo} onChange={(e) => cambiar({ tipo: e.target.value as Controles['tipo'] })}>
+          <select id="g-tipo" aria-describedby="g-tipo-nota" value={controles.tipo} onChange={(e) => cambiar({ tipo: e.target.value as Controles['tipo'] })}>
             {TIPOS_GRAFICO.map((t) => (
               <option key={t} value={t}>
                 {ETIQUETA_GRAFICO[t]}
               </option>
             ))}
           </select>
+          {/* Las cuatro frases ocupan el mismo lugar (la más larga fija el alto): al cambiar de tipo, el gráfico no se mueve. */}
+          <p id="g-tipo-nota" className="nota nota-apilada">
+            {TIPOS_GRAFICO.map((t) => (
+              <span key={t} data-activa={t === controles.tipo}>
+                {EXPLICACION_TIPO[t]}
+              </span>
+            ))}
+          </p>
         </div>
         {falta === null && (
           <>
@@ -177,13 +193,19 @@ function ResultadoGrafico({
   const tipoX: TipoColumna = info.columnas.find((c) => c.nombre === grafico.x)?.tipo ?? 'texto'
   const opciones = useMemo(() => construirOpciones(grafico, paleta, tipoX, ancho), [grafico, paleta, tipoX, ancho])
   const exportador = useRef<ExportadorGrafico>(null)
+  const anunciar = useAnunciar()
+
+  function alternar() {
+    anunciar(comoTabla ? 'Se muestra el gráfico' : 'Se muestra la tabla')
+    alAlternar()
+  }
 
   return (
     <figure className="figura-grafico" aria-busy={cargando}>
       <div className="figura-cabecera">
         <h3>{tituloGrafico(grafico)}</h3>
         <div className="acciones-figura">
-          <button type="button" className="boton boton-secundario" onClick={alAlternar}>
+          <button type="button" className="boton boton-secundario" onClick={alternar}>
             {comoTabla ? 'Ver gráfico' : 'Ver como tabla'}
           </button>
           {!comoTabla && <BotonesImagen exportador={exportador} nombreBase={info.nombre} tipo={grafico.tipo} />}

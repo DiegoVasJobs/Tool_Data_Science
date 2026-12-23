@@ -166,7 +166,13 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
         >
           Agregar paso
         </button>
-        <button type="button" className="boton boton-secundario" aria-disabled={total === 0 || ocupado} onClick={() => void deshacer()}>
+        <button
+          type="button"
+          className="boton boton-secundario"
+          aria-disabled={total === 0 || ocupado}
+          aria-describedby={total === 0 ? 'ayuda-sin-pasos' : undefined}
+          onClick={() => void deshacer()}
+        >
           Deshacer el último paso
         </button>
         <button
@@ -174,6 +180,7 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
           className="boton boton-secundario"
           ref={botonQuitar}
           aria-disabled={total === 0 || ocupado}
+          aria-describedby={total === 0 ? 'ayuda-sin-pasos' : undefined}
           onClick={() => {
             if (total > 0 && !ocupado) setConfirmando(true)
           }}
@@ -189,6 +196,9 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
           Descargar script de Python
         </button>
       </div>
+      <span id="ayuda-sin-pasos" className="solo-lectores">
+        No hay pasos agregados.
+      </span>
       {descargaScript.ocupado && <Cargando texto="Preparando la descarga…" />}
       {descargaScript.error && <MensajeError error={descargaScript.error} />}
 

@@ -87,6 +87,29 @@ p {
   outline-offset: 2px;
 }
 
+/* Enlace «Ir al contenido»: fuera de la pantalla hasta recibir el foco con el teclado. */
+.enlace-saltar {
+  position: absolute;
+  top: -200px;
+  left: var(--espacio-2);
+  z-index: 10;
+  padding: var(--espacio-2) var(--espacio-4);
+  border: 2px solid var(--acento);
+  border-radius: var(--radio);
+  background: var(--superficie);
+  color: var(--texto);
+  font-weight: 600;
+}
+
+.enlace-saltar:focus {
+  top: var(--espacio-2);
+}
+
+/* El contenido principal recibe el foco solo desde el enlace anterior; no es un control. */
+.principal:focus {
+  outline: none;
+}
+
 .solo-lectores {
   position: absolute;
   width: 1px;
@@ -181,6 +204,10 @@ p {
 .boton[aria-disabled='true'] {
   opacity: 0.5;
   cursor: not-allowed;
+  /* Marca que no depende del color: borde punteado del color del texto. El relleno compensa el borde
+     más grueso para que el botón no cambie de tamaño. */
+  border: 2px dashed currentColor;
+  padding: 0 calc(var(--espacio-4) - 1px);
 }
 
 .boton:not(:disabled):not([aria-disabled='true']):hover {
@@ -308,6 +335,16 @@ label {
 
 .archivo[aria-disabled='true'] {
   cursor: progress;
+}
+
+.archivo[aria-disabled='true']:not([aria-current='true']) {
+  border-style: dashed;
+}
+
+/* Las listas con desplazamiento recortan el anillo de foco: dentro de ellas el anillo va hacia adentro. */
+.lista-archivos :focus-visible,
+.lista-tablas :focus-visible {
+  outline-offset: -3px;
 }
 
 .archivo-nombre {
@@ -702,6 +739,31 @@ input[aria-invalid='true'] {
   color: var(--texto);
 }
 
+/* A 320 px las cuatro pestañas caben sin desplazar la barra. */
+@media (max-width: 359px) {
+  .pestanas {
+    flex-wrap: wrap;
+  }
+
+  .pestana {
+    padding: 0 var(--espacio-2);
+  }
+}
+
+/* Contraste alto de Windows: los colores de borde se reemplazan, así que la pestaña elegida se subraya. */
+@media (forced-colors: active) {
+  .pestana[aria-selected='true'] {
+    border-bottom-color: Highlight;
+    text-decoration: underline;
+    text-decoration-thickness: 3px;
+    text-underline-offset: 6px;
+  }
+
+  .pestana[aria-selected='false'] {
+    border-bottom-color: Canvas;
+  }
+}
+
 /* El contenedor de las pestañas tiene overflow: el anillo va hacia dentro para que no se recorte. */
 .pestana:focus-visible,
 .orden:focus-visible {
@@ -972,6 +1034,8 @@ button.orden {
 .controles-grafico {
   display: flex;
   flex-wrap: wrap;
+  /* Arriba: la nota bajo «Tipo de gráfico» no debe estirar los otros selectores. */
+  align-items: flex-start;
   gap: var(--espacio-3) var(--espacio-4);
   margin-bottom: var(--espacio-4);
 }
@@ -1011,6 +1075,18 @@ button.orden {
   margin-bottom: var(--espacio-3);
   color: var(--texto-secundario);
   font-size: 0.9rem;
+}
+
+.nota-apilada {
+  display: grid;
+}
+
+.nota-apilada > span {
+  grid-area: 1 / 1;
+}
+
+.nota-apilada > span[data-activa='false'] {
+  visibility: hidden;
 }
 
 .figura-cuerpo {

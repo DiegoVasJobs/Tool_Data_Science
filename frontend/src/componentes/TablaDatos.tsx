@@ -82,7 +82,7 @@ export function TablaDatos({ info, paso }: { info: InfoArchivo; paso?: number })
   // La primera carga ya se anunció al abrir el archivo; después se anuncia cada página u orden nuevo.
   useAnunciarCuando(
     cambiada && carga.datos !== null && !carga.cargando
-      ? `Tabla actualizada${columnaOrden ? `, ordenada por ${columnaOrden}` : ''}: filas ${formatearEntero(desde)}–${formatearEntero(hasta)} de ${formatearEntero(total)}`
+      ? `Tabla actualizada${columnaOrden ? `, ordenada por ${columnaOrden} ${direccion === 'desc' ? 'de mayor a menor' : 'de menor a mayor'}` : ''}: filas ${formatearEntero(desde)}–${formatearEntero(hasta)} de ${formatearEntero(total)}`
       : null,
   )
 
@@ -150,11 +150,15 @@ export function TablaDatos({ info, paso }: { info: InfoArchivo; paso?: number })
             </>
           )}
         </p>
+        <span id="ayuda-pagina" className="solo-lectores">
+          {pagina === 0 && pagina >= ultimaPagina ? 'Hay una sola página.' : pagina === 0 ? 'Ya está en la primera página.' : 'Ya está en la última página.'}
+        </span>
         <div className="paginacion-botones">
           <button
             type="button"
             className="boton boton-secundario"
             aria-disabled={pagina === 0}
+            aria-describedby={pagina === 0 ? 'ayuda-pagina' : undefined}
             onClick={() => {
               if (pagina === 0) return
               setPagina(pagina - 1)
@@ -167,6 +171,7 @@ export function TablaDatos({ info, paso }: { info: InfoArchivo; paso?: number })
             type="button"
             className="boton boton-secundario"
             aria-disabled={pagina >= ultimaPagina}
+            aria-describedby={pagina >= ultimaPagina ? 'ayuda-pagina' : undefined}
             onClick={() => {
               if (pagina >= ultimaPagina) return
               setPagina(pagina + 1)

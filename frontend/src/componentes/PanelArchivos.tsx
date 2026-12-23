@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, type ErrorApi } from '../api/cliente.ts'
 import type { Archivo } from '../api/tipos.ts'
+import { useAnunciarCuando } from '../hooks/useAnunciar.ts'
 import { useCarga } from '../hooks/useCarga.ts'
 import { etiquetaTabla, formatearTamano } from '../lib/formato.ts'
 import { Cargando, MensajeError, Vacio } from './Estado.tsx'
@@ -136,6 +137,7 @@ function SelectorHoja({
   const [hoja, setHoja] = useState<string | null>(null)
   const actual = hoja ?? hojas.datos?.[0] ?? ''
   const etiqueta = etiquetaTabla(archivo.formato) ?? 'Hoja'
+  useAnunciarCuando(hojas.datos !== null ? `${etiqueta === 'Hoja' ? 'Hojas' : 'Tablas'} listas: ${hojas.datos.length}` : null)
 
   if (hojas.error) return <MensajeError error={hojas.error} alReintentar={hojas.recargar} />
   if (hojas.datos === null) return <Cargando texto={`Cargando ${etiqueta === 'Hoja' ? 'hojas' : 'tablas'}…`} />
