@@ -70,8 +70,8 @@ MSG_NO_LEYO = (
     "tenga permiso de lectura."
 )
 MSG_SQLSERVER_SIN_VERIFICAR = (
-    "SQL Server no permite verificar el certificado desde esta herramienta: elija «Cifrado sin "
-    "verificar el certificado»."
+    "SQL Server no permite comprobar el certificado desde esta herramienta: elija la opción "
+    "«Cifrada sin comprobar»."
 )
 AVISO_PUEDE_ESCRIBIR = (
     "Este usuario puede modificar la base. La herramienta solo lee, pero conviene usar un usuario "
@@ -178,7 +178,7 @@ _TLS_POSTGRESQL: dict[Cifrado, dict[str, str]] = {
 _LOCK_CERTIFICADOS = threading.Lock()
 MSG_SIN_CERTIFICADOS = (
     "No se pudieron preparar los certificados para cifrar la conexión. Revise que la carpeta de "
-    "datos se pueda escribir, o elija «Cifrada sin comprobar el certificado»."
+    "datos se pueda escribir, o elija «Cifrada sin comprobar»."
 )
 
 

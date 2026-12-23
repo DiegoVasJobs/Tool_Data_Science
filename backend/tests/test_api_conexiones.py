@@ -396,7 +396,7 @@ def test_sql_server_remoto_verificado_da_400_con_una_frase(cliente: TestClient) 
     for ruta in ("/api/conexiones", "/api/conexiones/probar"):
         respuesta = cliente.post(ruta, json=cuerpo)
         assert respuesta.status_code == 400
-        assert "Cifrado sin verificar el certificado" in respuesta.json()["detalle"]
+        assert "Cifrada sin comprobar" in respuesta.json()["detalle"]
     assert cliente.get("/api/conexiones").json() == []
 
 

@@ -345,7 +345,7 @@ def test_sqlserver_sin_verificar_exige_cifrado_y_sin_cifrado_no_lo_exige(
 def test_sqlserver_verificado_remoto_se_rechaza_con_una_frase_clara(
     config: Config, servidor: str
 ) -> None:
-    with pytest.raises(ParametroInvalido, match="Cifrado sin verificar el certificado") as error:
+    with pytest.raises(ParametroInvalido, match="Cifrada sin comprobar") as error:
         args_de("sqlserver", servidor, "verificado", config)
     assert error.value.estado == 400
     assert servidor not in error.value.detalle and "\n" not in error.value.detalle

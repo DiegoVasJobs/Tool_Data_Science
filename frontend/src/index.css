@@ -451,6 +451,11 @@ input[aria-invalid='true'] {
 }
 
 .resultado-aviso,
+.advertencia::before {
+  /* Marca visible además de la palabra «Advertencia:»; los lectores de pantalla no la leen. */
+  content: '⚠ ' / '';
+}
+
 .advertencia {
   padding: var(--espacio-2) var(--espacio-3);
   border: 2px solid var(--borde-control);
@@ -553,9 +558,17 @@ input[aria-invalid='true'] {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--espacio-2);
-  min-height: 24px;
+  /* 44 px para el dedo en celular; 24 px en escritorio (mínimo de WCAG 2.5.8). */
+  min-height: 44px;
   font-weight: 400;
   font-size: 1rem;
+}
+
+@media (min-width: 1024px) {
+  .opcion,
+  .opcion-interna {
+    min-height: 24px;
+  }
 }
 
 .opciones-carga input[type='radio'] {

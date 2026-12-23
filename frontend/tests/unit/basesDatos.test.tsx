@@ -116,9 +116,9 @@ describe('FormularioConexion', () => {
     render(<FormularioConexion alGuardar={() => {}} alCancelar={() => {}} />)
     const selector = screen.getByLabelText('Cifrado de la conexión') as HTMLSelectElement
     expect([...selector.options].map((o) => o.text)).toEqual([
-      'Cifrada y con certificado comprobado (recomendado)',
-      'Cifrada sin comprobar el certificado',
-      'Sin cifrar (solo en redes de confianza)',
+      'Cifrada y comprobada',
+      'Cifrada sin comprobar',
+      'Sin cifrar',
     ])
     expect(selector.value).toBe('verificado')
     fireEvent.change(selector, { target: { value: 'sin_verificar' } })
@@ -169,13 +169,13 @@ describe('FormularioConexion', () => {
   it('"Sin cifrar" con un servidor remoto muestra la advertencia en una región de estado; en este equipo no', () => {
     render(<FormularioConexion alGuardar={() => {}} alCancelar={() => {}} />)
     escribir('Servidor', 'bd.empresa.cl')
-    expect(screen.queryByText(/viajarán sin cifrar/)).toBeNull()
+    expect(screen.queryByText(/pueden viajar sin cifrar/)).toBeNull()
     fireEvent.change(screen.getByLabelText('Cifrado de la conexión'), { target: { value: 'sin_cifrado' } })
-    const aviso = screen.getByText(/La contraseña y los datos viajarán sin cifrar\./)
+    const aviso = screen.getByText(/La contraseña y los datos pueden viajar sin cifrar\./)
     expect(aviso.closest('[role="status"]')).not.toBeNull()
     // En este equipo no se contradice con la nota de que el cifrado no hace falta.
     escribir('Servidor', '127.0.0.1')
-    expect(screen.queryByText(/viajarán sin cifrar/)).toBeNull()
+    expect(screen.queryByText(/pueden viajar sin cifrar/)).toBeNull()
   })
 
   it('valida el servidor: sin espacios, comas ni barras', () => {
@@ -202,6 +202,28 @@ describe('FormularioConexion', () => {
     expect(aviso.closest('[role="status"]')).not.toBeNull()
     expect(screen.getByText('Conexión correcta.')).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('el resultado de la última prueba se borra al editar un campo', async () => {
+    fetchSimulado.mockImplementation(() => Promise.resolve(json({ detalle: 'No se pudo conectar.' }, 502)))
+    render(<FormularioConexion alGuardar={() => {}} alCancelar={() => {}} />)
+    llenar()
+    fireEvent.click(screen.getByRole('button', { name: 'Probar' }))
+    await screen.findByText(/No se pudo conectar/)
+    escribir('Usuario', 'otro')
+    expect(screen.queryByText(/No se pudo conectar/)).toBeNull()
+  })
+
+  it('«recomendada» solo con un servidor remoto, y SQL Server sin cifrar no se contradice', () => {
+    render(<FormularioConexion alGuardar={() => {}} alCancelar={() => {}} />)
+    const selector = () => screen.getByLabelText('Cifrado de la conexión') as HTMLSelectElement
+    expect(selector().options[0].text).toBe('Cifrada y comprobada')
+    escribir('Servidor', 'bd.empresa.cl')
+    expect(selector().options[0].text).toBe('Cifrada y comprobada (recomendada)')
+    fireEvent.change(screen.getByLabelText('Tipo de base de datos'), { target: { value: 'sqlserver' } })
+    fireEvent.change(selector(), { target: { value: 'sin_cifrado' } })
+    expect(screen.queryByText(/la conexión se cifra sin comprobarlo/)).toBeNull()
+    expect(screen.getByText(/pueden viajar sin cifrar/)).toBeTruthy()
   })
 
   it('indica los campos obligatorios y que la contraseña es opcional', () => {
@@ -263,6 +285,13 @@ describe('TablasConexion', () => {
     return alAbrir
   }
 
+  it('«Elegir otra tabla» lleva el foco a la búsqueda', async () => {
+    await mostrar()
+    fireEvent.click(screen.getByRole('button', { name: /ventas/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Elegir otra tabla' }))
+    expect(document.activeElement).toBe(screen.getByLabelText('Buscar tabla'))
+  })
+
   it('busca por texto y avisa cuando no hay coincidencias', async () => {
     await mostrar()
     escribir('Buscar tabla', 'VEN')
@@ -288,7 +317,7 @@ describe('TablasConexion', () => {
     expect(conteo.getAttribute('role')).toBe('status')
   })
 
-  it('al elegir una tabla el foco pasa a las opciones de carga y se anuncia una vez', async () => {
+  it('al elegir una tabla el foco pasa a las opciones de carga, sin un anuncio aparte que lo repita', async () => {
     const anunciar = vi.fn()
     fetchSimulado.mockImplementation(() => Promise.resolve(json(tablas)))
     render(
@@ -301,8 +330,8 @@ describe('TablasConexion', () => {
     const leyenda = screen.getByText('Qué cargar de public.ventas')
     expect(document.activeElement).toBe(leyenda)
     expect(leyenda.getAttribute('tabindex')).toBe('-1')
-    expect(anunciar).toHaveBeenCalledTimes(1)
-    expect(anunciar).toHaveBeenCalledWith('Elegida la tabla public.ventas. Elija qué cargar.')
+    // El foco en la leyenda ya dice qué tabla se eligió: un anuncio más se oiría dos veces.
+    expect(anunciar).not.toHaveBeenCalled()
   })
 
   it('la tabla elegida se indica con aria-pressed y una marca, sin texto "(elegida)"', async () => {

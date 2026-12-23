@@ -245,9 +245,9 @@ def test_sql_server_remoto_verificado_no_se_guarda_ni_se_prueba(
     gestor: GestorConexiones, config: Config, keyring_memoria: KeyringMemoria
 ) -> None:
     remota = nueva(motor="sqlserver", servidor="db.ejemplo.test", cifrado="verificado")
-    with pytest.raises(ParametroInvalido, match="Cifrado sin verificar el certificado"):
+    with pytest.raises(ParametroInvalido, match="Cifrada sin comprobar"):
         gestor.crear(remota)
-    with pytest.raises(ParametroInvalido, match="Cifrado sin verificar el certificado"):
+    with pytest.raises(ParametroInvalido, match="Cifrada sin comprobar"):
         gestor.probar(remota)
     assert not config.archivo_conexiones.exists() and keyring_memoria.guardado == {}
     # Las otras combinaciones sí se guardan.

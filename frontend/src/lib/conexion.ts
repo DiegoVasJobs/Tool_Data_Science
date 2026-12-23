@@ -19,9 +19,9 @@ export const FILAS_MAXIMO = 1_000_000_000
 export type Cifrado = NuevaConexion['cifrado']
 
 export const OPCIONES_CIFRADO: { valor: Cifrado; texto: string }[] = [
-  { valor: 'verificado', texto: 'Cifrada y con certificado comprobado (recomendado)' },
-  { valor: 'sin_verificar', texto: 'Cifrada sin comprobar el certificado' },
-  { valor: 'sin_cifrado', texto: 'Sin cifrar (solo en redes de confianza)' },
+  { valor: 'verificado', texto: 'Cifrada y comprobada' },
+  { valor: 'sin_verificar', texto: 'Cifrada sin comprobar' },
+  { valor: 'sin_cifrado', texto: 'Sin cifrar' },
 ]
 
 const TEXTO_CIFRADO: Record<Cifrado, string> = {
@@ -82,8 +82,9 @@ export function esServidorLocal(servidor: string): boolean {
  * el certificado: con un servidor remoto no se ofrece «con certificado comprobado».
  */
 export function opcionesCifrado(motor: Motor, servidor: string): { valor: Cifrado; texto: string }[] {
-  if (motor === 'sqlserver' && !esServidorLocal(servidor)) return OPCIONES_CIFRADO.filter((o) => o.valor !== 'verificado')
-  return OPCIONES_CIFRADO
+  if (esServidorLocal(servidor)) return OPCIONES_CIFRADO // en este equipo ninguna hace falta: sin «recomendada»
+  if (motor === 'sqlserver') return OPCIONES_CIFRADO.filter((o) => o.valor !== 'verificado')
+  return OPCIONES_CIFRADO.map((o) => (o.valor === 'verificado' ? { ...o, texto: `${o.texto} (recomendada)` } : o))
 }
 
 /** El cifrado elegido si está entre las opciones posibles; si no, la opción cifrada que queda. */

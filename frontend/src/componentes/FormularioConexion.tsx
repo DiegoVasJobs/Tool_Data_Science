@@ -157,6 +157,8 @@ export function FormularioConexion({ alGuardar, alCancelar, refTitulo }: Props) 
           aria-describedby={descritoPor === '' ? undefined : descritoPor}
           onChange={(e) => {
             cambiar(e.target.value)
+            // Con datos nuevos, el resultado de la última prueba ya no vale.
+            setResultado(null)
             // Al corregir un campo, su error deja de valer.
             setErrores((previos) => {
               if (previos[c] === undefined) return previos
@@ -240,12 +242,12 @@ export function FormularioConexion({ alGuardar, alCancelar, refTitulo }: Props) 
             equipo, ese tramo no queda cifrado por esta herramienta.
           </p>
         )}
-        {motor === 'sqlserver' && !esServidorLocal(servidor) && (
+        {motor === 'sqlserver' && !esServidorLocal(servidor) && cifradoEfectivo !== 'sin_cifrado' && (
           <p className="nota">SQL Server no permite comprobar el certificado desde esta herramienta: la conexión se cifra sin comprobarlo.</p>
         )}
         {cifradoEfectivo === 'sin_cifrado' && !esServidorLocal(servidor) && (
           <p className="advertencia">
-            <strong>Advertencia:</strong> La contraseña y los datos viajarán sin cifrar.
+            <strong>Advertencia:</strong> La contraseña y los datos pueden viajar sin cifrar. Úselo solo en redes de confianza.
           </p>
         )}
       </div>

@@ -1,7 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../api/cliente.ts'
 import type { Conexion, TablaBD } from '../api/tipos.ts'
-import { useAnunciar } from '../hooks/useAnunciar.ts'
 import { useCarga } from '../hooks/useCarga.ts'
 import {
   FILAS_POR_DEFECTO,
@@ -48,7 +47,7 @@ export function TablasConexion({ conexion, abriendo, alAbrir }: Props) {
   const [modo, setModo] = useState<ModoCarga>('completa')
   const [textoFilas, setTextoFilas] = useState(String(FILAS_POR_DEFECTO))
   const [errorFilas, setErrorFilas] = useState<string | null>(null)
-  const anunciar = useAnunciar()
+  const buscador = useRef<HTMLInputElement>(null)
   const leyenda = useRef<HTMLLegendElement>(null)
 
   // Al elegir una tabla el foco pasa a las opciones de carga, sin recorrer las demás tablas.
@@ -95,6 +94,7 @@ export function TablasConexion({ conexion, abriendo, alAbrir }: Props) {
         <label htmlFor={`${id}-buscar`}>Buscar tabla</label>
         <input
           id={`${id}-buscar`}
+          ref={buscador}
           type="search"
           autoComplete="off"
           value={busqueda}
@@ -112,10 +112,8 @@ export function TablasConexion({ conexion, abriendo, alAbrir }: Props) {
                   type="button"
                   className="tabla-bd"
                   aria-pressed={etiqueta === elegida}
-                  onClick={() => {
-                    setElegida(etiqueta)
-                    anunciar(`Elegida la tabla ${etiqueta}. Elija qué cargar.`)
-                  }}
+                  // El foco pasa a la leyenda de las opciones: eso ya dice qué tabla se eligió.
+                  onClick={() => setElegida(etiqueta)}
                 >
                   {etiqueta === elegida && (
                     <span className="tabla-bd-marca" aria-hidden="true">
@@ -170,9 +168,15 @@ export function TablasConexion({ conexion, abriendo, alAbrir }: Props) {
               {errorFilas}
             </p>
           )}
-          <button type="button" className="boton" aria-disabled={abriendo} onClick={abrir}>
-            Abrir
-          </button>
+          <div className="acciones-formulario">
+            <button type="button" className="boton" aria-disabled={abriendo} onClick={abrir}>
+              Abrir
+            </button>
+            {/* Con teclado, volver a la lista sería recorrer hasta 300 tablas hacia atrás. */}
+            <button type="button" className="boton boton-secundario" onClick={() => buscador.current?.focus()}>
+              Elegir otra tabla
+            </button>
+          </div>
         </fieldset>
       )}
     </div>
