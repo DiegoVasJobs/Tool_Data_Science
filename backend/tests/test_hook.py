@@ -286,7 +286,10 @@ def test_una_senal_de_terminar_corta_el_hook_con_error(tmp_path: Path) -> None:
         '  if tr "\\0" " " < "/proc/$pid/cmdline" 2> /dev/null | grep -q pre-commit; then\n'
         '    kill -TERM "$pid"; break\n'
         "  fi\n"
-        '  pid=$(cat "/proc/$pid/ppid" 2> /dev/null) || break\n'
+        # Padre: /proc/PID/ppid en Git para Windows; en Linux ese archivo no existe y el dato es el
+        # cuarto campo de /proc/PID/stat.
+        '  pid=$(cat "/proc/$pid/ppid" 2> /dev/null \\\n'
+        "    || awk '{print $4}' \"/proc/$pid/stat\") || break\n"
         "done\n"
         "exit 0\n",
         encoding="utf-8",
