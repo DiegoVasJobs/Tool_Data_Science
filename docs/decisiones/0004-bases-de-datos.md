@@ -29,7 +29,7 @@ Requisitos que vienen de las reglas del proyecto:
 
 3. **Copia por lotes al motor interno.** La consulta corre con `stream_results` y se lee en partes (`partitions`). Cada parte pasa a un lote de pyarrow con un esquema armado desde los tipos de las columnas y se agrega a la tabla `datos` de DuckDB. Después se llama a `bloquear()`. La tabla, el perfil y los gráficos funcionan igual que con un archivo.
 
-4. **"Toda la tabla" o "Una parte de N filas".** La persona usuaria elige al abrir. N es 1.000.000 por defecto (`TDS_FILAS_BD`) y se puede cambiar en la pantalla. La parte son **las primeras N filas que entrega la base** (`LIMIT` o `TOP`), y la interfaz lo dice así. Una muestra al azar obligaría a la base a leer la tabla entera. `InfoDataset.nota` informa lo cargado, por ejemplo "Se cargaron las primeras 1.000.000 filas de 4.213.880".
+4. **"Toda la tabla" o "Una parte de N filas".** La persona usuaria elige al abrir. N es 1.000.000 por defecto (`TDS_FILAS_BD`) y se puede cambiar en la pantalla. La parte son **las primeras N filas que entrega la base** (`LIMIT` o `TOP`), y la interfaz lo dice así. Una muestra al azar obligaría a la base a leer la tabla entera. `InfoDataset.nota` informa lo cargado, por ejemplo "Se cargaron las primeras 1.000.000 filas; la tabla tiene más." Para saberlo se piden N + 1 filas, sin `count(*)`, que en tablas grandes es lento.
 
 5. **Solo lectura en cada motor:**
    - PostgreSQL: `default_transaction_read_only=on` al conectar;
