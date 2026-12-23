@@ -18,6 +18,8 @@ Todas con los datos ficticios de `datos_ejemplo/`.
 | Gráfico de barras | Gráfico de líneas |
 | ![Gráfico en celular con tema oscuro](docs/capturas/celular-oscuro-grafico.png) | ![Archivo Excel abierto en celular con tema oscuro](docs/capturas/celular-oscuro-excel.png) |
 | Gráfico en celular, tema oscuro | Excel en celular, tema oscuro |
+| ![Base SQLite abierta en escritorio: selector de tabla con «pedidos» elegida y sus 3000 filas](docs/capturas/escritorio-sqlite.png) | |
+| SQLite con elección de tabla | |
 
 ## Qué hace hoy
 
