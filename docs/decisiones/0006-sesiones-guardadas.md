@@ -1,7 +1,7 @@
 # ADR 0006 — Sesiones guardadas como recetas
 
 - Fecha: 2026-12-23
-- Estado: propuesta (Fase 6)
+- Estado: aceptada (2026-12-23, con el PR de la Fase 6)
 
 ## Contexto
 

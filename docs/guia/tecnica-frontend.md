@@ -92,8 +92,8 @@ frontend/
     hooks/                 Hooks de React
     componentes/           Vistas
   tests/
-    unit/                  Vitest (13 archivos, 244 pruebas)
-    e2e/                   Playwright (12 archivos, 76 pruebas × 2 tamaños) + ayudas, global-setup y global-teardown
+    unit/                  Vitest (15 archivos, 278 pruebas)
+    e2e/                   Playwright (13 archivos, 85 pruebas × 2 tamaños) + ayudas, global-setup y global-teardown
     fixtures/              Datos ficticios para E2E (los genera scripts/generar_ejemplos.py)
   dist/, node_modules/, playwright-report/, test-results/   Generados e ignorados por git
 ```
@@ -672,8 +672,8 @@ Definidas en `:root` (claro) y redefinidas dentro de `@media (prefers-color-sche
 
 | Tipo | Comando | Resultado |
 |---|---|---|
-| Unitarias y de componentes | `npm test` (en `frontend/`) | 13 archivos, **244 pruebas** pasan |
-| E2E | `npm run e2e` | **76 pruebas** en 12 archivos, cada una en 2 proyectos (celular 360 × 740 y escritorio 1280 × 800) = 152 ejecuciones. Las 6 pruebas de `bases-datos.spec.ts` se saltan si no hay PostgreSQL de pruebas (en el CI nunca se saltan) |
+| Unitarias y de componentes | `npm test` (en `frontend/`) | 15 archivos, **278 pruebas** pasan |
+| E2E | `npm run e2e` | **85 pruebas** en 13 archivos, cada una en 2 proyectos (celular 360 × 740 y escritorio 1280 × 800) = 170 ejecuciones. Las 6 pruebas de `bases-datos.spec.ts` se saltan si no hay PostgreSQL de pruebas (en el CI nunca se saltan) |
 
 
 ### Pruebas unitarias (`tests/unit/`)

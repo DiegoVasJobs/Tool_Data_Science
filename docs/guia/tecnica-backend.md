@@ -966,7 +966,7 @@ Constantes de las rutas: `PASO` (parámetro `paso` con `ge=0` y `le=MAX_PASOS`) 
 
 ## 4. Pruebas
 
-Ubicación: `backend/tests/`. Cantidad recolectada el 2026-12-23: **1195 pruebas**. En Windows sin Docker, `uv run pytest` da 1084 que pasan y 111 que se saltan: las 99 con el marcador `bd` (necesitan las bases de Docker, `scripts/bd_pruebas.py pruebas`) y las que solo corren en otro sistema.
+Ubicación: `backend/tests/`. Cantidad recolectada el 2026-12-23: **1293 pruebas**. En Windows sin Docker, `uv run pytest` da 1182 que pasan y 111 que se saltan: las 99 con el marcador `bd` (necesitan las bases de Docker, `scripts/bd_pruebas.py pruebas`) y las que solo corren en otro sistema.
 
 ### Organización
 

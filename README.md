@@ -273,10 +273,10 @@ Un servidor local sigue siendo un blanco: cualquier página abierta en el mismo 
 ## Calidad
 
 - **Pruebas:**
-  - Backend (pytest, `backend/tests/`): 1195 recolectadas. 1084 corren sin Docker en Windows y 111 se saltan: las del marcador `bd` (99 recolectadas) necesitan Docker y otras se saltan por diseño, por ejemplo IPv6 en SQL Server.
+  - Backend (pytest, `backend/tests/`): 1293 recolectadas. 1182 corren sin Docker en Windows y 111 se saltan: las del marcador `bd` (99 recolectadas) necesitan Docker y otras se saltan por diseño, por ejemplo IPv6 en SQL Server.
   - Integración con bases de datos: PostgreSQL, MariaDB y SQL Server en contenedores con datos ficticios (`uv run python ../scripts/bd_pruebas.py pruebas` desde `backend/`).
-  - Frontend (Vitest, `frontend/tests/unit/`): 244.
-  - E2E (Playwright, `frontend/tests/e2e/`): 152, que son 76 en celular de 360 px y 76 en escritorio de 1280 px. Las 12 de bases de datos (6 por tamaño) necesitan PostgreSQL en Docker: `uv run python ../scripts/bd_pruebas.py e2e` desde `backend/`. Cada prueba exige 0 errores de consola, 0 violaciones de CSP y 0 peticiones a otros sitios; también se miden el salto de diseño (CLS menor de 0,02 en la carga) y la estabilidad del gráfico al actualizarse y al cambiar de tipo. El CI también controla el peso de la página (`npm run presupuesto`: la entrada no puede pasar 150 KB en gzip).
+  - Frontend (Vitest, `frontend/tests/unit/`): 278.
+  - E2E (Playwright, `frontend/tests/e2e/`): 170, que son 85 en celular de 360 px y 85 en escritorio de 1280 px. Las 12 de bases de datos (6 por tamaño) necesitan PostgreSQL en Docker: `uv run python ../scripts/bd_pruebas.py e2e` desde `backend/`. Cada prueba exige 0 errores de consola, 0 violaciones de CSP y 0 peticiones a otros sitios; también se miden el salto de diseño (CLS menor de 0,02 en la carga) y la estabilidad del gráfico al actualizarse y al cambiar de tipo. El CI también controla el peso de la página (`npm run presupuesto`: la entrada no puede pasar 150 KB en gzip).
   - Los datos de todas las pruebas son ficticios.
 - **Verificaciones estáticas:** ruff (lint y formato) y mypy en el backend; ESLint y `tsc` en el frontend.
 - **CI** (GitHub Actions, `.github/workflows/ci.yml`), 5 jobs: `backend` (instalación con `uv sync --locked`, lint, formato, tipos, pytest y `pip-audit`, instalado con hashes desde `.github/auditoria/pip-audit.txt`), `frontend` (lint, tipos, pruebas, build y `npm audit --audit-level=high`), `bases-datos` (pruebas `bd` con PostgreSQL, MariaDB y SQL Server en contenedores de Docker), `e2e` (Playwright con Chromium) y `secretos` (gitleaks sobre todo el historial). Las acciones están fijadas por SHA de commit y el binario de gitleaks se descarga y verifica con su SHA256.
@@ -314,7 +314,7 @@ Versión 1.0.0 publicada en `main` el 2026-12-23.
 | Final | Auditoría completa (seguridad, accesibilidad y rendimiento), con todo lo encontrado corregido | Hecha |
 | v1.0.0 | PR #8 de `dev` a `main` y etiqueta `v1.0.0` | Publicada |
 | Mejoras | Cortar en el servidor las consultas canceladas; aviso cuando un cálculo tarda; `httpx2` en las pruebas | Unidas en `dev` |
-| 6 | Sesiones guardadas: guardar, reabrir, renombrar, exportar e importar | En la rama `feat/fase-6-sesiones` |
+| 6 | Sesiones guardadas: guardar, reabrir, renombrar, exportar e importar | Unida en `dev` |
 | 7 | Consultas SQL escritas a mano como un paso del viaje | Planificada |
 | 8 | Uso desde el celular con Tailscale y dispositivos emparejados; subir archivos | Planificada |
 

@@ -730,7 +730,7 @@ En orden, de lo más cercano al código a lo más lejano:
 9. **Revisores especializados** (cada PR): uno de código siempre; uno de seguridad si se tocan superficies sensibles; uno de accesibilidad y uno de rendimiento si se toca la interfaz.
 10. **Revisión visual.** Las capturas de las pruebas E2E en 360 px y 1280 px se miran a mano después de cada fase.
 
-Cantidades de pruebas en esta rama: backend, 1.195 recolectadas (1.084 pasan en Windows sin Docker; 111 se saltan: las 99 que necesitan las bases de datos de Docker y algunas que solo corren en otro sistema); frontend, 244 unitarias; E2E, 76 pruebas en 2 tamaños.
+Cantidades de pruebas en esta rama: backend, 1.293 recolectadas (1.182 pasan en Windows sin Docker; 111 se saltan: las 99 que necesitan las bases de datos de Docker y algunas que solo corren en otro sistema); frontend, 278 unitarias; E2E, 85 pruebas en 2 tamaños.
 
 Las pruebas de accesibilidad comprueban cosas como: que todo se pueda usar solo con el teclado, que el foco sea visible, que un lector de pantalla anuncie los cambios y que los colores tengan contraste suficiente.
 

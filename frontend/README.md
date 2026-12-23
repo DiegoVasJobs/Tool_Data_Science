@@ -11,7 +11,7 @@ npm run presupuesto # después del build: mide el gzip de la entrada (máx. 150 
 npm run dev         # servidor de Vite solo para desarrollo de la interfaz
 npm run lint
 npm run typecheck   # app, pruebas unitarias, vite.config.ts y las pruebas E2E (tsconfig.e2e.json)
-npm test            # 244 pruebas unitarias (Vitest)
+npm test            # 278 pruebas unitarias (Vitest)
 npm run tipos       # regenera src/api/openapi.json y src/api/esquema.ts desde el contrato del backend
 npm run e2e         # Playwright; ver tests/e2e/ y los comentarios de playwright.config.ts
 ```
