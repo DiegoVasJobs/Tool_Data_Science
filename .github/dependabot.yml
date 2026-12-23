@@ -1,0 +1,58 @@
+version: 2
+updates:
+  - package-ecosystem: "uv"
+    directory: "/backend"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    # Una versión nueva se propone recién 7 días después de publicada (no aplica a las de seguridad).
+    cooldown:
+      default-days: 7
+    groups:
+      python-menores-y-parches:
+        update-types: ["minor", "patch"]
+    ignore:
+      # DuckDB 2.0.1: Smart App Control de Windows bloquea su binario (HANDOFF E-002).
+      # Se mantiene 2.0.0 hasta comprobar a mano que una versión nueva carga en el equipo de desarrollo.
+      - dependency-name: "duckdb"
+        versions: ["2.0.1"]
+
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    # Una versión nueva se propone recién 7 días después de publicada (no aplica a las de seguridad).
+    cooldown:
+      default-days: 7
+    groups:
+      npm-menores-y-parches:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    # Una versión nueva se propone recién 7 días después de publicada (no aplica a las de seguridad).
+    cooldown:
+      default-days: 7
+    groups:
+      actions-menores-y-parches:
+        update-types: ["minor", "patch"]
+
+  # Imágenes de las bases de datos de prueba (docker/compose.bd-pruebas.yml), fijadas por digest.
+  # Dependabot lee los archivos que coinciden con (docker-)?compose(-x)?(.x)?.ya?ml
+  # (dependabot-core, docker_compose/file_fetcher.rb): compose.bd-pruebas.yml coincide.
+  - package-ecosystem: "docker-compose"
+    directory: "/docker"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    # Una versión nueva se propone recién 7 días después de publicada (no aplica a las de seguridad).
+    cooldown:
+      default-days: 7

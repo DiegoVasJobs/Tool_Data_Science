@@ -2,8 +2,11 @@
 # Revisión local antes de cada commit.
 #
 # Rechaza el commit si lo que se va a guardar contiene:
-#   1. Archivos de carpetas con datos reales o secretos (datos/, privado/, CREDENCIALES.md, .env).
-#   2. Archivos de datos (CSV, Excel, Parquet, bases) fuera de datos_ejemplo/ y de los fixtures de pruebas.
+#   1. Archivos de carpetas con datos reales o secretos (datos/, privado/, CREDENCIALES.md, .env, en
+#      la raíz o en subcarpetas), claves y certificados (*.pem, *.key, *.pfx, *.p12, id_rsa*) y lo
+#      local de la herramienta (.tds/, .tmp_duckdb*/), también dentro de datos_ejemplo/.
+#   2. Archivos de datos (CSV, Excel, Parquet, bases, JSON por líneas, JSON de más de 1 MB) fuera de
+#      datos_ejemplo/ y de los fixtures de pruebas.
 #   3. Imágenes o videos fuera de frontend/public/ y docs/capturas/.
 #   4. Claves secretas o cadenas de conexión con contraseña.
 #   5. Nombres reales (clientes, empresas, personas) listados en privado/patrones-nombres.txt
@@ -13,49 +16,164 @@
 set -euo pipefail
 
 fallo=0
-archivos=$(git diff --cached --name-only --diff-filter=ACMR)
-[ -z "$archivos" ] && exit 0
+# Archivos y contenido agregado van a archivos temporales que se borran al terminar, también si el
+# hook se interrumpe con Ctrl+C o se corta.
+lista=$(mktemp)
+agregado=$(mktemp)
+# El «trap» de EXIT borra los temporales; el de las señales termina el hook con error (N-4): sin
+# «exit», una señal de terminar solo ejecutaba el «rm» y el hook seguía hasta salir con 0 sin
+# haber revisado. Los nombres de variable de cada cosa son distintos: nunca se reutilizan (N-3).
+trap 'rm -f "$lista" "$agregado"' EXIT
+trap 'exit 1' INT TERM HUP
+# core.quotepath=false y -z: los nombres con letras no ASCII (ñ, tildes) salen tal cual y no entre
+# comillas y en octal, que no coincidiría con ningún patrón de abajo.
+git -c core.quotepath=false diff --cached --name-only -z --diff-filter=ACMR > "$lista"
+[ -s "$lista" ] || exit 0
 
-# 1, 2 y 3. Rutas prohibidas
-while IFS= read -r f; do
-  case "$f" in
-    datos/*|privado/*|CREDENCIALES.md|.env|*.env|.env.*)
+# 1, 2 y 3. Rutas prohibidas. Se comparan en minúsculas (.CSV, .Csv y .csv): todo patrón va en minúsculas.
+MAX_JSON_BYTES=$((1024 * 1024))
+while IFS= read -r -d '' f; do
+  minus="${f,,}"
+  case "$minus" in
+    datos/*|privado/*|credenciales.md|.env|*.env|.env.*|*/datos/*|*/privado/*|*/credenciales.md|*/.env.*)
       case "$f" in *.env.example) continue ;; esac
       echo "BLOQUEADO: $f contiene datos reales o secretos y no se puede versionar."; fallo=1 ;;
+    *.pem|*.key|*.pfx|*.p12|id_rsa*|*/id_rsa*)
+      echo "BLOQUEADO: $f parece una clave privada o un certificado y no se versiona."; fallo=1 ;;
+    .tds/*|*/.tds/*|.tmp_duckdb*/*|*/.tmp_duckdb*/*)
+      # Conexiones guardadas y carpetas temporales de DuckDB: pueden estar dentro de datos_ejemplo/,
+      # que se permite más abajo, así que se bloquean antes.
+      echo "BLOQUEADO: $f es un archivo local de la herramienta (conexiones o temporal) y no se versiona."; fallo=1 ;;
+    spikes/*/archivos/*|*.bin|*.log)
+      echo "BLOQUEADO: $f es un archivo generado (datos de prueba, binario o registro) y no se versiona."; fallo=1 ;;
     datos_ejemplo/*|backend/tests/fixtures/*|frontend/tests/fixtures/*|frontend/public/*|docs/capturas/*) ;;
-    *.csv|*.tsv|*.xlsx|*.xlsm|*.xls|*.ods|*.parquet|*.feather|*.arrow|*.db|*.sqlite|*.sqlite3|*.duckdb|*.sav|*.dta|*.sas7bdat|*.pkl|*.pickle|*.CSV|*.TSV|*.XLSX|*.XLS|*.PARQUET)
+    *.csv|*.tsv|*.xlsx|*.xlsm|*.xls|*.ods|*.parquet|*.feather|*.arrow|*.db|*.sqlite|*.sqlite3|*.duckdb|*.sav|*.dta|*.sas7bdat|*.pkl|*.pickle|*.jsonl|*.ndjson)
       echo "BLOQUEADO: $f es un archivo de datos fuera de datos_ejemplo/ o de los fixtures de pruebas."; fallo=1 ;;
-    *.png|*.jpg|*.jpeg|*.webp|*.gif|*.bmp|*.tif|*.tiff|*.mp4|*.mov|*.PNG|*.JPG|*.JPEG|*.WEBP|*.GIF|*.MP4|*.MOV)
+    *.json)
+      # Los .json de configuración son chicos; uno grande suele ser un archivo de datos.
+      tamano=$(git cat-file -s ":$f")  # ":$f" es el nombre exacto, con o sin letras no ASCII
+      if [ "$tamano" -gt "$MAX_JSON_BYTES" ]; then
+        echo "BLOQUEADO: $f es un JSON de más de 1 MB fuera de datos_ejemplo/ o de los fixtures; parece un archivo de datos."; fallo=1
+      fi ;;
+    *.png|*.jpg|*.jpeg|*.webp|*.gif|*.bmp|*.tif|*.tiff|*.mp4|*.mov)
       echo "BLOQUEADO: $f es una imagen o video fuera de frontend/public/ o docs/capturas/."; fallo=1 ;;
   esac
-done <<< "$archivos"
+done < "$lista"
 
 # 4. Claves secretas en el contenido agregado
-agregado=$(git diff --cached -U0 --diff-filter=ACMR | grep -E '^\+' | grep -vE '^\+\+\+' || true)
-# Se lee con "<<<" y no con "printf | grep -q": con pipefail, grep -q termina en la primera
-# coincidencia, printf recibe SIGPIPE y la tubería devuelve 141, que el if toma como "no hay".
-if grep -qE -- '-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}' <<< "$agregado"; then
+# El contenido agregado va a un archivo temporal y grep lo lee de ahí. No se usa "<<<": en Git para
+# Windows, un texto de más de 64 KB por "<<<" deja el hook colgado (E-022). Tampoco
+# "printf | grep -q": con pipefail, grep -q termina en la primera coincidencia, printf recibe
+# SIGPIPE y la tubería devuelve 141, que el if toma como "no hay".
+# Solo se toman las líneas agregadas (que empiezan con «+»): el encabezado de cada archivo del diff
+# (desde «diff --git» hasta el primer «@@») se salta entero, así una línea agregada que empieza
+# con «++» no se pierde.
+git -c core.quotepath=false diff --cached -U0 --diff-filter=ACMR \
+  | awk '/^diff --git /{cab=1; next} /^@@/{cab=0; next} !cab && /^\+/{print}' > "$agregado"
+if grep -qE -- '-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}' "$agregado"; then
   echo "BLOQUEADO: el cambio contiene algo con forma de clave secreta."; fallo=1
 fi
 # Cadenas de conexión con usuario y contraseña escritos (esquema, "://", usuario, ":", clave, "@", servidor).
 # El comentario no lleva un ejemplo literal porque este mismo archivo pasa por la revisión.
-if grep -qE '[a-z0-9+]+://[^/:@[:space:]"'"'"']+:[^@/[:space:]"'"'"']+@' <<< "$agregado"; then
+if grep -qE '[a-z0-9+]+://[^/:@[:space:]"'"'"']+:[^@/[:space:]"'"'"']+@' "$agregado"; then
   echo "BLOQUEADO: el cambio contiene una cadena de conexión con contraseña."; fallo=1
 fi
 
 # 5. Nombres reales (patrones locales)
+# La comparación la hace Python y no «grep -i»: en Git Bash, «-i» no pliega las letras no ASCII
+# («ÑANDÚ» no coincidía con «Ñandú») y tampoco ignora las tildes («GARCIA» frente a «García»).
+# Texto y patrones se pasan a minúsculas con casefold y se les quitan las tildes (NFKD) antes de
+# comparar. Los patrones son expresiones regulares de Python (una por línea; las que empiezan con
+# «#» son comentarios). Si falta Python 3, un patrón no es válido o la revisión tarda más de 30 s,
+# el commit se cancela: nunca se deja pasar sin revisar.
 patrones="privado/patrones-nombres.txt"
 if [ -f "$patrones" ]; then
-  lista=$(tr -d '\r' < "$patrones" | grep -v '^[[:space:]]*$' || true)
-  if [ -n "$lista" ] && grep -qiE -f <(printf '%s\n' "$lista") <<< "$agregado"; then
-    echo "BLOQUEADO: el cambio contiene un nombre real (ver $patrones; no se muestra cuál)."; fallo=1
+  interprete=""
+  raiz=$(pwd -P)
+  for candidato in python3 python py; do
+    ruta=$(command -v "$candidato" 2> /dev/null || true)
+    # Solo una ruta absoluta y fuera del repositorio: un «python» dentro del repo (con «.» en el
+    # PATH) podría saltarse la revisión.
+    case "$ruta" in
+      /*) ;;
+      *) continue ;;
+    esac
+    case "$ruta" in
+      "$raiz"/*) continue ;;
+    esac
+    if "$ruta" -c 'import sys; sys.exit(0 if sys.version_info[0] >= 3 else 1)' > /dev/null 2>&1; then
+      interprete="$ruta"
+      break
+    fi
+  done
+  if [ -z "$interprete" ]; then
+    echo "BLOQUEADO: falta Python 3 (python3, python o py) para revisar los nombres reales de $patrones."; fallo=1
+  else
+    comparar=$(cat <<'PY'
+import re
+import sys
+import unicodedata
+
+ruta_patrones, ruta_texto = sys.argv[1], sys.argv[2]
+
+
+def plegar(texto):
+    """Minúsculas y sin tildes (para el texto revisado: sin ninguna regla de escapes)."""
+    d = unicodedata.normalize("NFKD", texto.casefold())
+    return "".join(c for c in d if not unicodedata.combining(c)).casefold()
+
+
+def plegar_patron(patron):
+    """Como plegar, pero un escape de regex («\\D», «\\S») se deja tal cual."""
+    salida, i = [], 0
+    while i < len(patron):
+        if patron[i] == "\\" and i + 1 < len(patron):
+            salida.append(patron[i : i + 2])
+            i += 2
+            continue
+        salida.append(plegar(patron[i]))
+        i += 1
+    return "".join(salida)
+
+
+with open(ruta_patrones, encoding="utf-8-sig", errors="replace") as f:
+    lineas = [x.strip() for x in f.read().splitlines()]
+with open(ruta_texto, encoding="utf-8", errors="replace") as f:
+    texto = plegar(f.read())
+encontrado = False
+for numero, linea in enumerate(lineas, 1):
+    if not linea or linea.startswith("#"):  # líneas vacías y comentarios
+        continue
+    try:
+        regex = re.compile(plegar_patron(linea), re.MULTILINE)
+    except re.error:
+        print(f"patron no valido en la linea {numero}", file=sys.stderr)
+        sys.exit(2)
+    if regex.search(texto):
+        encontrado = True
+sys.exit(1 if encontrado else 0)
+PY
+)
+    resultado=0
+    # Con tiempo máximo: un patrón con retroceso catastrófico («(a+)+$») no debe colgar el commit.
+    # Si se agota, el código no es 0 ni 1 y el commit se cancela.
+    if command -v timeout > /dev/null 2>&1; then
+      timeout 30 "$interprete" -I -c "$comparar" "$patrones" "$agregado" || resultado=$?
+    else
+      "$interprete" -I -c "$comparar" "$patrones" "$agregado" || resultado=$?
+    fi
+    if [ "$resultado" -eq 1 ]; then
+      echo "BLOQUEADO: el cambio contiene un nombre real (ver $patrones; no se muestra cuál)."; fallo=1
+    elif [ "$resultado" -ne 0 ]; then
+      echo "BLOQUEADO: no se pudo revisar los nombres reales: algún patrón de $patrones no es válido, tardó demasiado o Python falló."; fallo=1
+    fi
   fi
 else
   echo "AVISO: falta $patrones; no se revisaron nombres reales."
 fi
 
 if [ "$fallo" -ne 0 ]; then
-  echo "Commit cancelado. Corrige lo indicado o, si es un falso positivo, revísalo con Diego."
+  echo "Commit cancelado. Corrige lo indicado o, si es un falso positivo, revísalo antes de continuar."
   exit 1
 fi
 exit 0

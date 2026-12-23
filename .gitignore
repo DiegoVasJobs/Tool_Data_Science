@@ -5,6 +5,7 @@
 !.github/pull_request_template.md
 # Decisiones de arquitectura (ADR): se versionan porque son parte del portafolio
 !docs/decisiones/*.md
+!docs/guia/*.md
 
 # Mapa local del código (skill mapa-proyecto): solo para uso local
 docs/mapa/
@@ -14,30 +15,29 @@ docs/mapa/
 datos/
 privado/
 CREDENCIALES.md
-*.csv
-*.tsv
-*.xlsx
-*.xlsm
-*.xls
-*.ods
-*.parquet
-*.feather
-*.arrow
-*.db
-*.sqlite
-*.sqlite3
-*.duckdb
-*.duckdb.wal
-*.sav
-*.dta
-*.sas7bdat
-*.pkl
-*.pickle
-*.CSV
-*.TSV
-*.XLSX
-*.XLS
-*.PARQUET
+# Cada letra va como [aA] para que el patrón no dependa de mayúsculas y minúsculas (.CSV, .Csv).
+# El .json no se ignora (lo usan las configuraciones); el hook bloquea los de más de 1 MB.
+*.[cC][sS][vV]
+*.[tT][sS][vV]
+*.[xX][lL][sS][xX]
+*.[xX][lL][sS][mM]
+*.[xX][lL][sS]
+*.[oO][dD][sS]
+*.[pP][aA][rR][qQ][uU][eE][tT]
+*.[fF][eE][aA][tT][hH][eE][rR]
+*.[aA][rR][rR][oO][wW]
+*.[dD][bB]
+*.[sS][qQ][lL][iI][tT][eE]
+*.[sS][qQ][lL][iI][tT][eE]3
+*.[dD][uU][cC][kK][dD][bB]
+*.[dD][uU][cC][kK][dD][bB].[wW][aA][lL]
+*.[sS][aA][vV]
+*.[dD][tT][aA]
+*.[sS][aA][sS]7[bB][dD][aA][tT]
+*.[pP][kK][lL]
+*.[pP][iI][cC][kK][lL][eE]
+*.[jJ][sS][oO][nN][lL]
+*.[nN][dD][jJ][sS][oO][nN]
 !datos_ejemplo/**
 !backend/tests/fixtures/**
 !frontend/tests/fixtures/**
@@ -46,6 +46,12 @@ CREDENCIALES.md
 .env
 .env.*
 !.env.example
+
+# Spikes: archivos generados (datos ficticios grandes y binarios de prueba).
+# Los resultados (resultados/*.json) SÍ se versionan: son mediciones de datos ficticios.
+spikes/*/archivos/
+*.bin
+*.tmp
 
 # Python
 __pycache__/
@@ -104,3 +110,15 @@ Thumbs.db
 *.MOV
 !frontend/public/**
 !docs/capturas/**
+
+# Carpeta de trabajo de Playwright MCP (capturas de revisión manual)
+.playwright-mcp/
+
+# Carpeta temporal de DuckDB (dentro de la carpeta de datos que se use, incluso datos_ejemplo/)
+.tmp_duckdb/
+.tmp_duckdb_desechable/
+
+# Conexiones guardadas y temporales de DuckDB: se ignoran en cualquier carpeta, también dentro de
+# datos_ejemplo/ (que se re-incluye arriba con `!datos_ejemplo/**`). Estas reglas van al final.
+.tds/
+.tmp_duckdb*/
