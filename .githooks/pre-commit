@@ -39,18 +39,22 @@ while IFS= read -r f; do
     *.png|*.jpg|*.jpeg|*.webp|*.gif|*.bmp|*.tif|*.tiff|*.mp4|*.mov)
       echo "BLOQUEADO: $f es una imagen o video fuera de frontend/public/ o docs/capturas/."; fallo=1 ;;
   esac
-done <<< "$archivos"
+done < <(printf '%s\n' "$archivos")
 
 # 4. Claves secretas en el contenido agregado
-agregado=$(git diff --cached -U0 --diff-filter=ACMR | grep -E '^\+' | grep -vE '^\+\+\+' || true)
-# Se lee con "<<<" y no con "printf | grep -q": con pipefail, grep -q termina en la primera
-# coincidencia, printf recibe SIGPIPE y la tubería devuelve 141, que el if toma como "no hay".
-if grep -qE -- '-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}' <<< "$agregado"; then
+# El contenido agregado va a un archivo temporal y grep lo lee de ahí. No se usa "<<<": en Git para
+# Windows, un texto de más de 64 KB por "<<<" deja el hook colgado (E-022). Tampoco
+# "printf | grep -q": con pipefail, grep -q termina en la primera coincidencia, printf recibe
+# SIGPIPE y la tubería devuelve 141, que el if toma como "no hay".
+agregado=$(mktemp)
+trap 'rm -f "$agregado"' EXIT
+git diff --cached -U0 --diff-filter=ACMR | { grep -E '^\+' || true; } | { grep -vE '^\+\+\+' || true; } > "$agregado"
+if grep -qE -- '-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}' "$agregado"; then
   echo "BLOQUEADO: el cambio contiene algo con forma de clave secreta."; fallo=1
 fi
 # Cadenas de conexión con usuario y contraseña escritos (esquema, "://", usuario, ":", clave, "@", servidor).
 # El comentario no lleva un ejemplo literal porque este mismo archivo pasa por la revisión.
-if grep -qE '[a-z0-9+]+://[^/:@[:space:]"'"'"']+:[^@/[:space:]"'"'"']+@' <<< "$agregado"; then
+if grep -qE '[a-z0-9+]+://[^/:@[:space:]"'"'"']+:[^@/[:space:]"'"'"']+@' "$agregado"; then
   echo "BLOQUEADO: el cambio contiene una cadena de conexión con contraseña."; fallo=1
 fi
 
@@ -58,7 +62,7 @@ fi
 patrones="privado/patrones-nombres.txt"
 if [ -f "$patrones" ]; then
   lista=$(tr -d '\r' < "$patrones" | grep -v '^[[:space:]]*$' || true)
-  if [ -n "$lista" ] && grep -qiE -f <(printf '%s\n' "$lista") <<< "$agregado"; then
+  if [ -n "$lista" ] && grep -qiE -f <(printf '%s\n' "$lista") "$agregado"; then
     echo "BLOQUEADO: el cambio contiene un nombre real (ver $patrones; no se muestra cuál)."; fallo=1
   fi
 else

@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import archivos, conexiones, dataset
+from app.api import archivos, conexiones, dataset, pasos
 from app.config import Config
 from app.errores import ErrorUsuario
 from app.seguridad.middleware import ProteccionLocal
@@ -76,6 +76,7 @@ def crear_app(config: Config) -> FastAPI:
     app.include_router(archivos.router)
     app.include_router(dataset.router)
     app.include_router(conexiones.router)
+    app.include_router(pasos.router)
 
     indice = config.dist / "index.html"
     html = (
