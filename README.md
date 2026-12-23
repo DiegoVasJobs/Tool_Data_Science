@@ -147,14 +147,15 @@ En la pestaña «Viaje» hay:
 
 | Qué | Cómo | Dónde se genera |
 |---|---|---|
-| **Datos de un paso** | Botón «Descargar datos» sobre las pestañas, con formato CSV, Parquet o Excel. Exporta el paso que se está mostrando (el origen si no hay pasos) | En el servidor local: una conexión de DuckDB aparte escribe un archivo temporal, el servidor lo envía como descarga y lo borra. Solo un export a la vez |
+| **Datos de un paso** | Botón «Descargar datos» sobre las pestañas, con formato CSV, Parquet o Excel. Exporta el paso que se está mostrando (el origen si no hay pasos) | En el servidor local: una conexión de DuckDB aparte escribe un archivo temporal, el servidor lo envía como descarga y lo borra. Una exportación a la vez, hasta que el archivo se borra |
 | **Gráficos** | «Descargar PNG» y «Descargar SVG» en cada gráfico y en el Sankey del viaje | En el navegador, con ECharts |
 | **Script de Python** | «Descargar script de Python» en la pestaña «Viaje». Repite el viaje hasta el paso elegido | En el servidor, como texto |
 
+- **CSV y hojas de cálculo:** un texto (o un nombre de columna) que empieza con `=`, `+`, `-`, `@`, tabulación o retorno de carro se exporta con un apóstrofo delante (`'=...`), para que Excel u otra hoja de cálculo no lo ejecute como fórmula si los datos vienen de otra persona. Los números no cambian; Parquet y Excel guardan el texto tal cual (Excel lo marca como texto).
 - **Excel** admite hasta 1.048.575 filas por hoja; con más filas la herramienta lo dice y propone CSV, Parquet o un filtro. Necesita la extensión `excel` de DuckDB (`uv run python -m app.preparar`).
 - **Límite de la conexión que escribe:** no puede leer ni escribir fuera de la carpeta temporal de esa exportación y no puede cambiar su configuración. El texto del `COPY` lo arma el servidor; la persona usuaria no escribe SQL. La conexión principal sigue bloqueada. Tiempo máximo: `TDS_SEGUNDOS_EXPORTAR`.
 - **El script de Python** usa `duckdb` y crea las mismas vistas, con el mismo SQL que genera la herramienta (no hay una segunda copia de esa lógica). Una prueba ejecuta el script generado y compara su resultado con el de la herramienta. Rutas y nombres van como literales de Python o parámetros, no dentro del SQL.
-  - Un archivo se abre por su ruta. Para Excel y SQLite, el script instala la extensión `excel` o `sqlite` de DuckDB con `INSTALL` (usa internet una vez).
+  - Un archivo se abre por una ruta relativa a la carpeta de datos (por ejemplo `datos/ventas.csv`), sin la ruta completa del equipo ni el nombre de usuario: el script se ejecuta desde la carpeta que contiene la carpeta de datos, o se cambia la constante del comienzo. Para Excel y SQLite, el script instala la extensión `excel` o `sqlite` de DuckDB con `INSTALL` (usa internet una vez).
   - Una tabla de una base en un servidor se lee con SQLAlchemy desde la URL de la variable de entorno `TDS_URL_BD`. **El script no contiene la contraseña ni la URL**; quien lo ejecute debe definir esa variable.
   - Feather y las bases en servidores piden `pyarrow`, y las bases en servidores también `sqlalchemy` (el encabezado del script lo avisa).
 
