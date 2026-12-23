@@ -290,3 +290,19 @@ class InfoPaso(BaseModel):
 class Viaje(BaseModel):
     origen: InfoDataset
     pasos: list[InfoPaso]
+
+
+# --- Exportar (Fase 5) -------------------------------------------------------------------------
+
+FormatoExportacion = Literal["csv", "parquet", "xlsx"]
+# Excel admite 1.048.576 filas por hoja, una de ellas para los encabezados.
+MAX_FILAS_EXCEL = 1_048_575
+
+
+class ScriptPython(BaseModel):
+    """Script de Python que repite el viaje de los datos con DuckDB, fuera de la herramienta."""
+
+    nombre_archivo: str = Field(
+        description="Nombre sugerido para guardarlo, por ejemplo viaje_ventas.py"
+    )
+    contenido: str
