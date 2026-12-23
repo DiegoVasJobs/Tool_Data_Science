@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../../src/api/cliente.ts'
 import type { Sesion } from '../../src/api/tipos.ts'
@@ -18,7 +18,9 @@ const sesion: Sesion = {
   actualizada: '2026-12-22T15:30:00',
   origen: 'ventas.csv',
   pasos: 3,
+  importada: false,
 }
+const importada: Sesion = { ...sesion, importada: true }
 
 interface Llamada {
   metodo: string
@@ -152,6 +154,98 @@ describe('PanelSesiones', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Importar sesión' })))
   })
 
+  it('una sesión importada lleva la etiqueta «Importada» y pide confirmar antes de abrirse', async () => {
+    simular([importada])
+    const alAbrir = vi.fn()
+    render(<ConLista alAbrir={alAbrir} />)
+    expect(await screen.findByText('Importada', { selector: '.etiqueta' })).toBeTruthy()
+    const abrir = screen.getByRole('button', { name: /Abrir Ventas de prueba/ })
+    fireEvent.click(abrir)
+    expect(alAbrir).not.toHaveBeenCalled()
+    const grupo = screen.getByRole('group', { name: /Esta sesión viene de un archivo importado/ })
+    expect(grupo.textContent).toContain('Se abrirá ventas.csv y se aplicarán 3 pasos. ¿Abrirla?')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancelar' }))
+
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Cancelar' }), { key: 'Escape' })
+    expect(screen.queryByRole('group')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /Abrir Ventas de prueba/ }))
+    expect(alAbrir).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: /Abrir Ventas de prueba/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sí, abrir' }))
+    expect(alAbrir).toHaveBeenCalledWith(importada)
+    expect(screen.queryByRole('group')).toBeNull()
+  })
+
+  it('una sesión no importada no tiene etiqueta ni pide confirmación', async () => {
+    simular([sesion])
+    render(<ConLista />)
+    await screen.findByText('Ventas de prueba', { selector: 'p' })
+    expect(screen.queryByText('Importada', { selector: '.etiqueta' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Abrir Ventas de prueba/ }))
+    expect(screen.queryByRole('group')).toBeNull()
+  })
+
+  it('si el servidor rechaza el nuevo nombre, lo muestra en el campo, lo marca y devuelve el foco', async () => {
+    simular([sesion], { 'PATCH /api/sesiones/s1': () => json({ detalle: 'Ya existe una sesión con ese nombre.' }, 409) })
+    render(<ConLista />)
+    fireEvent.click(await screen.findByRole('button', { name: /Renombrar Ventas de prueba/ }))
+    const campo = screen.getByLabelText('Nuevo nombre') as HTMLInputElement
+    fireEvent.change(campo, { target: { value: 'Otra' } })
+    campo.blur()
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar nombre' }))
+    await waitFor(() => expect(campo.getAttribute('aria-invalid')).toBe('true'))
+    const detalle = document.getElementById(campo.getAttribute('aria-describedby') ?? '')
+    expect(detalle?.textContent).toContain('Ya existe una sesión con ese nombre.')
+    await waitFor(() => expect(document.activeElement).toBe(campo))
+    // Al escribir de nuevo, el error se quita.
+    fireEvent.change(campo, { target: { value: 'Otra 2' } })
+    expect(campo.getAttribute('aria-invalid')).toBeNull()
+  })
+
+  it('si el servidor no puede borrar, el error se ve dentro de esa tarjeta', async () => {
+    simular([sesion], { 'DELETE /api/sesiones/s1': () => json({ detalle: 'No se pudo borrar el archivo de la sesión.' }, 500) })
+    render(<ConLista />)
+    fireEvent.click(await screen.findByRole('button', { name: /Borrar Ventas de prueba/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sí, borrar' }))
+    const alerta = await screen.findByRole('alert')
+    expect(alerta.textContent).toContain('No se pudo borrar el archivo de la sesión.')
+    expect(alerta.closest('li')).not.toBeNull()
+  })
+
+  describe('mensajes de estado', () => {
+    afterEach(() => vi.restoreAllMocks())
+
+    it('se vacían a los 8 segundos, el aviso sigue presente y el temporizador se limpia al desmontar', async () => {
+      simular([sesion], { 'DELETE /api/sesiones/s1': () => new Response(null, { status: 204 }) })
+      // Los temporizadores falsos dejan colgadas las esperas de la biblioteca de pruebas: se observa el de 8 s.
+      const programar = vi.spyOn(globalThis, 'setTimeout')
+      const limpiar = vi.spyOn(globalThis, 'clearTimeout')
+      const { unmount } = render(<ConLista />)
+      fireEvent.click(await screen.findByRole('button', { name: /Borrar Ventas de prueba/ }))
+      fireEvent.click(screen.getByRole('button', { name: 'Sí, borrar' }))
+      const estado = (await screen.findByText('Se borró la sesión «Ventas de prueba».')).closest('[role="status"]')
+      expect(estado).not.toBeNull()
+      const llamada = programar.mock.calls.filter((c) => c[1] === 8000).at(-1)
+      expect(llamada).toBeDefined()
+      act(() => (llamada?.[0] as () => void)())
+      expect(estado?.textContent).toBe('')
+      expect(estado?.isConnected).toBe(true)
+      unmount()
+      expect(limpiar).toHaveBeenCalled()
+    })
+
+    it('se vacían al empezar otra acción del panel', async () => {
+      simular([sesion], { 'DELETE /api/sesiones/s1': () => new Response(null, { status: 204 }) })
+      render(<ConLista />)
+      fireEvent.click(await screen.findByRole('button', { name: /Borrar Ventas de prueba/ }))
+      fireEvent.click(screen.getByRole('button', { name: 'Sí, borrar' }))
+      await screen.findByText('Se borró la sesión «Ventas de prueba».')
+      fireEvent.click(screen.getByRole('button', { name: 'Importar sesión' }))
+      expect(screen.queryByText(/Se borró la sesión/)).toBeNull()
+    })
+  })
+
   it('exportar descarga el archivo con el nombre que propone el servidor', async () => {
     const crear = vi.fn(() => 'blob:prueba')
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: crear, revokeObjectURL: vi.fn() }))
@@ -271,7 +365,7 @@ describe('App: abrir una sesión', () => {
   it('con aviso: lo muestra bajo el título', async () => {
     montar({ aplicados: 2, total: 3, aviso: 'Se aplicaron 2 de 3 pasos; el paso 3 no se pudo aplicar: falta la columna monto.' })
     fireEvent.click(await screen.findByRole('button', { name: /Abrir Ventas de prueba/ }))
-    const aviso = await screen.findByText(/el paso 3 no se pudo aplicar/, { selector: '.nota-abierta' })
-    expect(aviso).toBeTruthy()
+    const aviso = await screen.findByText(/el paso 3 no se pudo aplicar/, { selector: '.advertencia' })
+    expect(aviso.textContent).toMatch(/^Aviso:/)
   })
 })

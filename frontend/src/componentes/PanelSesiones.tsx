@@ -24,7 +24,15 @@ interface Props {
   alPlegar: () => void
 }
 
-type Edicion = { tipo: 'renombrar' | 'borrar'; id: string }
+type Edicion = { tipo: 'renombrar' | 'borrar' | 'abrir'; id: string }
+
+/** Los mensajes de estado se quitan solos a los 8 segundos. */
+export const MS_AVISO_VISIBLE = 8000
+
+function frasePasos(cantidad: number): string {
+  if (cantidad === 0) return 'no se aplicará ningún paso'
+  return cantidad === 1 ? 'se aplicará 1 paso' : `se aplicarán ${cantidad} pasos`
+}
 
 const comoErrorApi = (e: unknown) => (e instanceof ErrorApi ? e : new ErrorApi(MENSAJE_SIN_CONEXION, 0))
 
@@ -34,10 +42,12 @@ export function PanelSesiones({ sesiones, abriendo, plegado, alAbrir, alPlegar }
   const [errorNombre, setErrorNombre] = useState('')
   const [ocupado, setOcupado] = useState(false)
   const [errorPanel, setErrorPanel] = useState<ErrorApi | null>(null)
+  // Error de una acción sobre una sesión (renombrar, borrar): se ve junto a su tarjeta.
+  const [errorSesion, setErrorSesion] = useState<{ id: string; error: ErrorApi } | null>(null)
   const [aviso, setAviso] = useState('')
   const exportacion = useDescarga()
   const campoNombre = useRef<HTMLInputElement>(null)
-  const botonCancelarBorrado = useRef<HTMLButtonElement>(null)
+  const botonCancelar = useRef<HTMLButtonElement>(null)
   const botonImportar = useRef<HTMLButtonElement>(null)
   const entradaArchivo = useRef<HTMLInputElement>(null)
   const botones = useRef<Record<string, HTMLButtonElement | null>>({})
@@ -58,11 +68,19 @@ export function PanelSesiones({ sesiones, abriendo, plegado, alAbrir, alPlegar }
   // Al empezar a renombrar, el foco pasa al campo; al pedir confirmación, a «Cancelar» (la opción segura).
   useEffect(() => {
     if (edicion?.tipo === 'renombrar') campoNombre.current?.focus()
-    if (edicion?.tipo === 'borrar') botonCancelarBorrado.current?.focus()
+    if (edicion?.tipo === 'borrar' || edicion?.tipo === 'abrir') botonCancelar.current?.focus()
   }, [edicion])
+
+  // El mensaje de estado se quita a los 8 s; el temporizador se limpia al cambiar el mensaje y al desmontar.
+  useEffect(() => {
+    if (aviso === '') return
+    const id = setTimeout(() => setAviso(''), MS_AVISO_VISIBLE)
+    return () => clearTimeout(id)
+  }, [aviso])
 
   function empezar(tipo: Edicion['tipo'], sesion: Sesion) {
     setErrorPanel(null)
+    setErrorSesion(null)
     setErrorNombre('')
     setAviso('')
     setNombre(sesion.nombre)
@@ -85,6 +103,7 @@ export function PanelSesiones({ sesiones, abriendo, plegado, alAbrir, alPlegar }
     }
     setOcupado(true)
     setErrorPanel(null)
+    setErrorSesion(null)
     try {
       const nueva = await api.renombrarSesion(sesion.id, revisado.nombre)
       setAviso(`Se renombró la sesión «${nueva.nombre}».`)
@@ -92,7 +111,8 @@ export function PanelSesiones({ sesiones, abriendo, plegado, alAbrir, alPlegar }
       focoPendiente.current = `renombrar:${sesion.id}`
       setEdicion(null)
     } catch (e) {
-      setErrorPanel(comoErrorApi(e))
+      setErrorSesion({ id: sesion.id, error: comoErrorApi(e) })
+      campoNombre.current?.focus()
     } finally {
       setOcupado(false)
     }
@@ -102,6 +122,7 @@ export function PanelSesiones({ sesiones, abriendo, plegado, alAbrir, alPlegar }
     if (ocupado) return
     setOcupado(true)
     setErrorPanel(null)
+    setErrorSesion(null)
     try {
       await api.borrarSesion(sesion.id)
       setAviso(`Se borró la sesión «${sesion.nombre}».`)
@@ -110,12 +131,25 @@ export function PanelSesiones({ sesiones, abriendo, plegado, alAbrir, alPlegar }
       focoPendiente.current = 'importar'
       setEdicion(null)
     } catch (e) {
-      setErrorPanel(comoErrorApi(e))
+      setErrorSesion({ id: sesion.id, error: comoErrorApi(e) })
       focoPendiente.current = `borrar:${sesion.id}`
       setEdicion(null)
     } finally {
       setOcupado(false)
     }
+  }
+
+  function pedirAbrir(sesion: Sesion) {
+    if (abriendo) return
+    // Una sesión importada puede traer cualquier archivo y pasos: se confirma antes de abrirla.
+    if (sesion.importada) empezar('abrir', sesion)
+    else alAbrir(sesion)
+  }
+
+  function confirmarAbrir(sesion: Sesion) {
+    if (abriendo) return
+    setEdicion(null)
+    alAbrir(sesion)
   }
 
   function exportar(sesion: Sesion) {
@@ -153,6 +187,13 @@ export function PanelSesiones({ sesiones, abriendo, plegado, alAbrir, alPlegar }
       setOcupado(false)
       focoPendiente.current = 'importar'
     }
+  }
+
+  function elegirArchivo() {
+    if (ocupado) return
+    setAviso('')
+    setErrorSesion(null)
+    entradaArchivo.current?.click()
   }
 
   const lista = sesiones.datos
@@ -196,7 +237,10 @@ export function PanelSesiones({ sesiones, abriendo, plegado, alAbrir, alPlegar }
           <ul className="lista-conexiones">
             {lista.map((s) => (
               <li key={s.id} className="conexion">
-                <p className="archivo-nombre">{s.nombre}</p>
+                <p className="archivo-nombre">
+                  {s.nombre}
+                  {s.importada && <span className="etiqueta etiqueta-sesion">Importada</span>}
+                </p>
                 <p className="archivo-meta">
                   {s.origen} · {textoPasos(s.pasos)} · {fechaSesion(s.actualizada)}
                 </p>
@@ -206,7 +250,10 @@ export function PanelSesiones({ sesiones, abriendo, plegado, alAbrir, alPlegar }
                     className="boton boton-secundario"
                     aria-disabled={abriendo}
                     aria-describedby={motivoAbrir}
-                    onClick={() => !abriendo && alAbrir(s)}
+                    ref={(el) => {
+                      botones.current[`abrir:${s.id}`] = el
+                    }}
+                    onClick={() => pedirAbrir(s)}
                   >
                     Abrir <span className="solo-lectores">{s.nombre}</span>
                   </button>
@@ -250,11 +297,12 @@ export function PanelSesiones({ sesiones, abriendo, plegado, alAbrir, alPlegar }
                     <CampoNombre
                       etiqueta="Nuevo nombre"
                       valor={nombre}
-                      error={errorNombre}
+                      error={errorNombre || (errorSesion?.id === s.id ? errorSesion.error.detalle : '')}
                       refCampo={campoNombre}
                       alCambiar={(v) => {
                         setNombre(v)
                         setErrorNombre('')
+                        setErrorSesion(null)
                       }}
                     />
                     <div className="acciones-conexion">
@@ -266,6 +314,31 @@ export function PanelSesiones({ sesiones, abriendo, plegado, alAbrir, alPlegar }
                       </button>
                     </div>
                   </form>
+                )}
+                {edicion?.tipo === 'abrir' && edicion.id === s.id && (
+                  <div
+                    className="confirmacion confirmacion-abrir"
+                    role="group"
+                    aria-labelledby={`confirmar-${s.id}`}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.stopPropagation()
+                        cancelar(s)
+                      }
+                    }}
+                  >
+                    <p id={`confirmar-${s.id}`}>
+                      {`Esta sesión viene de un archivo importado. Se abrirá ${s.origen} y ${frasePasos(s.pasos)}. ¿Abrirla?`}
+                    </p>
+                    <div className="acciones-conexion">
+                      <button type="button" className="boton" aria-disabled={abriendo} onClick={() => confirmarAbrir(s)}>
+                        Sí, abrir
+                      </button>
+                      <button type="button" className="boton boton-secundario" ref={botonCancelar} onClick={() => cancelar(s)}>
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
                 )}
                 {edicion?.tipo === 'borrar' && edicion.id === s.id && (
                   <div
@@ -286,12 +359,13 @@ export function PanelSesiones({ sesiones, abriendo, plegado, alAbrir, alPlegar }
                       <button type="button" className="boton" aria-disabled={ocupado} onClick={() => void borrar(s)}>
                         Sí, borrar
                       </button>
-                      <button type="button" className="boton boton-secundario" ref={botonCancelarBorrado} onClick={() => cancelar(s)}>
+                      <button type="button" className="boton boton-secundario" ref={botonCancelar} onClick={() => cancelar(s)}>
                         Cancelar
                       </button>
                     </div>
                   </div>
                 )}
+                {errorSesion?.id === s.id && edicion?.tipo !== 'renombrar' && <MensajeError error={errorSesion.error} />}
               </li>
             ))}
           </ul>
@@ -301,7 +375,7 @@ export function PanelSesiones({ sesiones, abriendo, plegado, alAbrir, alPlegar }
           className="boton boton-secundario"
           ref={botonImportar}
           aria-disabled={ocupado}
-          onClick={() => !ocupado && entradaArchivo.current?.click()}
+          onClick={elegirArchivo}
         >
           Importar sesión
         </button>

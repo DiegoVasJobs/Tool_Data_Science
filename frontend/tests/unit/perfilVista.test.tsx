@@ -5,7 +5,11 @@ import { api } from '../../src/api/cliente.ts'
 import type { PerfilColumna } from '../../src/api/tipos.ts'
 import { PerfilVista } from '../../src/componentes/PerfilVista.tsx'
 import { AnunciosContexto } from '../../src/hooks/useAnunciar.ts'
-import { anunciar, leerAnuncio, reiniciarAnuncios, RETARDO_ANUNCIO_MS } from '../../src/lib/anuncios.ts'
+import { anunciar, leerAnuncio, reiniciarAnuncios } from '../../src/lib/anuncios.ts'
+
+// Margen amplio para esperar un anuncio (sale a los 400 ms): la condición es determinista y el
+// margen solo evita fallos cuando la máquina está cargada (E-037).
+const ESPERA_ANUNCIO_PRUEBA_MS = 5000
 
 function columna(i: number): PerfilColumna {
   return { nombre: `c${i}`, tipo: 'texto', nulos: 0, unicos: 1, unicos_aproximado: false, frecuentes: null } as unknown as PerfilColumna
@@ -46,7 +50,7 @@ describe('PerfilVista con muchas columnas', () => {
       </AnunciosContexto.Provider>,
     )
     fireEvent.click(await screen.findByRole('button', { name: 'Mostrar 50 columnas más (quedan 70)' }))
-    await waitFor(() => expect(leerAnuncio()).toBe('Se muestran 100 de 120 columnas.'), { timeout: RETARDO_ANUNCIO_MS * 3 })
+    await waitFor(() => expect(leerAnuncio()).toBe('Se muestran 100 de 120 columnas.'), { timeout: ESPERA_ANUNCIO_PRUEBA_MS })
   })
 
   it('sin más de 50 columnas no hay botón', async () => {

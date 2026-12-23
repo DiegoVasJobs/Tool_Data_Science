@@ -175,7 +175,8 @@ def test_exportar_entrega_el_archivo_y_se_puede_importar_de_vuelta(abierto: Test
     assert exportada.status_code == 200
     assert (
         exportada.headers["content-disposition"]
-        == 'attachment; filename="Para_llevar_ahora.sesion.json"'
+        == 'attachment; filename="Para_llevar_ahora.sesion.json"; '
+        "filename*=UTF-8''Para_llevar_ahora.sesion.json"
     )
     cuerpo = exportada.json()
     assert cuerpo["formato"] == "tool-data-science/sesion" and cuerpo["version"] == 1
@@ -188,8 +189,10 @@ def test_exportar_entrega_el_archivo_y_se_puede_importar_de_vuelta(abierto: Test
     assert importada.json()["id"] != creada["id"] and importada.json()["pasos"] == 1
     assert len(abierto.get("/api/sesiones").json()) == 2
     otra = abierto.get(f"/api/sesiones/{importada.json()['id']}/archivo").json()
-    assert {k: v for k, v in otra.items() if k != "actualizada"} == {
-        k: v for k, v in cuerpo.items() if k != "actualizada"
+    # Igual salvo la fecha y la marca de importada (se pide confirmación antes de abrirla).
+    assert otra["importada"] is True and cuerpo["importada"] is False
+    assert {k: v for k, v in otra.items() if k not in ("actualizada", "importada")} == {
+        k: v for k, v in cuerpo.items() if k not in ("actualizada", "importada")
     }
 
 
@@ -257,3 +260,19 @@ def test_una_sesion_importada_con_una_conexion_inexistente_da_404(cliente: TestC
 
     assert respuesta.status_code == 404
     assert respuesta.json()["detalle"] == "No existe esa conexión."
+
+
+@pytest.mark.parametrize(
+    ("nombre", "ascii_esperado"), [("日本語", "sesion"), ("Año 2026", "Ano_2026")]
+)
+def test_exportar_con_un_nombre_no_latino_no_falla(
+    abierto: TestClient, nombre: str, ascii_esperado: str
+) -> None:
+    creada = guardar(abierto, nombre)
+
+    respuesta = abierto.get(f"/api/sesiones/{creada['id']}/archivo")
+
+    assert respuesta.status_code == 200
+    disposicion = respuesta.headers["content-disposition"]
+    assert f'filename="{ascii_esperado}.sesion.json"' in disposicion
+    assert "filename*=UTF-8''" in disposicion

@@ -19,18 +19,25 @@ from app.conectores import archivos
 from app.config import Config
 from app.dominio import nombres
 from app.dominio import pasos as dominio_pasos
-from app.errores import ArchivoInvalido, ArchivoNoEncontrado, ErrorUsuario, ParametroInvalido
+from app.errores import (
+    ArchivoInvalido,
+    ArchivoNoEncontrado,
+    ErrorUsuario,
+    ParametroInvalido,
+    SinDataset,
+)
 from app.esquemas import (
     AbrirTablaBD,
     ContenidoSesion,
     InfoDataset,
     OrigenArchivo,
     OrigenBD,
+    Paso,
     Sesion,
     SesionAbierta,
 )
 from app.servicios.conexiones import GestorConexiones
-from app.servicios.dataset import GestorDataset
+from app.servicios.dataset import MSG_OTRA_APERTURA, GestorDataset
 
 MSG_NO_EXISTE = "No existe esa sesión. Actualice la lista."
 MSG_DANADA = "No se pudo leer la sesión guardada: el archivo está dañado. Bórrela de la lista."
@@ -38,6 +45,18 @@ SIN_CONEXION = "una conexión que ya no existe"
 _ID = re.compile(r"[0-9a-f]{1,64}")
 # Tope de sesiones guardadas: guardar o importar sin fin no puede llenar el disco.
 MAX_SESIONES = 500
+# Tope de espacio de todas las sesiones juntas (cada una ocupa unos pocos KB; un archivo importado,
+# hasta 1 MB): importar sin fin tampoco puede llenar el disco.
+MAX_BYTES_SESIONES = 50_000_000
+
+
+def _mismo_origen(abierto: OrigenArchivo | OrigenBD, guardado: OrigenArchivo | OrigenBD) -> bool:
+    """Lo abierto corresponde al origen guardado (la hoja o tabla real puede venir completada)."""
+    if isinstance(abierto, OrigenArchivo) and isinstance(guardado, OrigenArchivo):
+        return abierto.archivo_id == guardado.archivo_id and (
+            guardado.tabla is None or abierto.tabla == guardado.tabla
+        )
+    return abierto == guardado
 
 
 def aviso_de_pasos(aplicados: int, total: int, descripcion: str, motivo: str) -> str:
@@ -65,6 +84,13 @@ class GestorSesiones:
         self.conexiones = conexiones
         self._lock = threading.Lock()  # escrituras y borrados de archivos de sesión
         self._lock_abrir = threading.Lock()  # una reapertura a la vez
+        # Resumen de cada archivo ya leído, con su fecha de cambio y tamaño: `listar` solo vuelve
+        # a leer los que cambiaron (con cientos de sesiones grandes, releerlas todas era caro).
+        self._resumenes: dict[str, tuple[int, int, ContenidoSesion]] = {}
+        # Un temporal que quedó de una escritura cortada (el proceso murió antes del reemplazo).
+        if config.carpeta_sesiones.is_dir():
+            for resto in config.carpeta_sesiones.glob("*.tmp"):
+                resto.unlink(missing_ok=True)
 
     # --- archivos ---------------------------------------------------------------------------
 
@@ -119,6 +145,15 @@ class GestorSesiones:
                     f"Hay {MAX_SESIONES} sesiones guardadas, el máximo. "
                     "Borre alguna para guardar otra."
                 )
+            ocupado = (
+                sum(r.stat().st_size for r in carpeta.glob("*.json")) if carpeta.is_dir() else 0
+            )
+            nuevo = len(contenido.model_dump_json(indent=2).encode("utf-8"))
+            if ocupado + nuevo > MAX_BYTES_SESIONES:
+                raise ParametroInvalido(
+                    "Las sesiones guardadas ya usan todo el espacio permitido. "
+                    "Borre alguna para guardar otra."
+                )
             self._escribir(sesion_id, contenido)
         return self._resumen(sesion_id, contenido, self._nombres_de_conexiones())
 
@@ -146,6 +181,7 @@ class GestorSesiones:
             actualizada=c.actualizada,
             origen=origen,
             pasos=len(c.pasos),
+            importada=c.importada,
         )
 
     # --- operaciones ------------------------------------------------------------------------
@@ -157,14 +193,35 @@ class GestorSesiones:
             return []
         conexiones = self._nombres_de_conexiones()
         encontradas: list[Sesion] = []
+        vistos: set[str] = set()
         for ruta in carpeta.glob("*.json"):
             if not _ID.fullmatch(ruta.stem):
                 continue
-            try:
-                encontradas.append(self._resumen(ruta.stem, self._leer(ruta), conexiones))
-            except ValueError:
-                continue
+            vistos.add(ruta.stem)
+            contenido = self._leer_con_memoria(ruta)
+            if contenido is not None:
+                encontradas.append(self._resumen(ruta.stem, contenido, conexiones))
+        for borrada in self._resumenes.keys() - vistos:
+            del self._resumenes[borrada]
         return sorted(encontradas, key=lambda s: (s.actualizada, s.id), reverse=True)
+
+    def _leer_con_memoria(self, ruta: Path) -> ContenidoSesion | None:
+        """El contenido de un archivo de sesión, sin volver a leerlo si no cambió (misma fecha de
+        cambio y tamaño). None si no se puede leer o está dañado."""
+        try:
+            estado = ruta.stat()
+        except OSError:
+            return None
+        guardado = self._resumenes.get(ruta.stem)
+        if guardado is not None and guardado[:2] == (estado.st_mtime_ns, estado.st_size):
+            return guardado[2]
+        try:
+            contenido = self._leer(ruta)
+        except ValueError:
+            self._resumenes.pop(ruta.stem, None)
+            return None
+        self._resumenes[ruta.stem] = (estado.st_mtime_ns, estado.st_size, contenido)
+        return contenido
 
     def guardar(self, nombre: str) -> Sesion:
         """Guarda `GestorDataset.receta()` con un id nuevo. Sin nada abierto: `SinDataset`."""
@@ -201,8 +258,11 @@ class GestorSesiones:
     def importar(self, contenido: ContenidoSesion) -> Sesion:
         """Guarda una sesión ya validada por la ruta, con un id nuevo. No comprueba rutas ni
         conexiones: eso pasa al abrir."""
+        # Siempre queda marcada como importada: un archivo ajeno no puede presentarse como revisado.
         return self._nuevo(
-            contenido.model_copy(update={"actualizada": datetime.datetime.now(datetime.UTC)})
+            contenido.model_copy(
+                update={"actualizada": datetime.datetime.now(datetime.UTC), "importada": True}
+            )
         )
 
     def abrir(self, sesion_id: str) -> SesionAbierta:
@@ -212,24 +272,54 @@ class GestorSesiones:
         contenido = self._leer_o_error(sesion_id)
         with self._lock_abrir:
             info = self._abrir_origen(contenido.origen)
+            # Lo abierto tiene que ser el origen de la sesión: si otra petición abrió otra cosa
+            # entretanto, sus pasos no se aplican a eso (cada paso vuelve a comprobarlo).
+            generacion, abierto = self.dataset.apertura()
+            if abierto is None or not _mismo_origen(abierto, contenido.origen):
+                raise SinDataset(MSG_OTRA_APERTURA)
             total = len(contenido.pasos)
-            for numero, paso in enumerate(contenido.pasos, start=1):
-                try:
-                    self.dataset.agregar_paso(paso)
-                except ErrorUsuario as error:
-                    aviso = aviso_de_pasos(
-                        numero - 1, total, dominio_pasos.descripcion(paso), error.detalle
-                    )
-                    return SesionAbierta(
-                        info=info,
-                        aplicados=numero - 1,
-                        total=total,
-                        aviso=aviso,
-                        origen=self.dataset.receta()[0],
-                    )
-            return SesionAbierta(
-                info=info, aplicados=total, total=total, origen=self.dataset.receta()[0]
-            )
+            try:
+                for numero, paso in enumerate(contenido.pasos, start=1):
+                    try:
+                        self.dataset.agregar_paso(paso, generacion=generacion)
+                    except SinDataset as error:
+                        if error.detalle == MSG_OTRA_APERTURA:
+                            raise
+                        self._marcar_revisada(sesion_id, contenido)
+                        return self._con_aviso(info, abierto, numero, total, paso, error)
+                    except ErrorUsuario as error:
+                        self._marcar_revisada(sesion_id, contenido)
+                        return self._con_aviso(info, abierto, numero, total, paso, error)
+            except ErrorUsuario:
+                raise
+            except BaseException:
+                # Un error inesperado no deja lo abierto a medias (la interfaz lo da por cerrado).
+                self.dataset.cerrar()
+                raise
+            self._marcar_revisada(sesion_id, contenido)
+            return SesionAbierta(info=info, aplicados=total, total=total, origen=abierto)
+
+    def _marcar_revisada(self, sesion_id: str, contenido: ContenidoSesion) -> None:
+        """Una sesión importada deja de estarlo la primera vez que se abre."""
+        if not contenido.importada:
+            return
+        with self._lock:
+            if self._ruta(sesion_id).is_file():
+                self._escribir(sesion_id, contenido.model_copy(update={"importada": False}))
+
+    @staticmethod
+    def _con_aviso(
+        info: InfoDataset,
+        origen: OrigenArchivo | OrigenBD,
+        numero: int,
+        total: int,
+        paso: Paso,
+        error: ErrorUsuario,
+    ) -> SesionAbierta:
+        aviso = aviso_de_pasos(numero - 1, total, dominio_pasos.descripcion(paso), error.detalle)
+        return SesionAbierta(
+            info=info, aplicados=numero - 1, total=total, aviso=aviso, origen=origen
+        )
 
     def _abrir_origen(self, origen: OrigenArchivo | OrigenBD) -> InfoDataset:
         if isinstance(origen, OrigenArchivo):

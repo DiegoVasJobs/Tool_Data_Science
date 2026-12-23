@@ -144,6 +144,8 @@ function App() {
     void abrirOrigen(sesion.nombre, 'Abriendo sesión… Se vuelven a aplicar sus pasos y puede tardar.', async () => {
       // La respuesta trae el origen real (archivo o base): el resto de la pantalla lo necesita.
       const abierta = await api.abrirSesion(sesion.id)
+      // El servidor quita la marca «importada» al abrirla por primera vez.
+      sesiones.recargar()
       return {
         info: abierta.info,
         origen: origenDeSesion(abierta.origen, archivos.datos ?? []),
@@ -236,7 +238,11 @@ function App() {
                 </p>
                 {totalPasos > 0 && <p className="paso-mostrado">Mostrando: {encabezadoPaso(viaje, indicePaso)}</p>}
                 {abierto.info.nota && <p className="nota-abierta">{abierto.info.nota}</p>}
-                {abierto.aviso && <p className="nota-abierta">{abierto.aviso}</p>}
+                {abierto.aviso && (
+                  <p className="advertencia">
+                    <strong>Aviso:</strong> {abierto.aviso}
+                  </p>
+                )}
                 {/* Al abrir otro archivo, el servidor cierra este: sus vistas se desmontan y cancelan sus pedidos. */}
                 {!abriendo && (
                   <>

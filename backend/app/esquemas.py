@@ -345,6 +345,11 @@ class ContenidoSesion(BaseModel):
     actualizada: AwareDatetime
     origen: OrigenSesion
     pasos: list[Paso] = Field(default_factory=list, max_length=MAX_PASOS)
+    importada: bool = Field(
+        default=False,
+        description="Vino de un archivo importado y todavía no se abrió: la interfaz pide "
+        "confirmar antes de aplicar sus pasos",
+    )
 
 
 class Sesion(BaseModel):
@@ -356,6 +361,7 @@ class Sesion(BaseModel):
     actualizada: AwareDatetime
     origen: str = Field(description="Qué se abre, en una frase: archivo y hoja, o conexión y tabla")
     pasos: int = Field(description="Cantidad de pasos del viaje")
+    importada: bool = Field(description="Importada y todavía no abierta")
 
 
 class GuardarSesion(BaseModel):

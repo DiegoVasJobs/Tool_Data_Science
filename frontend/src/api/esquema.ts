@@ -592,6 +592,12 @@ export interface components {
             origen: components["schemas"]["OrigenArchivo"] | components["schemas"]["OrigenBD"];
             /** Pasos */
             pasos?: (components["schemas"]["PasoFiltrar"] | components["schemas"]["PasoCambiarTipo"] | components["schemas"]["PasoLimpiarNulos"] | components["schemas"]["PasoRenombrar"] | components["schemas"]["PasoColumnaCalculada"] | components["schemas"]["PasoAgrupar"] | components["schemas"]["PasoUnir"])[];
+            /**
+             * Importada
+             * @description Vino de un archivo importado y todavía no se abrió: la interfaz pide confirmar antes de aplicar sus pasos
+             * @default false
+             */
+            importada: boolean;
         };
         /** ErrorRespuesta */
         ErrorRespuesta: {
@@ -1036,6 +1042,11 @@ export interface components {
              * @description Cantidad de pasos del viaje
              */
             pasos: number;
+            /**
+             * Importada
+             * @description Importada y todavía no abierta
+             */
+            importada: boolean;
         };
         /**
          * SesionAbierta

@@ -693,7 +693,7 @@ Corren con Vitest 5.1.2; las que necesitan DOM declaran `// @vitest-environment 
 | `basesDatos.test.tsx` | `FormularioConexion` (puerto por motor, campo de contraseña, validación, probar con éxito y con error, guardar sin dejar la contraseña, selector y notas de cifrado, advertencia sin cifrar, regiones de estado, cancelar vacía la contraseña); `TablasConexion` (foco, búsqueda, conteo con retardo, modos de carga, error); `PanelBasesDatos` (lista vacía, motor legible sin contraseña, aviso, borrar con confirmación y foco, Escape); `App` (cada botón pliega solo su panel) |
 | `anuncios.test.tsx` | `anunciar` espera el retardo y solo dice el último texto; repetir el mismo texto vacía la región y lo vuelve a escribir; `RegionViva` muestra el texto y se vacía al desmontar |
 | `perfilVista.test.tsx` | Con más de 50 columnas dibuja 50 tarjetas y el botón agrega otras 50 llevando el foco a la primera nueva; al mostrar más anuncia cuántas se ven; sin más de 50 columnas no hay botón |
-| `sesiones.test.ts`, `panelSesiones.test.tsx` | `lib/sesiones.ts` (nombre, tamaño, textos, fecha, origen); `PanelSesiones` (lista, vacío, error, abrir, renombrar con foco, borrar con confirmación, exportar, importar válido, demasiado grande, no JSON y rechazo del servidor); `GuardarSesion` (guardar, nombre vacío, error); `App` (abrir una sesión con y sin aviso) |
+| `sesiones.test.ts`, `panelSesiones.test.tsx` | `lib/sesiones.ts` (nombre, tamaño, textos, fecha, origen); `PanelSesiones` (lista, vacío, error, abrir, abrir una importada con confirmación y etiqueta, renombrar con foco y con error del servidor en el campo, borrar con confirmación y error en la tarjeta, mensajes que se vacían a los 8 s, exportar, importar válido, demasiado grande, no JSON y rechazo del servidor); `GuardarSesion` (guardar, nombre vacío, error); `App` (abrir una sesión con y sin aviso) |
 | `descarga.test.tsx` | `nombreDeContentDisposition`, `nombreDescarga`, `limpiarNombre`; `api.exportar` (formato, paso, nombre del servidor o alterno, error); `DescargarDatos`; `guardarArchivo` (libera el enlace pasados 10 s, no antes); cancelación al desmontar y con «Cancelar» (no es error, anuncia y libera; una descarga nueva no la pisa; si termina sola con el foco en «Cancelar», el foco vuelve a «Descargar datos»), nota de Excel con muchas filas, no guarda si termina después de cancelar, errores desconocidos y `ErrorDescarga` |
 
 ### Pruebas E2E (`tests/e2e/`)
@@ -759,3 +759,11 @@ uv run python ../scripts/bd_pruebas.py e2e
 Revisión visual: se revisan a mano las capturas de `tests/e2e/capturas/` (360 y 1280 px) después de cada fase con interfaz.
 
 ---
+
+
+### Sesiones importadas y avisos (correcciones de revisión de la Fase 6)
+
+- `Sesion.importada` (del servidor): `PanelSesiones` muestra la etiqueta «Importada» y, al pulsar «Abrir», una confirmación en línea (`role="group"`, foco en «Cancelar», Escape devuelve el foco a «Abrir»). `App.abrirSesion` recarga la lista tras abrir, porque el servidor quita la marca.
+- Errores de renombrar y borrar: `errorSesion` (por id) se muestra en la tarjeta; al renombrar se pasa a `CampoNombre` (`aria-invalid`, `aria-describedby`) y el foco vuelve al campo. Los errores al abrir los muestra `App` en el área principal.
+- Mensajes de estado de `PanelSesiones`: se vacían al empezar otra acción y a los `MS_AVISO_VISIBLE` (8 s); el `role="status"` queda siempre montado.
+- El aviso de pasos no aplicados bajo el título usa `.advertencia` con el prefijo «Aviso:».

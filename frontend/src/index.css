@@ -429,6 +429,11 @@ label {
   position: relative;
 }
 
+.etiqueta-sesion {
+  margin-left: var(--espacio-2);
+  font-weight: 400;
+}
+
 .confirmacion {
   display: grid;
   gap: var(--espacio-2);
@@ -698,6 +703,10 @@ input[aria-invalid='true'] {
 .resumen {
   color: var(--texto-secundario);
   margin-bottom: var(--espacio-4);
+}
+
+.principal .advertencia {
+  margin: calc(-1 * var(--espacio-2)) 0 var(--espacio-4);
 }
 
 .nota-abierta {

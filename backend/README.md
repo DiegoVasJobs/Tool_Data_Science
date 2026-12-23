@@ -97,7 +97,9 @@ La prueba de junction de `tests/test_archivos.py` solo corre en Windows. Los dat
 - `servicios/sesiones.py` (`GestorSesiones`): cada sesión es un `ContenidoSesion` (la receta: origen y pasos, nunca datos ni contraseñas) en `datos/.tds/sesiones/<id>.json`, con `id = secrets.token_hex(8)` y escritura atómica (temporal y reemplazo). Un candado serializa las escrituras y otro las reaperturas.
 - `listar` ordena por `actualizada` (la más reciente primero) y omite sin error los archivos dañados o con nombre que no es un id hexadecimal. `origen` es una frase: `archivo, hoja` o `conexión: esquema.tabla`; si la conexión ya no existe lo dice.
 - `abrir` pasa el `archivo_id` por `archivos.resolver` (carpetas permitidas) o la tabla por `GestorConexiones.preparar_carga`, y aplica los pasos con `GestorDataset.agregar_paso`. Si un paso falla, se detiene y `aviso` dice cuántos se aplicaron y por qué falló el siguiente. Un origen que no se puede abrir devuelve el error del resolvedor o de la conexión.
-- `importar` guarda con id nuevo y `actualizada` = ahora; no comprueba rutas ni conexiones (se comprueban al abrir). `exportar` entrega `<nombre saneado>.sesion.json`.
+- `importar` guarda con id nuevo, `actualizada` = ahora y **`importada = true`** (aunque el archivo diga lo contrario); no comprueba rutas ni conexiones (se comprueban al abrir). La interfaz pide confirmar antes de abrir una importada; al abrirla se quita la marca. `exportar` entrega `<nombre saneado>.sesion.json` con `Content-Disposition` ASCII en `filename` y UTF-8 en `filename*`.
+- **Reabrir es atómico:** después de abrir el origen, `GestorDataset.apertura()` da (generación, origen) y cada paso se agrega con `agregar_paso(paso, generacion=…)`, que lo rechaza (`MSG_OTRA_APERTURA`) si otra petición abrió otra cosa entretanto. Un error inesperado cierra lo abierto.
+- **Topes:** `MAX_SESIONES` (500) y `MAX_BYTES_SESIONES` (50 MB entre todas); un archivo importado, `MAX_BYTES_SESION` (1 MB, en la ruta). `listar` recuerda lo leído y solo relee los archivos con otra fecha de cambio o tamaño. Al iniciar se borran los `*.tmp` de escrituras cortadas.
 
 ## Excel: cómo se detectan los tipos
 

@@ -815,7 +815,9 @@ Apoyo de los pasos (ADR 0005).
 | `perfil(paso, cancelado)`, `_esperar_perfil`, `_calcular_perfil` | Ver 2.5 |
 | `grafico(tipo, x, y, agregacion, paso, cancelado)` | Ver 2.5 |
 | `viaje()`, `_viaje()` | `Viaje(origen, pasos)` |
-| `agregar_paso(paso)` | Ver 2.6 |
+| `apertura()` | (generación, origen) de lo abierto, leídos juntos |
+| `receta()` | Origen y pasos de lo abierto, para guardar la sesión |
+| `agregar_paso(paso, generacion=None)` | Ver 2.6. Con `generacion`, rechaza el paso si lo abierto cambió (reabrir una sesión) |
 | `_traducir_fallo(error, construccion)` | Cortado: `SinDataset`; tiempo agotado solo si el error es una interrupción (E-031); `duckdb.Error`: `ParametroInvalido` con frase de memoria, disco o `MSG_PASO_FALLO` |
 | `_crear_paso(...)` | Ver 2.6 |
 | `_nota_conversion(cursor, paso, relacion, columnas)` | Nota «1 valor no se pudo convertir y quedó vacío.» o «N valores...» |
@@ -910,17 +912,20 @@ Sesiones guardadas (ADR 0006). `Config.carpeta_sesiones` = `<primera carpeta per
 | Elemento | Qué hace |
 |---|---|
 | `MSG_NO_EXISTE`, `MSG_DANADA`, `SIN_CONEXION` | Frases de error y de la lista |
+| `MAX_SESIONES` = 500, `MAX_BYTES_SESIONES` = 50 MB | Topes de cantidad y de espacio de todas las sesiones (`ParametroInvalido` con una frase) |
+| `aviso_de_pasos(aplicados, total, descripcion, motivo)` | Frase del paso que no se pudo aplicar, con singular y plural |
+| `_mismo_origen(abierto, guardado)` | Lo abierto corresponde al origen de la sesión |
 | `_ID` | Expresión `[0-9a-f]{1,64}`: `_ruta` solo arma rutas con un id hexadecimal, así que un id no puede salir de la carpeta |
-| `GestorSesiones(config, dataset, conexiones)` | Tiene `_lock` (escrituras y borrados) y `_lock_abrir` (una reapertura a la vez) |
+| `GestorSesiones(config, dataset, conexiones)` | Tiene `_lock` (escrituras y borrados), `_lock_abrir` (una reapertura a la vez) y `_resumenes` (lo leído, por id, con fecha de cambio y tamaño). Al crearse borra los `*.tmp` de escrituras cortadas |
 | `_leer(ruta)` / `_leer_o_error(id)` | Validan el archivo con `ContenidoSesion`; el segundo lanza `ArchivoNoEncontrado` (no existe) o `ArchivoInvalido` (dañado, sin mostrar su contenido) |
 | `_escribir(id, contenido)` | Escritura atómica con `tempfile.mkstemp` en la misma carpeta y `replace`; LF; limpia el temporal si falla |
 | `_resumen(...)` | Arma `Sesion.origen` (archivo y hoja, o conexión y `esquema.tabla`) |
-| `listar()` | Recorre `*.json` con nombre hexadecimal, omite los dañados y ordena por `actualizada` descendente |
+| `listar()` / `_leer_con_memoria(ruta)` | Recorre `*.json` con nombre hexadecimal, relee solo los que cambiaron, omite los dañados y ordena por `actualizada` descendente |
 | `guardar(nombre)` | `GestorDataset.receta()` + id nuevo. Sin archivo abierto: `SinDataset` |
 | `renombrar`, `borrar` | Reescriben o borran el archivo; inexistente: `ArchivoNoEncontrado` |
 | `exportar(id)` | Contenido y `<nombre saneado>.sesion.json` |
-| `importar(contenido)` | Guarda con id nuevo y `actualizada` = ahora (conserva `creada`) |
-| `abrir(id)` / `_abrir_origen` | Abre el origen y aplica los pasos; ver el README del backend |
+| `importar(contenido)` | Guarda con id nuevo, `actualizada` = ahora (conserva `creada`) e `importada = true` |
+| `abrir(id)` / `_abrir_origen` / `_con_aviso` / `_marcar_revisada` | Abre el origen, comprueba con `GestorDataset.apertura()` que lo abierto es ese origen y aplica los pasos con `agregar_paso(paso, generacion=…)` (atómico frente a otra apertura); un error inesperado cierra lo abierto; al terminar quita la marca `importada` |
 
 ### 3.26 `app/api/`
 

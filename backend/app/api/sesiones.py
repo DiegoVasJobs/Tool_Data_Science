@@ -1,5 +1,9 @@
 """Rutas de las sesiones guardadas (ADR 0006). Contrato fijo; la lógica vive en app/servicios/."""
 
+import re
+import unicodedata
+from urllib.parse import quote
+
 from fastapi import APIRouter, Path, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
@@ -25,6 +29,19 @@ MSG_NO_ES_SESION = (
     "El archivo no es una sesión válida de Tool Data Science. "
     "Elija un archivo que se haya descargado con «Exportar»."
 )
+
+
+def disposicion_adjunto(nombre_archivo: str) -> str:
+    """`Content-Disposition` de una sesión exportada con cualquier nombre (RFC 6266 y 5987).
+
+    Las cabeceras solo admiten latin-1: `filename` lleva una versión ASCII y `filename*`, la
+    completa en UTF-8 (los navegadores usan esta).
+    """
+    base = nombre_archivo.removesuffix(".sesion.json")
+    ascii_ = unicodedata.normalize("NFKD", base).encode("ascii", "ignore").decode("ascii")
+    ascii_ = re.sub(r"[^A-Za-z0-9._-]+", "_", ascii_).strip("._") or "sesion"
+    completo = quote(nombre_archivo, safe="")
+    return f"attachment; filename=\"{ascii_}.sesion.json\"; filename*=UTF-8''{completo}"
 
 
 class SesionMuyGrande(ParametroInvalido):
@@ -64,7 +81,7 @@ def exportar(request: Request, sesion_id: str = ID) -> JSONResponse:
     contenido, nombre_archivo = _gestor(request).exportar(sesion_id)
     return JSONResponse(
         contenido.model_dump(mode="json"),
-        headers={"Content-Disposition": f'attachment; filename="{nombre_archivo}"'},
+        headers={"Content-Disposition": disposicion_adjunto(nombre_archivo)},
     )
 
 

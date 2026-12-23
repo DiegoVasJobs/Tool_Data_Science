@@ -334,7 +334,9 @@ def test_el_archivo_escrito_es_exactamente_el_contenido_de_la_sesion(
         "actualizada",
         "origen",
         "pasos",
+        "importada",
     }
+    assert en_disco["importada"] is False
     assert en_disco["nombre"] == "Año 2024 ñandú" and en_disco["version"] == 1
     assert b"\r\n" not in archivos[0].read_bytes()
     assert list(config.carpeta_sesiones.glob("*.tmp")) == []
@@ -483,7 +485,11 @@ def test_exportar_e_importar_dan_el_mismo_contenido_con_otro_id(
 
     assert importada.id != guardada.id and len(sesiones.listar()) == 2
     copia, _ = sesiones.exportar(importada.id)
-    assert copia.model_dump() == contenido.model_dump() | {"actualizada": copia.actualizada}
+    # Igual salvo la fecha y la marca de importada (un archivo ajeno se abre con confirmación).
+    assert copia.model_dump() == contenido.model_dump() | {
+        "actualizada": copia.actualizada,
+        "importada": True,
+    }
     assert copia.creada == contenido.creada and copia.actualizada >= contenido.actualizada
     assert (importada.nombre, importada.pasos) == ("Para llevar", 3)
 
@@ -744,3 +750,152 @@ def test_hay_un_tope_de_sesiones_guardadas(
             intento()
         assert "máximo" in error.value.detalle and "Borre" in error.value.detalle
     assert len(archivos_de_sesion(config)) == 2
+
+
+# --- reabrir de forma atómica (revisión de código, R-1) ----------------------------------------
+
+
+def test_agregar_un_paso_con_una_generacion_vieja_no_lo_aplica(
+    config: Config, dataset: GestorDataset
+) -> None:
+    abrir_ventas(config, dataset)
+    generacion, _ = dataset.apertura()
+    abrir_ventas(config, dataset, "otra.csv")  # alguien abre otra cosa
+
+    with pytest.raises(SinDataset, match="se abrió otra cosa"):
+        dataset.agregar_paso(PASOS_BASE[0], generacion=generacion)
+    assert dataset.viaje().pasos == []
+
+
+def test_si_se_abre_otra_cosa_mientras_se_reabre_los_pasos_no_se_aplican_a_ella(
+    config: Config,
+    dataset: GestorDataset,
+    sesiones: GestorSesiones,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    abrir_ventas(config, dataset)
+    for paso in PASOS_BASE:
+        dataset.agregar_paso(paso)
+    guardada = sesiones.guardar("Interrumpida")
+    dataset.cerrar()
+    escribir_csv(VENTAS, config.carpetas[0] / "intrusa.csv")
+    agregar = dataset.agregar_paso
+    llamadas = 0
+
+    def con_intrusa(paso: Paso, generacion: int | None = None) -> object:
+        nonlocal llamadas
+        llamadas += 1
+        if llamadas == 2:  # entre el paso 1 y el 2, otra petición abre otro archivo
+            dataset.abrir(
+                config.carpetas[0] / "intrusa.csv",
+                None,
+                OrigenArchivo(archivo_id="0/intrusa.csv"),
+            )
+        return agregar(paso, generacion=generacion)
+
+    monkeypatch.setattr(dataset, "agregar_paso", con_intrusa)
+
+    with pytest.raises(SinDataset, match="se abrió otra cosa"):
+        sesiones.abrir(guardada.id)
+    monkeypatch.undo()
+    # El archivo intruso quedó abierto sin los pasos de la sesión.
+    assert dataset.receta() == (OrigenArchivo(archivo_id="0/intrusa.csv"), [])
+
+
+def test_un_error_inesperado_al_reabrir_cierra_lo_abierto(
+    config: Config,
+    dataset: GestorDataset,
+    sesiones: GestorSesiones,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    abrir_ventas(config, dataset)
+    dataset.agregar_paso(PASOS_BASE[0])
+    guardada = sesiones.guardar("Con error inesperado")
+    dataset.cerrar()
+
+    def falla(paso: Paso, generacion: int | None = None) -> object:
+        raise RuntimeError("fallo inesperado")
+
+    monkeypatch.setattr(dataset, "agregar_paso", falla)
+
+    with pytest.raises(RuntimeError):
+        sesiones.abrir(guardada.id)
+    with pytest.raises(SinDataset):
+        dataset.info()  # no queda un archivo abierto a medias
+
+
+# --- auditoría de seguridad de la Fase 6 (M-2, B-1, I-2) -----------------------------------------
+
+
+def test_importar_marca_la_sesion_como_importada_y_abrirla_la_quita(
+    config: Config, dataset: GestorDataset, sesiones: GestorSesiones
+) -> None:
+    abrir_ventas(config, dataset)
+    guardada = sesiones.guardar("Propia")
+    assert guardada.importada is False
+    contenido, _ = sesiones.exportar(guardada.id)
+    # Un archivo ajeno no puede presentarse como ya revisado.
+    importada = sesiones.importar(contenido.model_copy(update={"importada": False}))
+    assert importada.importada is True
+    dataset.cerrar()
+
+    sesiones.abrir(importada.id)
+
+    assert {s.id: s.importada for s in sesiones.listar()}[importada.id] is False
+
+
+def test_listar_no_vuelve_a_leer_las_sesiones_que_no_cambiaron(
+    config: Config,
+    dataset: GestorDataset,
+    sesiones: GestorSesiones,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    abrir_ventas(config, dataset)
+    primera = sesiones.guardar("Una")
+    sesiones.guardar("Dos")
+    leer = GestorSesiones._leer
+    lecturas: list[Path] = []
+
+    def contar(ruta: Path) -> ContenidoSesion:
+        lecturas.append(ruta)
+        return leer(ruta)
+
+    monkeypatch.setattr(GestorSesiones, "_leer", staticmethod(contar))
+    sesiones.listar()
+    sesiones.listar()
+    sesiones.renombrar(primera.id, "Una renombrada")
+    lecturas.clear()
+
+    nombres = [s.nombre for s in sesiones.listar()]
+
+    assert "Una renombrada" in nombres
+    assert [r.stem for r in lecturas] == [primera.id]  # solo la que cambió
+
+
+def test_hay_un_tope_de_espacio_para_todas_las_sesiones(
+    config: Config,
+    dataset: GestorDataset,
+    sesiones: GestorSesiones,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    abrir_ventas(config, dataset)
+    contenido, _ = sesiones.exportar(sesiones.guardar("Una").id)
+    tamano = len(contenido.model_dump_json(indent=2).encode())
+    monkeypatch.setattr(modulo_sesiones, "MAX_BYTES_SESIONES", tamano + 10)
+
+    with pytest.raises(ParametroInvalido) as error:
+        sesiones.importar(contenido)
+    assert "espacio" in error.value.detalle and "Borre" in error.value.detalle
+    assert len(archivos_de_sesion(config)) == 1
+
+
+def test_al_iniciar_se_borran_los_temporales_que_quedaron(
+    config: Config, dataset: GestorDataset, conexiones: GestorConexiones
+) -> None:
+    config.carpeta_sesiones.mkdir(parents=True)
+    resto = config.carpeta_sesiones / "abc123.tmp"
+    resto.write_text("a medias", encoding="utf-8")
+
+    GestorSesiones(config, dataset, conexiones)
+
+    assert not resto.exists()

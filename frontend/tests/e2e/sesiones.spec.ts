@@ -28,6 +28,14 @@ async function mostrarSesiones(page: Page): Promise<void> {
   await expect(panel(page).getByRole('button', { name: 'Importar sesión' })).toBeVisible()
 }
 
+/** Abre una sesión importada: pide confirmación en línea, con el foco en «Cancelar». */
+async function abrirImportada(page: Page, nombre: string): Promise<void> {
+  await botonDe(page, 'Abrir', nombre).click()
+  const confirmacion = panel(page).getByRole('group', { name: /Esta sesión viene de un archivo importado/ })
+  await expect(confirmacion).toBeVisible()
+  await confirmacion.getByRole('button', { name: 'Sí, abrir' }).click()
+}
+
 async function irAViaje(page: Page): Promise<void> {
   await abrirArchivo(page, 'ventas_mini.csv')
   await page.getByRole('tab', { name: 'Viaje' }).click()
@@ -220,7 +228,7 @@ test.describe('sesiones guardadas', () => {
 
     await page.reload()
     await mostrarSesiones(page)
-    await botonDe(page, 'Abrir', importada).click()
+    await abrirImportada(page, importada)
     await expect(page.getByRole('heading', { level: 2, name: /^ventas_mini\.csv/ })).toBeVisible()
     await page.getByRole('tab', { name: 'Viaje' }).click()
     await expect(lista(page).getByRole('button')).toHaveCount(3)
@@ -260,10 +268,10 @@ test.describe('sesiones guardadas', () => {
     await importarArchivo(page, 'a-mano.json', sesionHechaAMano(nombre, [pasoBueno, pasoMalo]))
     await expect(filaSesion(page, nombre)).toContainText('2 pasos')
 
-    await botonDe(page, 'Abrir', nombre).click()
+    await abrirImportada(page, nombre)
 
     await expect(page.getByRole('heading', { level: 2, name: /^ventas_mini\.csv/ })).toBeVisible()
-    const aviso = page.locator('.nota-abierta').filter({ hasText: /Se aplicó 1 de 2 pasos; el paso 2/ })
+    const aviso = page.locator('.advertencia').filter({ hasText: /Se aplicó 1 de 2 pasos; el paso 2/ })
     await expect(aviso).toBeVisible()
     await expect(aviso).toContainText('columna_que_no_existe')
     await capturar(page, testInfo, '-aviso')
@@ -282,13 +290,41 @@ test.describe('sesiones guardadas', () => {
       sesionHechaAMano(nombre, [{ tipo: 'filtrar', columna: 'columna_que_no_existe', operador: 'igual', valor: 1 }]),
     )
 
-    await botonDe(page, 'Abrir', nombre).click()
+    await abrirImportada(page, nombre)
 
     await expect(page.getByRole('heading', { level: 2, name: /^ventas_mini\.csv/ })).toBeVisible()
-    await expect(page.locator('.nota-abierta').filter({ hasText: /No se pudo aplicar el único paso/ })).toBeVisible()
+    await expect(page.locator('.advertencia').filter({ hasText: /No se pudo aplicar el único paso/ })).toBeVisible()
     await page.getByRole('tab', { name: 'Viaje' }).click()
     await expect(page.getByText('Todavía no hay pasos.')).toBeVisible()
     await capturar(page, testInfo, '-aviso')
+  })
+
+  test('una sesión importada se marca, pide confirmar al abrirla y deja de marcarse después de abrirla', async ({ page }, testInfo) => {
+    const nombre = nombreDe(testInfo, 'importada-marcada')
+    const pasoBueno = { tipo: 'filtrar', columna: 'unidades', operador: 'mayor', valor: MINIMO_UNIDADES }
+    await irAlInicioConSesiones(page)
+    await importarArchivo(page, 'a-mano.json', sesionHechaAMano(nombre, [pasoBueno]))
+    const fila = filaSesion(page, nombre)
+    await expect(fila.getByText('Importada', { exact: true })).toBeVisible()
+
+    await botonDe(page, 'Abrir', nombre).click()
+    const confirmacion = panel(page).getByRole('group', { name: /Esta sesión viene de un archivo importado/ })
+    await expect(confirmacion).toContainText('Se abrirá ventas_mini.csv y se aplicará 1 paso. ¿Abrirla?')
+    await expect(confirmacion.getByRole('button', { name: 'Cancelar' })).toBeFocused()
+    await capturar(page, testInfo, '-confirmar-abrir')
+    await sinDesplazamientoHorizontal(page)
+    await page.keyboard.press('Escape')
+    await expect(confirmacion).toHaveCount(0)
+    await expect(botonDe(page, 'Abrir', nombre)).toBeFocused()
+
+    await abrirImportada(page, nombre)
+    await expect(page.getByRole('heading', { level: 2, name: /^ventas_mini\.csv/ })).toBeVisible()
+
+    await page.reload()
+    await mostrarSesiones(page)
+    await expect(filaSesion(page, nombre)).toBeVisible()
+    await expect(filaSesion(page, nombre).getByText('Importada', { exact: true })).toHaveCount(0)
+    await sinDesplazamientoHorizontal(page)
   })
 })
 

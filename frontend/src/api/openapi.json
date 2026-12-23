@@ -3321,6 +3321,12 @@
             "type": "array",
             "maxItems": 50,
             "title": "Pasos"
+          },
+          "importada": {
+            "type": "boolean",
+            "title": "Importada",
+            "description": "Vino de un archivo importado y todavía no se abrió: la interfaz pide confirmar antes de aplicar sus pasos",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -4482,6 +4488,11 @@
             "type": "integer",
             "title": "Pasos",
             "description": "Cantidad de pasos del viaje"
+          },
+          "importada": {
+            "type": "boolean",
+            "title": "Importada",
+            "description": "Importada y todavía no abierta"
           }
         },
         "type": "object",
@@ -4491,7 +4502,8 @@
           "creada",
           "actualizada",
           "origen",
-          "pasos"
+          "pasos",
+          "importada"
         ],
         "title": "Sesion",
         "description": "Una sesión de la lista."

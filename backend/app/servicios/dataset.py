@@ -61,6 +61,10 @@ ESPERA_MAXIMA_CIERRE = 30.0  # segundos que se espera a que las consultas cortad
 # consulta cuando llega la primera, y en ese caso DuckDB la ignora.
 INTERVALO_INTERRUPCION = 0.2
 MSG_EXPORTACION_CANCELADA = "Se canceló la exportación."
+MSG_OTRA_APERTURA = (
+    "Mientras se reabría la sesión se abrió otra cosa, así que sus pasos no se aplicaron. "
+    "Vuelva a abrir la sesión."
+)
 MSG_CONSULTA_CANCELADA = "Se canceló la consulta."
 MSG_PASO_CORTADO = (
     "El archivo se cerró o se abrió otro mientras se creaba el paso. Vuelva a intentarlo."
@@ -650,12 +654,25 @@ class GestorDataset:
                 )
             return self._origen, [r.info.paso for r in self._pasos]
 
-    def agregar_paso(self, paso: Paso) -> Viaje:
-        """Agrega un paso al final: crea la vista `paso_N` sobre la anterior y la valida."""
+    def apertura(self) -> tuple[int, OrigenArchivo | OrigenBD | None]:
+        """(generación, origen) de lo abierto, leídos juntos: la generación cambia en cada
+        apertura o cierre y permite comprobar que lo abierto sigue siendo lo mismo."""
+        with self._estado:
+            return self._generacion, self._origen
+
+    def agregar_paso(self, paso: Paso, generacion: int | None = None) -> Viaje:
+        """Agrega un paso al final: crea la vista `paso_N` sobre la anterior y la valida.
+
+        Con `generacion` (de `apertura()`), solo lo agrega si lo abierto sigue siendo eso: así
+        reabrir una sesión no aplica sus pasos a otra cosa que se abrió entretanto.
+        """
         with self._lock_abrir:
             with self._estado:
                 con, origen = self._con, self._info
                 registros = list(self._pasos)
+                otra = generacion is not None and generacion != self._generacion
+            if otra:
+                raise SinDataset(MSG_OTRA_APERTURA)
             if con is None or origen is None:
                 raise SinDataset()
             if len(registros) >= MAX_PASOS:
