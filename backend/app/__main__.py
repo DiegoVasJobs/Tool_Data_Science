@@ -1,6 +1,7 @@
 """Inicia la herramienta: `uv run python -m app [--puerto 8765] [--datos RUTA]`."""
 
 import argparse
+import os
 import threading
 import time
 import webbrowser
@@ -10,6 +11,20 @@ import uvicorn
 
 from app.config import HOST, PUERTO, cargar_config
 from app.main import crear_app
+
+VARIABLE_KEYRING = "PYTHON_KEYRING_BACKEND"
+VARIABLE_PERMITIR_KEYRING = "TDS_PERMITIR_KEYRING_PRUEBAS"
+
+
+def aislar_keyring_de_pruebas() -> None:
+    """El servidor real no obedece a `PYTHON_KEYRING_BACKEND`, salvo en las pruebas E2E.
+
+    Esa variable cambia dónde se guardan las contraseñas de las conexiones (por ejemplo, a un
+    almacén en memoria). Solo se respeta si `TDS_PERMITIR_KEYRING_PRUEBAS` vale `1`; si no, se
+    quita del entorno antes de que keyring elija su almacén (lo hace la primera vez que se usa).
+    """
+    if os.environ.get(VARIABLE_PERMITIR_KEYRING) != "1":
+        os.environ.pop(VARIABLE_KEYRING, None)
 
 
 def _abrir_al_arrancar(servidor: uvicorn.Server, puerto: int) -> None:
@@ -33,6 +48,7 @@ def main() -> None:
         "--abrir", action="store_true", help="abre el navegador al iniciar (por defecto, no)"
     )
     args = parser.parse_args()
+    aislar_keyring_de_pruebas()
     try:
         config = cargar_config(args.datos, args.puerto)
     except ValueError as error:

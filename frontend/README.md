@@ -10,7 +10,7 @@ npm run build       # tsc -b y vite build; deja frontend/dist, que sirve el back
 npm run dev         # servidor de Vite solo para desarrollo de la interfaz
 npm run lint
 npm run typecheck
-npm test            # 77 pruebas unitarias (Vitest)
+npm test            # 143 pruebas unitarias (Vitest)
 npm run tipos       # regenera src/api/openapi.json y src/api/esquema.ts desde el contrato del backend
 npm run e2e         # Playwright; ver tests/e2e/ y los comentarios de playwright.config.ts
 ```
@@ -24,14 +24,16 @@ npm run e2e         # Playwright; ver tests/e2e/ y los comentarios de playwright
 | Carpeta | Contenido |
 |---|---|
 | `api/` | `cliente.ts` (llamadas al backend con el token del `<meta name="tds-token">`; errores como `ErrorApi`), `tipos.ts` (nombres cortos), `esquema.ts` y `openapi.json` (generados) |
-| `lib/` | Lógica pura con pruebas en `tests/unit/`: `formato.ts` (números, fechas, tamaños, etiqueta Hoja o Tabla según el formato, valores únicos aproximados), `graficos.ts` (combinaciones válidas según el tipo de columna), `opcionesGrafico.ts` (opciones de ECharts), `paleta.ts` (colores de los gráficos) |
+| `lib/` | Lógica pura con pruebas en `tests/unit/`: `conexion.ts` (valores por defecto, validación de puerto y de filas, filtro y etiqueta de tablas de una base), `formato.ts` (números, fechas, tamaños, etiqueta Hoja o Tabla según el formato, valores únicos aproximados), `graficos.ts` (combinaciones válidas según el tipo de columna), `opcionesGrafico.ts` (opciones de ECharts), `paleta.ts` (colores de los gráficos) |
 | `hooks/` | `useCarga` (cargar datos con estados de carga y error, descartando respuestas viejas), `usePaleta` (colores según modo claro u oscuro), `useAnchoVentana` (etiquetas del eje inclinadas en pantallas angostas), `useAnunciar` (anuncios para lectores de pantalla en una sola región viva, con 400 ms de espera para anunciar solo el último) |
-| `componentes/` | `PanelArchivos`, `Pestanas`, `TablaDatos`, `PerfilVista`, `GraficosVista`, `MiniHistograma`, `LienzoEcharts`, `Estado` |
+| `componentes/` | `PanelArchivos`, `Pestanas`, `TablaDatos`, `PerfilVista`, `GraficosVista`, `PanelBasesDatos` (sección «Bases de datos»: conexiones guardadas, formulario, borrar y plegar), `FormularioConexion` (motor, servidor, puerto, base, usuario y contraseña; «Probar» sin guardar), `TablasConexion` (tablas y vistas de una conexión con filtro y modo «Toda la tabla» o «Una parte de N filas»), `MiniHistograma`, `LienzoEcharts`, `Estado` |
 | `index.css` | Estilos y variables de color (claro y oscuro, según el sistema) |
 
 Los datos de prueba están en `tests/fixtures/` (ficticios; los genera `../scripts/generar_ejemplos.py`): CSV, Excel, `mini.json`, `mini.sqlite`, `mini.feather` y `ancho_300.csv` (300 columnas).
 
 ## Decisiones
+
+- **Bases de datos:** `App` carga la lista de archivos y la de conexiones y muestra el panel de bases y el texto inicial cuando llegaron las dos; si no, el orden de llegada movía el panel (CLS de 0,04 a 0,05, límite 0,02). La contraseña solo se envía al guardar o probar y nunca se muestra. El estado `Abierto` distingue origen archivo o base de datos.
 
 - **Sin librerías de estado ni de estilos**: hooks de React y CSS propio con variables.
 - **Orden y páginas en el servidor**: la tabla (TanStack Table con `manualSorting`) muestra solo la página recibida: 100 filas, o 25 si el archivo tiene más de 100 columnas (con 300 columnas × 100 filas el dibujo tardaba unos 280 ms). No hay virtualización porque nunca hay más de 500 filas en pantalla.

@@ -1,33 +1,43 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ErrorApi, MENSAJE_SIN_CONEXION } from './api/cliente.ts'
-import type { Archivo, InfoArchivo } from './api/tipos.ts'
+import type { Archivo, Conexion, InfoArchivo, TablaBD } from './api/tipos.ts'
 import { Cargando, MensajeError, Vacio } from './componentes/Estado.tsx'
 import { PanelArchivos } from './componentes/PanelArchivos.tsx'
+import { PanelBasesDatos } from './componentes/PanelBasesDatos.tsx'
 import { Pestanas } from './componentes/Pestanas.tsx'
 import { AnunciosContexto } from './hooks/useAnunciar.ts'
 import { useCarga } from './hooks/useCarga.ts'
+import { cuerpoAbrirBD, type ModoCarga } from './lib/conexion.ts'
 import { etiquetaTabla, formatearEntero } from './lib/formato.ts'
 
 /** Espera antes de anunciar el fin de una carga de las vistas; agrupa cambios seguidos. */
 const RETARDO_ANUNCIO_MS = 400
 
+/** De dónde viene lo abierto: un archivo de la carpeta de datos o una tabla de una base en un servidor. */
+type Origen = { tipo: 'archivo'; archivoId: string; formato: Archivo['formato'] } | { tipo: 'bd'; conexionId: string }
+
 interface Abierto {
   /** Cambia con cada apertura, para reiniciar las vistas aunque se abra el mismo archivo. */
   numero: number
-  archivoId: string
-  formato: Archivo['formato']
+  origen: Origen
   info: InfoArchivo
 }
 
 const TITULO_BASE = 'Tool Data Science'
 
-type Apertura = { estado: 'libre' } | { estado: 'abriendo'; nombre: string } | { estado: 'error'; error: ErrorApi }
+type Apertura =
+  | { estado: 'libre' }
+  | { estado: 'abriendo'; nombre: string; texto: string }
+  | { estado: 'error'; error: ErrorApi }
 
 function App() {
   const archivos = useCarga('archivos', (senal) => api.archivos(senal))
+  const conexiones = useCarga('conexiones', (senal) => api.conexiones(senal))
   const [abierto, setAbierto] = useState<Abierto | null>(null)
   const [apertura, setApertura] = useState<Apertura>({ estado: 'libre' })
-  const [plegado, setPlegado] = useState(false)
+  // En celular cada panel se pliega por separado; al abrir algo se pliegan los dos.
+  const [archivosPlegado, setArchivosPlegado] = useState(false)
+  const [basesPlegado, setBasesPlegado] = useState(false)
   // Región viva permanente: está montada desde el inicio, así que los lectores anuncian los cambios de su texto.
   const [anuncio, setAnuncio] = useState('')
   const titulo = useRef<HTMLHeadingElement>(null)
@@ -52,16 +62,18 @@ function App() {
     document.title = nombreAbierto ? `${nombreAbierto} — ${TITULO_BASE}` : TITULO_BASE
   }, [nombreAbierto])
 
-  async function abrir(archivo: Archivo, tabla?: string) {
-    setApertura({ estado: 'abriendo', nombre: archivo.nombre })
+  /** Flujo común de apertura: estado "abriendo", anuncio, y al terminar panel plegado y foco en el encabezado. */
+  async function abrirOrigen(nombre: string, texto: string, origen: Origen, pedir: () => Promise<InfoArchivo>) {
+    setApertura({ estado: 'abriendo', nombre, texto })
     window.clearTimeout(temporizador.current)
-    setAnuncio(`Abriendo ${archivo.nombre}…`)
+    setAnuncio(`Abriendo ${nombre}…`)
     try {
-      const info = await api.abrir({ archivo_id: archivo.id, tabla })
-      setAbierto((previo) => ({ numero: (previo?.numero ?? 0) + 1, archivoId: archivo.id, formato: archivo.formato, info }))
+      const info = await pedir()
+      setAbierto((previo) => ({ numero: (previo?.numero ?? 0) + 1, origen, info }))
       setApertura({ estado: 'libre' })
-      setAnuncio(`Se abrió ${info.nombre}: ${formatearEntero(info.filas)} filas`)
-      setPlegado(true)
+      setAnuncio(`Se abrió ${info.nombre}: ${formatearEntero(info.filas)} filas${info.nota ? `. ${info.nota}` : ''}`)
+      setArchivosPlegado(true)
+      setBasesPlegado(true)
     } catch (e) {
       // El servidor cierra el archivo anterior antes de abrir el nuevo: sus vistas ya no responderían.
       setAbierto(null)
@@ -71,7 +83,29 @@ function App() {
     }
   }
 
+  function abrir(archivo: Archivo, tabla?: string) {
+    void abrirOrigen(
+      archivo.nombre,
+      'Abriendo archivo…',
+      { tipo: 'archivo', archivoId: archivo.id, formato: archivo.formato },
+      () => api.abrir({ archivo_id: archivo.id, tabla }),
+    )
+  }
+
+  function abrirBD(conexion: Conexion, tabla: TablaBD, modo: ModoCarga, filas?: number) {
+    void abrirOrigen(
+      `${tabla.esquema}.${tabla.nombre}`,
+      'Abriendo tabla… Las tablas grandes pueden tardar.',
+      { tipo: 'bd', conexionId: conexion.id },
+      () => api.abrirBD(cuerpoAbrirBD(conexion.id, tabla, modo, filas)),
+    )
+  }
+
   const abriendo = apertura.estado === 'abriendo'
+  // El panel de bases y el texto inicial se muestran cuando llegaron las dos listas: si aparecieran
+  // antes, la lista que llega después los movería de lugar (CLS).
+  const listasCargadas =
+    (archivos.datos !== null || archivos.error !== null) && (conexiones.datos !== null || conexiones.error !== null)
 
   return (
     <div className="aplicacion">
@@ -89,29 +123,45 @@ function App() {
             cargando={archivos.cargando}
             error={archivos.error}
             abriendo={abriendo}
-            abiertoId={abierto?.archivoId ?? null}
-            abiertaHoja={abierto?.info.tabla ?? null}
-            plegado={plegado}
+            abiertoId={abierto?.origen.tipo === 'archivo' ? abierto.origen.archivoId : null}
+            abiertaHoja={abierto?.origen.tipo === 'archivo' ? abierto.info.tabla : null}
+            plegado={archivosPlegado}
             alActualizar={archivos.recargar}
-            alAbrir={(archivo, tabla) => void abrir(archivo, tabla)}
-            alPlegar={() => setPlegado((v) => !v)}
+            alAbrir={abrir}
+            alPlegar={() => setArchivosPlegado((v) => !v)}
           />
+          {listasCargadas && (
+            <PanelBasesDatos
+              conexiones={conexiones}
+              abriendo={abriendo}
+              abiertaConexionId={abierto?.origen.tipo === 'bd' ? abierto.origen.conexionId : null}
+              plegado={basesPlegado}
+              alAbrir={abrirBD}
+              alPlegar={() => setBasesPlegado((v) => !v)}
+            />
+          )}
         </aside>
         <main className="principal" id="contenido" aria-label="Contenido">
           {apertura.estado === 'error' && <MensajeError error={apertura.error} />}
-          {abriendo && <Cargando texto="Abriendo archivo…" />}
-          {abierto === null && !abriendo && apertura.estado !== 'error' && (
-            <Vacio>Abra un archivo de la lista para ver su contenido.</Vacio>
+          {abriendo && <Cargando texto={apertura.texto} />}
+          {listasCargadas && abierto === null && !abriendo && apertura.estado !== 'error' && (
+            <Vacio>Abra un archivo o una tabla de una base de datos para ver su contenido.</Vacio>
           )}
           {abierto !== null && (
             <section aria-labelledby="titulo-abierto" aria-busy={abriendo}>
               <h2 id="titulo-abierto" ref={titulo} tabIndex={-1} className="titulo-abierto">
                 {abierto.info.nombre}
-                {abierto.info.tabla !== null && <span className="hoja"> · {etiquetaTabla(abierto.formato) ?? 'Hoja'} {abierto.info.tabla}</span>}
+                {abierto.info.tabla !== null && (
+                  <span className="hoja">
+                    {' '}
+                    · {abierto.origen.tipo === 'bd' ? 'Tabla' : (etiquetaTabla(abierto.origen.formato) ?? 'Hoja')} {abierto.info.tabla}
+                  </span>
+                )}
               </h2>
               <p className="resumen">
                 {formatearEntero(abierto.info.filas)} filas · {formatearEntero(abierto.info.columnas.length)} columnas
               </p>
+              {abierto.info.nota && <p className="nota-abierta">{abierto.info.nota}</p>}
               {/* Al abrir otro archivo, el servidor cierra este: sus vistas se desmontan y cancelan sus pedidos. */}
               {!abriendo && (
                 <AnunciosContexto.Provider value={anunciar}>

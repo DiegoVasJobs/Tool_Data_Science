@@ -43,7 +43,8 @@
     --borde-control: #8a8a8a;
     --acento: #338ced;
     --acento-texto: #0b0b0b;
-    --acento-suave: #12263b;
+    /* #0e2033: el texto --acento (#338ced) sobre este fondo da 4,80:1 (con #12263b daba 4,48:1). */
+    --acento-suave: #0e2033;
     --error: #ff8a80;
     --error-fondo: #3a1613;
 
@@ -148,6 +149,9 @@ p {
   .lateral {
     position: sticky;
     top: var(--espacio-4);
+    /* Con las dos secciones, el panel puede ser más alto que la ventana: se desplaza por dentro. */
+    max-height: calc(100vh - 2 * var(--espacio-4));
+    overflow-y: auto;
   }
 }
 
@@ -329,6 +333,255 @@ label {
   min-width: 8rem;
 }
 
+/* ---------- Bases de datos ---------- */
+
+.lateral .panel + .panel {
+  margin-top: var(--espacio-4);
+}
+
+.panel-cuerpo-bd {
+  min-height: 0;
+  display: grid;
+  gap: var(--espacio-3);
+  align-content: start;
+}
+
+.panel-cuerpo-bd .estado-error {
+  margin-bottom: 0;
+}
+
+/* La región de estado siempre está en el árbol de accesibilidad; vacía no ocupa lugar:
+   el margen negativo cancela el espacio entre filas de la cuadrícula. */
+.aviso-panel:empty {
+  margin-bottom: calc(-1 * var(--espacio-3));
+}
+
+.lista-conexiones {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--espacio-2);
+}
+
+.conexion {
+  display: grid;
+  gap: var(--espacio-2);
+  padding: var(--espacio-2) var(--espacio-3);
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio);
+  background: var(--fondo);
+  min-width: 0;
+}
+
+.conexion .archivo-meta {
+  overflow-wrap: anywhere;
+}
+
+.acciones-conexion,
+.acciones-formulario {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-2);
+}
+
+.acciones-conexion .boton {
+  /* Contiene el texto oculto del botón (posición absoluta) (E-007). */
+  position: relative;
+}
+
+.confirmacion {
+  display: grid;
+  gap: var(--espacio-2);
+  padding: var(--espacio-3);
+  border: 2px solid var(--error);
+  border-radius: var(--radio);
+  background: var(--error-fondo);
+}
+
+.formulario-conexion {
+  display: grid;
+  /* Una columna que puede encogerse: las opciones largas de un selector no ensanchan la página. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espacio-3);
+  padding: var(--espacio-3);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+}
+
+.formulario-conexion h3 {
+  font-size: 1rem;
+}
+
+input[type='text'],
+input[type='password'],
+input[type='search'] {
+  min-height: 44px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 var(--espacio-2);
+  border: 1px solid var(--texto-secundario);
+  border-radius: var(--radio);
+  background: var(--superficie);
+  color: var(--texto);
+  font: inherit;
+}
+
+input[aria-invalid='true'] {
+  border-color: var(--error);
+  border-width: 2px;
+}
+
+@media (min-width: 1024px) {
+  input[type='text'],
+  input[type='password'],
+  input[type='search'] {
+    min-height: 36px;
+  }
+}
+
+.error-campo {
+  color: var(--error);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.error-campo::before {
+  content: 'Error: ';
+}
+
+.resultado-aviso,
+.advertencia::before {
+  /* Marca visible además de la palabra «Advertencia:»; los lectores de pantalla no la leen. */
+  content: '⚠ ' / '';
+}
+
+.advertencia {
+  padding: var(--espacio-2) var(--espacio-3);
+  border: 2px solid var(--borde-control);
+  border-radius: var(--radio);
+  background: var(--superficie);
+}
+
+.resultado-ok {
+  padding: var(--espacio-2) var(--espacio-3);
+  border: 1px solid var(--acento);
+  border-radius: var(--radio);
+  background: var(--acento-suave);
+}
+
+.tablas-conexion {
+  position: relative;
+  display: grid;
+  gap: var(--espacio-2);
+  min-width: 0;
+}
+
+.tablas-conexion .nota,
+.campo .nota {
+  margin-bottom: 0;
+}
+
+.lista-tablas {
+  /* Contiene a los hijos con desplazamiento propio y evita ensanchar la página (E-007). */
+  position: relative;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--espacio-1);
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+.tabla-bd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--espacio-2);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--espacio-1) var(--espacio-3);
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio);
+  background: var(--superficie);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tabla-bd[aria-pressed='true'] {
+  border-color: var(--acento);
+  border-width: 2px;
+  background: var(--acento-suave);
+}
+
+.tabla-bd-marca {
+  font-weight: 700;
+  color: var(--acento);
+}
+
+.tabla-bd-esquema {
+  color: var(--texto-secundario);
+  font-size: 0.85rem;
+}
+
+.tabla-bd-nombre {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.opciones-carga {
+  display: grid;
+  gap: var(--espacio-2);
+  margin: 0;
+  padding: var(--espacio-3);
+  min-width: 0;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+}
+
+.opciones-carga legend {
+  padding: 0 var(--espacio-1);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.opciones-carga .boton {
+  justify-self: start;
+}
+
+.opcion,
+.opcion-interna {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espacio-2);
+  /* 44 px para el dedo en celular; 24 px en escritorio (mínimo de WCAG 2.5.8). */
+  min-height: 44px;
+  font-weight: 400;
+  font-size: 1rem;
+}
+
+@media (min-width: 1024px) {
+  .opcion,
+  .opcion-interna {
+    min-height: 24px;
+  }
+}
+
+.opciones-carga input[type='radio'] {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+}
+
+.entrada-filas {
+  width: 9rem;
+  flex: 0 1 9rem;
+}
+
 /* ---------- Estados ---------- */
 
 .estado {
@@ -406,6 +659,12 @@ label {
 .resumen {
   color: var(--texto-secundario);
   margin-bottom: var(--espacio-4);
+}
+
+.nota-abierta {
+  margin: calc(-1 * var(--espacio-2)) 0 var(--espacio-4);
+  padding-left: var(--espacio-3);
+  border-left: 3px solid var(--acento);
 }
 
 .pestanas {
@@ -706,6 +965,7 @@ button.orden {
 
 .campo {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--espacio-1);
   min-width: 0;
   flex: 1 1 11rem;

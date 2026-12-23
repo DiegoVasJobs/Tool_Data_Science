@@ -439,7 +439,7 @@ def test_grafico_lineas_con_mas_de_2000_fechas_agrupa_por_mes(
     assert len(g.puntos) == len(meses) < 2000
     assert [p[0] for p in g.puntos] == [f"{a}-{m:02d}-01" for a, m in meses]
     assert sum(int(p[1] or 0) for p in g.puntos) == 3000
-    assert g.nota is not None and "mes" in g.nota and "2.000" in g.nota
+    assert g.nota is not None and "mes" in g.nota and "2000" in g.nota
 
 
 def test_grafico_lineas_numerica_con_mas_de_2000_valores_agrupa_en_2000_tramos(
@@ -453,7 +453,7 @@ def test_grafico_lineas_numerica_con_mas_de_2000_valores_agrupa_en_2000_tramos(
     assert sum(int(p[1] or 0) for p in g.puntos) == 5000
     posiciones = [float(p[0] or 0) for p in g.puntos]
     assert posiciones == sorted(posiciones)
-    assert g.nota is not None and "2.000 tramos" in g.nota
+    assert g.nota is not None and "2000 tramos" in g.nota
 
 
 def test_grafico_lineas_numerica_hasta_2000_valores_no_agrupa(

@@ -90,3 +90,60 @@ describe('api', () => {
     await expect(api.archivos()).rejects.not.toBeInstanceOf(ErrorApi)
   })
 })
+
+describe('api de conexiones', () => {
+  const fetchSimulado = vi.fn<typeof fetch>()
+
+  beforeEach(() => {
+    ponerToken('token-de-prueba')
+    vi.stubGlobal('fetch', fetchSimulado)
+  })
+  afterEach(() => {
+    fetchSimulado.mockReset()
+    vi.unstubAllGlobals()
+  })
+
+  it('borrar usa DELETE, acepta 204 sin cuerpo y envía el token', async () => {
+    fetchSimulado.mockImplementation(() => Promise.resolve(new Response(null, { status: 204 })))
+    await expect(api.borrarConexion('a/b')).resolves.toBeUndefined()
+    const [url, init] = fetchSimulado.mock.calls[0]
+    expect(url).toBe('/api/conexiones/a%2Fb')
+    expect(init?.method).toBe('DELETE')
+    expect(init?.body).toBeUndefined()
+    expect((init?.headers as Record<string, string>)['X-TDS-Token']).toBe('token-de-prueba')
+  })
+
+  it('un DELETE fallido trae el detalle del servidor', async () => {
+    fetchSimulado.mockImplementation(() => Promise.resolve(json({ detalle: 'No existe esa conexión.' }, 404)))
+    await expect(api.borrarConexion('x')).rejects.toMatchObject({ detalle: 'No existe esa conexión.', estado: 404 })
+  })
+
+  it('lista conexiones y tablas con GET', async () => {
+    fetchSimulado.mockImplementation(() => Promise.resolve(json([])))
+    await api.conexiones()
+    await api.tablasBD('c 1')
+    expect(fetchSimulado.mock.calls[0][0]).toBe('/api/conexiones')
+    expect(fetchSimulado.mock.calls[0][1]?.method).toBeUndefined()
+    expect(fetchSimulado.mock.calls[1][0]).toBe('/api/conexiones/c%201/tablas')
+  })
+
+  it('crear y probar envían POST con JSON', async () => {
+    fetchSimulado.mockImplementation(() => Promise.resolve(json({ mensaje: 'ok' })))
+    const cuerpo = { nombre: 'n', motor: 'postgresql', servidor: 's', puerto: 5432, base: 'b', usuario: 'u', cifrado: 'verificado' } as const
+    await api.probarConexion(cuerpo)
+    await api.crearConexion(cuerpo)
+    expect(fetchSimulado.mock.calls[0][0]).toBe('/api/conexiones/probar')
+    expect(fetchSimulado.mock.calls[1][0]).toBe('/api/conexiones')
+    for (const [, init] of fetchSimulado.mock.calls) {
+      expect(init?.method).toBe('POST')
+      expect(init?.body).toBe(JSON.stringify(cuerpo))
+    }
+  })
+
+  it('abrirBD envía POST a /api/dataset/bd', async () => {
+    fetchSimulado.mockImplementation(() => Promise.resolve(json({ nombre: 'n', tabla: 'public.t', filas: 1, columnas: [] })))
+    await api.abrirBD({ conexion_id: 'c', esquema: 'public', tabla: 't', modo: 'completa' })
+    expect(fetchSimulado.mock.calls[0][0]).toBe('/api/dataset/bd')
+    expect(fetchSimulado.mock.calls[0][1]?.method).toBe('POST')
+  })
+})

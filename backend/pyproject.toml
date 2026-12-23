@@ -9,6 +9,11 @@ dependencies = [
     "duckdb==2.0.0",
     "python-calamine==0.11.0",
     "pyarrow==26.0.1",
+    "sqlalchemy==2.1.10",
+    "psycopg[binary]==3.3.10",
+    "pymysql==1.2.4",
+    "pymssql==2.4.8",
+    "keyring==25.7.0",
 ]
 
 [dependency-groups]
@@ -43,3 +48,4 @@ check_untyped_defs = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = ["bd: necesita los contenedores de docker/compose.bd-pruebas.yml"]

@@ -1,0 +1,64 @@
+# Bases de datos de prueba para las pruebas de integración (marcador `bd`). Datos ficticios.
+# Se manejan con scripts/bd_pruebas.py (local) o con el job `bases-datos` del CI.
+#
+# La contraseña viene solo de la variable TDS_PRUEBA_CONTRASENA; no se escribe en ningún archivo.
+# Puertos solo en 127.0.0.1 y no estándar, para no chocar con bases propias.
+# Imágenes fijadas por digest (obtenido con `docker buildx imagetools inspect`, 2026-12-22).
+name: tds-bd-pruebas
+
+services:
+  postgres:
+    # postgres:17
+    image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+    environment:
+      POSTGRES_USER: tds_prueba
+      POSTGRES_DB: tds_prueba
+      POSTGRES_PASSWORD: ${TDS_PRUEBA_CONTRASENA:?falta TDS_PRUEBA_CONTRASENA}
+    ports:
+      - "127.0.0.1:55432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tds_prueba -d tds_prueba"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 5s
+    tmpfs:
+      - /var/lib/postgresql
+
+  mariadb:
+    # mariadb:11.8
+    image: mariadb:11.8@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8
+    environment:
+      MARIADB_ROOT_PASSWORD: ${TDS_PRUEBA_CONTRASENA:?falta TDS_PRUEBA_CONTRASENA}
+      MARIADB_USER: tds_prueba
+      MARIADB_PASSWORD: ${TDS_PRUEBA_CONTRASENA:?falta TDS_PRUEBA_CONTRASENA}
+      MARIADB_DATABASE: tds_prueba
+    ports:
+      - "127.0.0.1:53306:3306"
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 5s
+    tmpfs:
+      - /var/lib/mysql
+
+  sqlserver:
+    # mcr.microsoft.com/mssql/server:2022-latest
+    image: mcr.microsoft.com/mssql/server:2022-latest@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${TDS_PRUEBA_CONTRASENA:?falta TDS_PRUEBA_CONTRASENA}
+    ports:
+      - "127.0.0.1:51433:1433"
+    healthcheck:
+      # `$$` evita que Compose interprete la variable; la expande el shell del contenedor.
+      test:
+        - CMD-SHELL
+        - /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" -Q "SELECT 1" -b -o /dev/null
+      interval: 5s
+      timeout: 10s
+      retries: 40
+      start_period: 20s

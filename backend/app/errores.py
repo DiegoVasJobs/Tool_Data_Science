@@ -34,6 +34,18 @@ class ArchivoInvalido(ErrorUsuario):
     estado = 422
 
 
+class ConexionFallida(ErrorUsuario):
+    """La base no respondió o rechazó la conexión. El detalle nunca lleva datos de acceso."""
+
+    estado = 502
+
+
+class Ocupado(ErrorUsuario):
+    """Hay demasiadas operaciones iguales en curso; conviene reintentar en un momento."""
+
+    estado = 429
+
+
 class SinImplementar(ErrorUsuario):
     estado = 501
 

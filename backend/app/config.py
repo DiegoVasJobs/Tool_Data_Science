@@ -9,6 +9,8 @@ RAIZ_REPO = Path(__file__).resolve().parents[2]
 HOST = "127.0.0.1"
 PUERTO = 8765
 MAX_EXCEL_DESCOMPRIMIDO = 2 * 1024**3  # 2 GB
+FILAS_BD = 1_000_000  # filas que se copian de una tabla de una base con "Una parte"
+SEGUNDOS_CONSULTA_BD = 3600  # tiempo máximo de la consulta que copia una tabla
 
 
 @dataclass(frozen=True)
@@ -27,6 +29,14 @@ class Config:
     max_temp_duckdb: str = "20GB"
     # Tope de bytes descomprimidos de un .xlsx (python-calamine lo lee entero en memoria).
     max_excel_descomprimido: int = MAX_EXCEL_DESCOMPRIMIDO
+    # Bases de datos en servidores: filas por defecto de "Una parte" y tiempo máximo de consulta.
+    filas_bd: int = FILAS_BD
+    segundos_consulta_bd: int = SEGUNDOS_CONSULTA_BD
+
+    @property
+    def archivo_conexiones(self) -> Path:
+        """Conexiones guardadas, sin contraseñas (van al almacén de credenciales de Windows)."""
+        return self.carpetas[0] / ".tds" / "conexiones.json"
 
     @property
     def hosts(self) -> tuple[str, ...]:
@@ -77,4 +87,6 @@ def cargar_config(carpeta_datos: Path | None = None, puerto: int = PUERTO) -> Co
         memoria_duckdb=os.environ.get("TDS_MEMORIA_DUCKDB", "2GB"),
         max_temp_duckdb=os.environ.get("TDS_MAX_TEMP_DUCKDB", "20GB"),
         max_excel_descomprimido=_entero_env("TDS_MAX_EXCEL_DESCOMPRIMIDO", MAX_EXCEL_DESCOMPRIMIDO),
+        filas_bd=_entero_env("TDS_FILAS_BD", FILAS_BD),
+        segundos_consulta_bd=_entero_env("TDS_SEGUNDOS_CONSULTA_BD", SEGUNDOS_CONSULTA_BD),
     )

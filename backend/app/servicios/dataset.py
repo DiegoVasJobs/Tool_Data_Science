@@ -7,7 +7,7 @@
 import contextlib
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future
 from pathlib import Path
 
@@ -15,7 +15,7 @@ import duckdb
 
 from app.conectores import base_archivo, cargar
 from app.config import Config
-from app.errores import ParametroInvalido, SinDataset
+from app.errores import ArchivoInvalido, ParametroInvalido, SinDataset
 from app.esquemas import (
     Agregacion,
     Columna,
@@ -70,26 +70,54 @@ class GestorDataset:
     # --- abrir y cerrar ---------------------------------------------------------------------
 
     def abrir(self, ruta: Path, tabla: str | None) -> InfoDataset:
+        def cargar_archivo(con: duckdb.DuckDBPyConnection) -> tuple[str | None, str | None]:
+            return cargar.cargar(con, ruta, tabla, self.config), None
+
+        return self._abrir(ruta.name, cargar_archivo, lambda m: cargar.no_se_pudo(ruta, m))
+
+    def abrir_bd(
+        self,
+        nombre: str,
+        tabla: str,
+        cargar_bd: Callable[[duckdb.DuckDBPyConnection], tuple[str | None, str | None]],
+    ) -> InfoDataset:
+        """Abre una tabla de una base de datos. `cargar_bd(con)` crea `datos` y devuelve
+        (nombre de la tabla, nota). `nombre` es el de la conexión y `tabla`, el que va en los
+        mensajes de error."""
+
+        def sin_datos(motivo: str) -> ArchivoInvalido:
+            return ArchivoInvalido(f"No se pudo leer la tabla «{tabla}»: {motivo}")
+
+        return self._abrir(nombre, cargar_bd, sin_datos)
+
+    def _abrir(
+        self,
+        nombre: str,
+        cargar_datos: Callable[[duckdb.DuckDBPyConnection], tuple[str | None, str | None]],
+        no_se_pudo: Callable[[str], ArchivoInvalido],
+    ) -> InfoDataset:
         with self._lock_abrir:
             self._cerrar()
             con = abrir_conexion(self.config)
             try:
-                nombre_tabla = cargar.cargar(con, ruta, tabla, self.config)
+                nombre_tabla, nota = cargar_datos(con)
                 columnas = [
                     Columna(nombre=str(f[0]), tipo=tipo_contrato(str(f[1])))
                     for f in con.execute("DESCRIBE datos").fetchall()
                 ]
                 filas = int(con.execute("SELECT count(*) FROM datos").fetchall()[0][0])
                 if not columnas:
-                    raise cargar.no_se_pudo(ruta, "no tiene columnas.")
+                    raise no_se_pudo("no tiene columnas.")
                 if filas == 0:
-                    raise cargar.no_se_pudo(ruta, "no tiene filas de datos.")
+                    raise no_se_pudo("no tiene filas de datos.")
                 bloquear(con)
             except BaseException:
                 con.close()
                 vaciar_temporal(self.config)
                 raise
-            info = InfoDataset(nombre=ruta.name, tabla=nombre_tabla, filas=filas, columnas=columnas)
+            info = InfoDataset(
+                nombre=nombre, tabla=nombre_tabla, filas=filas, columnas=columnas, nota=nota
+            )
             with self._estado:
                 self._con, self._info = con, info
             return info

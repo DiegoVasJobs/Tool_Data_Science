@@ -43,3 +43,16 @@ updates:
     groups:
       actions-menores-y-parches:
         update-types: ["minor", "patch"]
+
+  # Imágenes de las bases de datos de prueba (docker/compose.bd-pruebas.yml), fijadas por digest.
+  # Dependabot lee los archivos que coinciden con (docker-)?compose(-x)?(.x)?.ya?ml
+  # (dependabot-core, docker_compose/file_fetcher.rb): compose.bd-pruebas.yml coincide.
+  - package-ecosystem: "docker-compose"
+    directory: "/docker"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    # Una versión nueva se propone recién 7 días después de publicada (no aplica a las de seguridad).
+    cooldown:
+      default-days: 7

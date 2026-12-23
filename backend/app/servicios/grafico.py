@@ -9,6 +9,7 @@ import duckdb
 from app.errores import ParametroInvalido
 from app.esquemas import Agregacion, Columna, Grafico, InfoDataset, TipoGrafico, Valor
 from app.motor.conexion import ident, normalizar
+from app.servicios.formato import miles
 from app.servicios.perfil import TRAMOS, histograma, numerico
 
 MAX_CATEGORIAS = 50
@@ -37,10 +38,6 @@ def _y_numerica(info: InfoDataset, y: str | None, agregacion: Agregacion) -> Col
             f"La columna «{y}» no es numérica: elija una columna de números en el eje y."
         )
     return columna
-
-
-def _miles(n: int) -> str:
-    return f"{n:,}".replace(",", ".")
 
 
 def _valor_agregado(agregacion: Agregacion, y: str | None) -> str:
@@ -95,7 +92,7 @@ def _lineas(
         agrupa = "k"
     elif x.tipo == "fecha":
         agrupa = "CAST(date_trunc('month', k) AS DATE)"
-        nota = f"Hay más de {_miles(MAX_PUNTOS_LINEA)} fechas distintas: se agrupó por mes."
+        nota = f"Hay más de {miles(MAX_PUNTOS_LINEA)} fechas distintas: se agrupó por mes."
     else:
         # Inicio del tramo: mínimo + índice del tramo * ancho del tramo.
         agrupa = (
@@ -104,8 +101,8 @@ def _lineas(
         )
         parametros = [float(minimo), float(maximo) - float(minimo)]
         nota = (
-            f"Hay más de {_miles(MAX_PUNTOS_LINEA)} valores distintos en x: "
-            f"se agruparon en {_miles(MAX_PUNTOS_LINEA)} tramos."
+            f"Hay más de {miles(MAX_PUNTOS_LINEA)} valores distintos en x: "
+            f"se agruparon en {miles(MAX_PUNTOS_LINEA)} tramos."
         )
     filas = con.execute(
         f"SELECT {agrupa} AS g, {_valor_agregado(agregacion, 'y' if y_sql else None)} AS v "
@@ -146,8 +143,7 @@ def _dispersion(
         puntos=_puntos(filas),
         muestreado=muestra,
         nota=(
-            f"Se muestran {_miles(MAX_PUNTOS_DISPERSION)} puntos elegidos al azar de "
-            f"{_miles(total)}."
+            f"Se muestran {miles(MAX_PUNTOS_DISPERSION)} puntos elegidos al azar de {miles(total)}."
             if muestra
             else None
         ),
