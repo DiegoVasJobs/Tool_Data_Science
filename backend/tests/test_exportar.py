@@ -604,3 +604,27 @@ def test_el_csv_neutraliza_tambien_los_nombres_de_columna_peligrosos(
     assert r.status_code == 200
     encabezado = next(csv.reader(io.StringIO(r.text, newline="")))
     assert encabezado == ["'=suma", "'@total", "normal"]
+
+
+def test_el_csv_neutraliza_un_enum_y_no_repite_encabezados() -> None:
+    """S-6: un ENUM llega a Arrow como diccionario de texto.
+
+    S-7: «=a» y «'=a» no comparten el nombre del encabezado.
+    """
+    import duckdb
+    import pyarrow
+
+    con = duckdb.connect()
+    con.execute("CREATE TYPE estado AS ENUM ('=a', 'ok')")
+    tabla = con.sql(
+        "SELECT CAST(v AS estado) AS e, 'x' AS \"=a\", 'y' AS \"'=a\" "
+        "FROM (VALUES ('=a'), ('ok')) t(v)"
+    ).to_arrow_table()
+    assert pyarrow.types.is_dictionary(tabla.schema.field("e").type)
+    seleccion = modulo_exportar._seleccion_csv(tabla.schema)
+    con.register("lote", tabla)
+    filas = con.sql(f"SELECT {seleccion} FROM lote").fetchall()  # noqa: S608
+    columnas = [d[0] for d in con.sql(f"SELECT {seleccion} FROM lote").description]  # noqa: S608
+    con.close()
+    assert sorted(f[0] for f in filas) == ["'=a", "ok"]
+    assert columnas == ["e", "'=a", "'=a_2"]

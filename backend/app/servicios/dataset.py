@@ -736,7 +736,8 @@ class GestorDataset:
         for carpeta in self.config.carpetas:
             raiz = carpeta.resolve()
             if ruta.is_relative_to(raiz):
-                relativa = f"{raiz.name}/{ruta.relative_to(raiz).as_posix()}"
+                # Una carpeta en la raíz de una unidad («D:\\») no tiene nombre: se usa «datos».
+                relativa = f"{raiz.name or 'datos'}/{ruta.relative_to(raiz).as_posix()}"
                 return dataclasses.replace(fuente, ruta=relativa)
         return dataclasses.replace(fuente, ruta=ruta.name)
 

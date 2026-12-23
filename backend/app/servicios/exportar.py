@@ -210,17 +210,31 @@ def escribir(
     return destino
 
 
+def _es_texto(tipo: pyarrow.DataType) -> bool:
+    """Texto, también como diccionario (un ENUM de DuckDB llega a Arrow como dictionary<string>)."""
+    if pyarrow.types.is_dictionary(tipo):
+        tipo = tipo.value_type
+    return bool(pyarrow.types.is_string(tipo) or pyarrow.types.is_large_string(tipo))
+
+
 def _seleccion_csv(esquema: pyarrow.Schema) -> str:
     """Columnas del `SELECT` del CSV, con el texto peligroso neutralizado (nombres con `ident`)."""
     columnas = []
+    usados: set[str] = set()
     for campo in esquema:
         nombre = ident(campo.name)
         # El encabezado también es una celda: un nombre de columna peligroso lleva el apóstrofo.
-        alias = ident("'" + campo.name if campo.name[:1] in _CARACTERES_PELIGROSOS else campo.name)
-        if pyarrow.types.is_string(campo.type) or pyarrow.types.is_large_string(campo.type):
+        visible = "'" + campo.name if campo.name[:1] in _CARACTERES_PELIGROSOS else campo.name
+        # «=a» y «'=a» darían el mismo encabezado: se numeran los repetidos («'=a_2»).
+        base, n = visible, 2
+        while visible.casefold() in usados:
+            visible, n = f"{base}_{n}", n + 1
+        usados.add(visible.casefold())
+        alias = ident(visible)
+        if _es_texto(campo.type):
             columnas.append(
-                f"CASE WHEN left({nombre}, 1) IN ({_INICIOS_PELIGROSOS}) "
-                f"THEN {_APOSTROFO} || {nombre} ELSE {nombre} END AS {alias}"
+                f"CASE WHEN left({nombre}::VARCHAR, 1) IN ({_INICIOS_PELIGROSOS}) "
+                f"THEN {_APOSTROFO} || {nombre}::VARCHAR ELSE {nombre}::VARCHAR END AS {alias}"
             )
         else:
             columnas.append(f"{nombre} AS {alias}")
