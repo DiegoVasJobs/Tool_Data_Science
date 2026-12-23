@@ -130,11 +130,12 @@ describe('validarServidor', () => {
 
 describe('cifrado según el motor y el servidor', () => {
   it('reconoce este equipo igual que el backend', () => {
-    for (const s of ['127.0.0.1', '127.0.0.2', 'localhost', 'LOCALHOST', 'localhost.', '::1', '::ffff:127.0.0.1']) {
-      expect(esServidorLocal(s)).toBe(true)
+    // Las mismas listas que LOCALES, REMOTOS y NO_LOCALES_BORDE de backend/tests/test_bd.py.
+    for (const s of ['127.0.0.1', '127.0.0.2', 'localhost', 'LOCALHOST', 'localhost.', '::1', '::ffff:127.0.0.1', '0:0:0:0:0:0:0:1', '::ffff:7f00:1']) {
+      expect(esServidorLocal(s), s).toBe(true)
     }
-    for (const s of ['10.0.0.5', 'bd.empresa.cl', 'localhost.empresa.cl', '2001:db8::1']) {
-      expect(esServidorLocal(s)).toBe(false)
+    for (const s of ['10.0.0.5', 'bd.empresa.cl', 'localhost.empresa.cl', '2001:db8::1', '127.999.1.1', 'localhost..', '::2', '::ffff:10.0.0.1']) {
+      expect(esServidorLocal(s), s).toBe(false)
     }
   })
 

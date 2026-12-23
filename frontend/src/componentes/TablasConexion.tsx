@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../api/cliente.ts'
 import type { Conexion, TablaBD } from '../api/tipos.ts'
 import { useAnunciar } from '../hooks/useAnunciar.ts'
@@ -56,11 +56,13 @@ export function TablasConexion({ conexion, abriendo, alAbrir }: Props) {
     if (elegida !== null) leyenda.current?.focus()
   }, [elegida])
 
+  // Se filtra solo cuando cambian la lista o la búsqueda, no al escribir en el campo de filas.
+  const filtradas = useMemo(() => filtrarTablas(tablas.datos ?? [], busqueda), [tablas.datos, busqueda])
+
   if (tablas.error) return <MensajeError error={tablas.error} alReintentar={tablas.recargar} />
   if (tablas.datos === null) return <Cargando texto="Cargando tablas…" />
   if (tablas.datos.length === 0) return <Vacio>Esta base de datos no tiene tablas visibles para este usuario.</Vacio>
 
-  const filtradas = filtrarTablas(tablas.datos, busqueda)
   const visibles = filtradas.slice(0, MAXIMO_VISIBLES)
   const tabla = tablas.datos.find((t) => etiquetaTablaBD(t) === elegida) ?? null
   const total = formatearEntero(tablas.datos.length)

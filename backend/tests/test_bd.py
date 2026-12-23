@@ -142,8 +142,12 @@ LOCALES = [
     "localhost.",
     "::1",
     "::ffff:127.0.0.1",
+    "0:0:0:0:0:0:0:1",
+    "::ffff:7f00:1",
 ]
 REMOTOS = ["db.ejemplo.test", "10.0.0.5", "192.168.1.20", "2001:db8::1", "localhost.ejemplo.test"]
+# Casos que el frontend (`esServidorLocal`) también debe tratar como no locales.
+NO_LOCALES_BORDE = ["127.999.1.1", "localhost..", "::2", "::ffff:10.0.0.1"]
 # pymssql arma `host:puerto`: en SQL Server no se aceptan direcciones IPv6 (se prueba aparte).
 REMOTOS_SQLSERVER = [s for s in REMOTOS if ":" not in s]
 LOCALES_SQLSERVER = [s for s in LOCALES if ":" not in s]
@@ -159,7 +163,7 @@ def test_es_local_reconoce_las_direcciones_de_este_equipo(servidor: str) -> None
     assert bd.es_local(servidor)
 
 
-@pytest.mark.parametrize("servidor", REMOTOS)
+@pytest.mark.parametrize("servidor", REMOTOS + NO_LOCALES_BORDE)
 def test_es_local_no_confunde_servidores_remotos(servidor: str) -> None:
     assert not bd.es_local(servidor)
 
@@ -217,6 +221,62 @@ def test_los_certificados_del_sistema_se_exportan_a_un_pem_que_libpq_puede_leer(
     antes = ruta.stat().st_mtime_ns
     assert bd.certificados_sistema(config) == str(ruta)
     assert ruta.stat().st_mtime_ns == antes
+
+
+def test_varios_hilos_exportan_los_certificados_a_la_vez_sin_error(config: Config) -> None:
+    import ssl
+    import threading
+
+    if not ssl.create_default_context().get_ca_certs():
+        pytest.skip("Este sistema no lista sus certificados raíz (se usa `system`)")
+    resultados: list[str] = []
+    errores: list[BaseException] = []
+
+    def exportar() -> None:
+        try:
+            resultados.append(bd.certificados_sistema(config))
+        except BaseException as e:  # noqa: BLE001 (se informa en la aserción)
+            errores.append(e)
+
+    hilos = [threading.Thread(target=exportar) for _ in range(8)]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join(timeout=30)
+    assert not errores and len(set(resultados)) == 1
+    carpeta = config.archivo_conexiones.parent
+    assert not list(carpeta.glob("*.tmp"))  # no quedan temporales
+    ssl.create_default_context(cafile=resultados[0])
+
+
+def test_si_no_se_puede_escribir_el_archivo_de_certificados_da_un_error_claro(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import ssl
+    import tempfile
+
+    if not ssl.create_default_context().get_ca_certs():
+        pytest.skip("Este sistema no lista sus certificados raíz (se usa `system`)")
+
+    def falla(*_a: object, **_k: object) -> None:
+        raise PermissionError("acceso denegado a C:/ruta/secreta")
+
+    monkeypatch.setattr(tempfile, "NamedTemporaryFile", falla)
+    with pytest.raises(ConexionFallida, match="certificados") as error:
+        bd.certificados_sistema(config)
+    assert "secreta" not in error.value.detalle
+    assert error.value.__cause__ is None
+
+
+def test_un_archivo_de_certificados_danado_se_reescribe(config: Config) -> None:
+    import ssl
+
+    if not ssl.create_default_context().get_ca_certs():
+        pytest.skip("Este sistema no lista sus certificados raíz (se usa `system`)")
+    ruta = Path(bd.certificados_sistema(config))
+    ruta.write_bytes(b"\xff\xfe basura que no es ASCII")
+    assert bd.certificados_sistema(config) == str(ruta)
+    assert ruta.read_text(encoding="ascii").startswith("-----BEGIN CERTIFICATE-----")
 
 
 def test_sin_certificados_listados_se_usa_system(
@@ -788,3 +848,34 @@ def test_fuera_de_sql_server_no_se_avisa_de_escritura(tmp_path: Path) -> None:
     ruta = tmp_path / "a.sqlite"
     sqlite_con(ruta, ["CREATE TABLE t (a INTEGER)"], [])
     assert bd.probar(motor_sqlite(ruta)) is False
+
+
+def test_el_camino_directo_de_arrow_da_lo_mismo_que_convertir_valor_por_valor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import datetime
+    import decimal
+    import uuid
+
+    filas = [
+        (1, 1.5, True, datetime.date(2024, 1, 2), "a", datetime.datetime(2024, 1, 2, 3)),
+        (None, None, None, None, None, None),
+        # Tipos que no pasan directo: bool en entero, Decimal e int en decimal, datetime en fecha,
+        # uuid y dict en texto, fecha ISO en texto para fecha y hora con zona.
+        (
+            True,
+            decimal.Decimal("2.25"),
+            False,
+            datetime.datetime(2024, 5, 6, 7),
+            uuid.UUID(int=1),
+            datetime.datetime(2024, 1, 2, 3, tzinfo=datetime.UTC),
+        ),
+        (3, 4, True, "2024-07-08", {"k": [1, 2]}, "2024-01-02T03:04:05+02:00"),
+    ]
+    clases = ["int", "float", "bool", "date", "str", "ts"]
+    nombres = [f"c{i}" for i in range(len(clases))]
+    con_directo = bd._a_arrow(filas, clases, nombres)
+    monkeypatch.setattr(bd, "_TIPOS_DIRECTOS", {})
+    solo_conversores = bd._a_arrow(filas, clases, nombres)
+    assert con_directo.equals(solo_conversores)
+    assert con_directo.column("c0").to_pylist() == [1, None, 1, 3]

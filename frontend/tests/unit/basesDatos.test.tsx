@@ -155,7 +155,7 @@ describe('FormularioConexion', () => {
 
   it('en este equipo muestra la nota de que el cifrado no hace falta, y no en otro servidor', () => {
     render(<FormularioConexion alGuardar={() => {}} alCancelar={() => {}} />)
-    const nota = 'En este equipo los datos no pasan por la red: el cifrado no hace falta.'
+    const nota = /En este equipo los datos no pasan por la red: el cifrado no hace falta\./
     expect(screen.getByText(nota).closest('[role="status"]')).not.toBeNull()
     for (const local of ['localhost', '::1']) {
       escribir('Servidor', local)
@@ -166,12 +166,16 @@ describe('FormularioConexion', () => {
     expect((screen.getByLabelText('Cifrado de la conexión') as HTMLSelectElement).disabled).toBe(false)
   })
 
-  it('"Sin cifrar" muestra la advertencia en una región de estado', () => {
+  it('"Sin cifrar" con un servidor remoto muestra la advertencia en una región de estado; en este equipo no', () => {
     render(<FormularioConexion alGuardar={() => {}} alCancelar={() => {}} />)
+    escribir('Servidor', 'bd.empresa.cl')
     expect(screen.queryByText(/viajarán sin cifrar/)).toBeNull()
     fireEvent.change(screen.getByLabelText('Cifrado de la conexión'), { target: { value: 'sin_cifrado' } })
     const aviso = screen.getByText(/La contraseña y los datos viajarán sin cifrar\./)
     expect(aviso.closest('[role="status"]')).not.toBeNull()
+    // En este equipo no se contradice con la nota de que el cifrado no hace falta.
+    escribir('Servidor', '127.0.0.1')
+    expect(screen.queryByText(/viajarán sin cifrar/)).toBeNull()
   })
 
   it('valida el servidor: sin espacios, comas ni barras', () => {

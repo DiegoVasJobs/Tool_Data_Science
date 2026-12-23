@@ -14,8 +14,11 @@ import ipaddress
 import json
 import re
 import ssl
+import tempfile
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, TypeVar
 
 import duckdb
@@ -132,7 +135,7 @@ def _sin_filtrar(mensaje: str, accion: Callable[[], T], mensaje_tiempo: str | No
 
 def es_local(servidor: str) -> bool:
     """True si el servidor es este equipo (localhost o una dirección de loopback)."""
-    nombre = servidor.strip().rstrip(".").lower()
+    nombre = servidor.strip().lower().removesuffix(".")
     if nombre == "localhost":
         return True
     try:
@@ -172,6 +175,13 @@ _TLS_POSTGRESQL: dict[Cifrado, dict[str, str]] = {
 }
 
 
+_LOCK_CERTIFICADOS = threading.Lock()
+MSG_SIN_CERTIFICADOS = (
+    "No se pudieron preparar los certificados para cifrar la conexión. Revise que la carpeta de "
+    "datos se pueda escribir, o elija «Cifrada sin comprobar el certificado»."
+)
+
+
 def certificados_sistema(config: Config) -> str:
     """Valor de `sslrootcert` de libpq con los certificados raíz del sistema.
 
@@ -184,13 +194,24 @@ def certificados_sistema(config: Config) -> str:
     der = ssl.create_default_context().get_ca_certs(binary_form=True)
     if not der:
         return "system"
+    # Con binary_form=True cada elemento es `bytes`; el tipo declarado incluye `dict`.
     pem = "".join(ssl.DER_cert_to_PEM_cert(c) for c in der)  # type: ignore[arg-type]
     archivo = config.archivo_conexiones.parent / "certificados_sistema.pem"
-    archivo.parent.mkdir(parents=True, exist_ok=True)
-    if not archivo.exists() or archivo.read_text(encoding="ascii") != pem:
-        temporal = archivo.with_suffix(".tmp")
-        temporal.write_text(pem, encoding="ascii")
-        temporal.replace(archivo)
+    # Hasta 4 operaciones con bases corren a la vez: un solo hilo escribe el archivo, con un
+    # temporal propio en la misma carpeta y reemplazo atómico.
+    with _LOCK_CERTIFICADOS:
+        try:
+            archivo.parent.mkdir(parents=True, exist_ok=True)
+            # Se comparan bytes: un archivo dañado (no ASCII) no falla al leerse, se reescribe.
+            if not archivo.is_file() or archivo.read_bytes() != pem.encode("ascii"):
+                # En binario: en modo texto Windows escribe \r\n y la comparación fallaría.
+                with tempfile.NamedTemporaryFile(
+                    "wb", dir=archivo.parent, suffix=".tmp", delete=False
+                ) as f:
+                    f.write(pem.encode("ascii"))
+                Path(f.name).replace(archivo)
+        except OSError:
+            raise ConexionFallida(MSG_SIN_CERTIFICADOS) from None
     return str(archivo)
 
 
@@ -426,12 +447,27 @@ _CONVERSORES: dict[str, Callable[[Any], Any]] = {
 }
 
 
+# Tipos de Python que Arrow toma tal cual para cada clase, sin convertir valor por valor (la
+# conversión en Python era ~30 % del tiempo de copia). `type(v)` exacto: un bool no pasa como int
+# ni un datetime como date, y van por el conversor como antes.
+_TIPOS_DIRECTOS: dict[str, frozenset[type]] = {
+    "int": frozenset({int, type(None)}),
+    "float": frozenset({float, type(None)}),
+    "bool": frozenset({bool, type(None)}),
+    "date": frozenset({datetime.date, type(None)}),
+    "str": frozenset({str, type(None)}),
+}
+
+
 def _a_arrow(filas: list[Any], clases: list[str], nombres: list[str]) -> pa.Table:
     """Lote de filas de la base → tabla de Arrow con el esquema fijo de las columnas."""
     esquema = pa.schema([(n, _TIPO_ARROW[c]) for n, c in zip(nombres, clases, strict=True)])
     columnas = list(zip(*filas, strict=True))
     arreglos = []
     for valores, clase in zip(columnas, clases, strict=True):
+        if set(map(type, valores)) <= _TIPOS_DIRECTOS.get(clase, frozenset()):
+            arreglos.append(pa.array(valores, _TIPO_ARROW[clase]))
+            continue
         conv = _CONVERSORES[clase]
         valores_convertidos = [None if v is None else conv(v) for v in valores]
         arreglos.append(pa.array(valores_convertidos, _TIPO_ARROW[clase]))
@@ -492,6 +528,9 @@ def copiar_tabla(
             en_duckdb = [str(f[0]) for f in con.execute("DESCRIBE datos").fetchall()]
             renombradas = [(a, b) for a, b in zip(nombres, en_duckdb, strict=True) if a != b]
 
+            # Antes de la consulta de datos: con «una parte» el resultado queda sin agotar y pymssql
+            # no admite otra consulta en esa conexión.
+            escribe = _puede_escribir(conexion)
             total = 0
             hay_mas = False
             for parte in conexion.execute(consulta).partitions():
@@ -510,7 +549,6 @@ def copiar_tabla(
                     total += len(filas)
                 if hay_mas:
                     break
-            escribe = _puede_escribir(conexion)
             conexion.rollback()
         return ResultadoCopia(total, hay_mas, binarias, renombradas, escribe)
 

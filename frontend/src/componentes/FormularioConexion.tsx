@@ -234,11 +234,16 @@ export function FormularioConexion({ alGuardar, alCancelar, refTitulo }: Props) 
       </div>
       {/* Región permanente: las notas del cifrado se anuncian al aparecer. */}
       <div role="status">
-        {esServidorLocal(servidor) && <p className="nota">En este equipo los datos no pasan por la red: el cifrado no hace falta.</p>}
+        {esServidorLocal(servidor) && (
+          <p className="nota">
+            En este equipo los datos no pasan por la red: el cifrado no hace falta. Si esa dirección es un túnel o un reenvío hacia otro
+            equipo, ese tramo no queda cifrado por esta herramienta.
+          </p>
+        )}
         {motor === 'sqlserver' && !esServidorLocal(servidor) && (
           <p className="nota">SQL Server no permite comprobar el certificado desde esta herramienta: la conexión se cifra sin comprobarlo.</p>
         )}
-        {cifradoEfectivo === 'sin_cifrado' && (
+        {cifradoEfectivo === 'sin_cifrado' && !esServidorLocal(servidor) && (
           <p className="advertencia">
             <strong>Advertencia:</strong> La contraseña y los datos viajarán sin cifrar.
           </p>

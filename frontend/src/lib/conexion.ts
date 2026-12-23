@@ -30,10 +30,51 @@ const TEXTO_CIFRADO: Record<Cifrado, string> = {
   sin_cifrado: 'sin cifrar',
 }
 
-/** El servidor es este mismo equipo: los datos no pasan por la red. Igual que `es_local` del backend. */
+/** IPv4 con cuatro números de 0 a 255. */
+function octetos(texto: string): number[] | null {
+  const partes = texto.split('.')
+  if (partes.length !== 4 || !partes.every((p) => /^\d{1,3}$/.test(p))) return null
+  const n = partes.map(Number)
+  return n.every((x) => x <= 255) ? n : null
+}
+
+/** Grupos de 16 bits de una IPv6 (con «::» y con una IPv4 al final), o null si no es válida. */
+function gruposIPv6(texto: string): number[] | null {
+  let t = texto
+  let cola: number[] = []
+  const ultimo = t.lastIndexOf(':')
+  if (t.slice(ultimo + 1).includes('.')) {
+    const v4 = octetos(t.slice(ultimo + 1))
+    if (v4 === null) return null
+    cola = [v4[0] * 256 + v4[1], v4[2] * 256 + v4[3]]
+    t = t.slice(0, ultimo + 1) + '0'
+  }
+  const mitades = t.split('::')
+  if (mitades.length > 2) return null
+  const leer = (m: string) => (m === '' ? [] : m.split(':'))
+  const izq = leer(mitades[0])
+  const der = mitades.length === 2 ? leer(mitades[1]) : []
+  if (![...izq, ...der].every((g) => /^[0-9a-f]{1,4}$/.test(g))) return null
+  if (cola.length > 0) (der.length > 0 ? der : izq).pop()
+  const faltan = 8 - cola.length - izq.length - der.length
+  if (mitades.length === 1 ? faltan !== 0 : faltan < 0) return null
+  return [...izq.map((g) => parseInt(g, 16)), ...Array<number>(faltan).fill(0), ...der.map((g) => parseInt(g, 16)), ...cola]
+}
+
+/**
+ * El servidor es este mismo equipo: los datos no pasan por la red. Misma regla que `es_local` del
+ * backend: «localhost» (con un punto final opcional), 127.0.0.0/8, ::1 y ::ffff:127.x.x.x.
+ */
 export function esServidorLocal(servidor: string): boolean {
-  const s = servidor.trim().toLowerCase().replace(/\.$/, '')
-  return s === 'localhost' || s === '::1' || /^(::ffff:)?127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(s)
+  let s = servidor.trim().toLowerCase()
+  if (s.endsWith('.')) s = s.slice(0, -1)
+  if (s === 'localhost') return true
+  const v4 = octetos(s)
+  if (v4 !== null) return v4[0] === 127
+  const g = gruposIPv6(s)
+  if (g === null) return false
+  if (g.slice(0, 7).every((x) => x === 0) && g[7] === 1) return true // ::1
+  return g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff && g[6] >> 8 === 127 // ::ffff:127.x.x.x
 }
 
 /**
