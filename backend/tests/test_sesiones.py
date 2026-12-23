@@ -663,7 +663,7 @@ def con(**cambios: Any) -> dict[str, Any]:
         ("nombre vacío", con(nombre="")),
         ("nombre de 81 caracteres", con(nombre="x" * 81)),
         ("fecha sin zona horaria", con(creada="2026-01-01T00:00:00")),
-        ("paso desconocido", con(pasos=[{"tipo": "sql", "consulta": "drop table datos"}])),
+        ("paso desconocido", con(pasos=[{"tipo": "inventado", "consulta": "drop table datos"}])),
         (
             "más pasos que el máximo",
             con(pasos=[{"tipo": "filtrar", "columna": "a", "operador": "vacio"}] * (MAX_PASOS + 1)),

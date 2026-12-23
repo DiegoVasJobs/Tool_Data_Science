@@ -261,6 +261,18 @@ class PasoUnir(BaseModel):
     tipo_union: Literal["interna", "izquierda"] = "interna"
 
 
+MAX_CONSULTA_SQL = 10_000  # caracteres de una consulta escrita a mano
+
+
+class PasoSQL(BaseModel):
+    """Consulta SELECT escrita a mano (Fase 7, ADR 0007). Lee `anterior` (el paso anterior),
+    `origen` (lo que se abrió) y `paso_1`, `paso_2`... (los pasos previos). El servidor la valida
+    antes de ejecutarla: solo lectura, solo esos nombres y solo funciones permitidas."""
+
+    tipo: Literal["sql"] = "sql"
+    consulta: str = Field(min_length=1, max_length=MAX_CONSULTA_SQL)
+
+
 Paso = Annotated[
     PasoFiltrar
     | PasoCambiarTipo
@@ -268,7 +280,8 @@ Paso = Annotated[
     | PasoRenombrar
     | PasoColumnaCalculada
     | PasoAgrupar
-    | PasoUnir,
+    | PasoUnir
+    | PasoSQL,
     Field(discriminator="tipo"),
 ]
 
@@ -361,6 +374,9 @@ class Sesion(BaseModel):
     actualizada: AwareDatetime
     origen: str = Field(description="Qué se abre, en una frase: archivo y hoja, o conexión y tabla")
     pasos: int = Field(description="Cantidad de pasos del viaje")
+    consultas_sql: int = Field(
+        description="Cuántos de esos pasos son consultas SQL escritas a mano (ADR 0007)"
+    )
     importada: bool = Field(description="Importada y todavía no abierta")
 
 
