@@ -1,10 +1,20 @@
 # Tool Data Science
 
-Herramienta local de análisis de datos. Abre un archivo (CSV, TSV, JSON, Excel, Parquet, Feather, SQLite o DuckDB) o una tabla de una base de datos en un servidor (PostgreSQL, MySQL/MariaDB o SQL Server), muestra su tabla, el perfil de cada columna y gráficos. Corre en el navegador, con un servidor Python en la misma computadora.
+Herramienta local de análisis de datos para abrir un archivo o una tabla de una base de datos, ver su tabla, el perfil de cada columna y gráficos, y seguir **el viaje de los datos**: cada transformación es un paso de un diagrama que se puede revisar, deshacer, exportar y repetir como un script de Python. Es un proyecto de portafolio y la herramienta de uso diario de su autor.
 
-**Nada sale de la computadora.** El servidor escucha solo en `127.0.0.1`. La interfaz no usa CDN, fuentes externas ni telemetría. Los archivos se abren por ruta desde carpetas permitidas, sin subirlos. Después de cargar un archivo, la conexión de DuckDB se bloquea: no puede leer ni escribir otros archivos ni cambiar su configuración. Las bases SQLite y DuckDB se abren en solo lectura; las bases en servidores, solo si usted las configura y con conexión de solo lectura (ver [Seguridad](#seguridad)). El repositorio solo contiene datos ficticios (`datos_ejemplo/`).
+**Todo corre en su equipo y nada sale de él.** El servidor escucha solo en `127.0.0.1`; la interfaz no usa CDN, fuentes externas ni telemetría; los archivos se abren por ruta, sin subirlos.
 
-> Estado: versión simple (Fase 2), más formatos de archivo (Fase 3a) y bases de datos en servidores (Fase 3b) terminados. Transformaciones y viaje visual (Fase 4) implementados en la rama `feat/fase-4-viaje-datos`, pendientes de unir a `dev`. Siguiente: exportar (Fase 5). Ver [lo que viene](#lo-que-viene).
+![Viaje de los datos en escritorio: botón para descargar los datos del paso, diagrama con el origen y tres pasos (filtrar, columna calculada y agrupar), lista de pasos, botón para descargar el script de Python y detalle del paso elegido con filas antes y después](docs/capturas/escritorio-viaje.png)
+
+> Estado: versión 1.0.0 en preparación (2026-12-23). Fases 1 a 4 unidas en `dev`; la Fase 5 (exportar y presentación) está en la rama `feat/fase-5-exportar`. Falta la auditoría final y el PR de `dev` a `main`. Ver [Estado del proyecto](#estado-del-proyecto).
+
+## Qué se puede hacer
+
+- [Abrir archivos](#formatos-de-archivo): CSV, TSV, JSON, Excel, Parquet, Feather, SQLite y DuckDB, por ruta desde carpetas permitidas.
+- [Conectarse a bases en servidores](#bases-de-datos): PostgreSQL, MySQL o MariaDB y SQL Server, en solo lectura y con la contraseña en el almacén de credenciales de Windows.
+- [Ver la tabla, el perfil y los gráficos](#tabla-perfil-y-gráficos): tabla paginada y ordenable en el servidor, perfil por columna, barras, líneas, dispersión e histograma.
+- [Seguir el viaje de los datos](#el-viaje-de-los-datos): siete tipos de paso, diagrama del recorrido y gráfico de flujo (Sankey) de las filas que pasan por cada paso.
+- [Exportar](#exportar): los datos de cualquier paso (CSV, Parquet o Excel), los gráficos (PNG o SVG) y el viaje como un script de Python que lo repite sin la herramienta.
 
 ## Capturas
 
@@ -23,41 +33,38 @@ Todas con los datos ficticios de `datos_ejemplo/`.
 | ![Viaje de los datos en escritorio: diagrama con el origen y tres pasos (filtrar, columna calculada y agrupar), lista de pasos y detalle del paso elegido con filas antes y después](docs/capturas/escritorio-viaje.png) | |
 | Viaje de los datos: cada transformación es un paso | |
 
-## Qué hace hoy
+## Funciones
 
-- **Formatos:** un archivo abierto a la vez.
+Un archivo (o una tabla de una base) abierto a la vez.
 
-  | Formato | Extensiones | Notas |
-  |---|---|---|
-  | CSV y TSV | `.csv`, `.tsv` | Separador y tipos detectados por DuckDB; el TSV usa tabulación |
-  | JSON | `.json`, `.jsonl`, `.ndjson` | Lista de objetos o un objeto por línea. Los campos anidados (objetos, listas) se muestran como texto JSON |
-  | Parquet | `.parquet` | |
-  | Feather / Arrow | `.feather`, `.arrow` | Los campos anidados se muestran como texto JSON |
-  | Excel | `.xlsx` | Con selector de **hoja** |
-  | SQLite | `.sqlite`, `.sqlite3`, `.db` | Con selector de **tabla**. Para `.db` se mira la cabecera del archivo para saber si es SQLite o DuckDB |
-  | DuckDB | `.duckdb`, `.db` | Con selector de **tabla** |
+### Formatos de archivo
 
-  Una columna que solo tiene nulos se muestra como texto.
-- **Bases de datos en servidores:** PostgreSQL, MySQL o MariaDB y SQL Server, en la sección «Bases de datos» de la interfaz. Ver [Bases de datos](#bases-de-datos).
+| Formato | Extensiones | Notas |
+|---|---|---|
+| CSV y TSV | `.csv`, `.tsv` | Separador y tipos detectados por DuckDB; el TSV usa tabulación |
+| JSON | `.json`, `.jsonl`, `.ndjson` | Lista de objetos o un objeto por línea. Los campos anidados (objetos, listas) se muestran como texto JSON |
+| Parquet | `.parquet` | |
+| Feather / Arrow | `.feather`, `.arrow` | Los campos anidados se muestran como texto JSON |
+| Excel | `.xlsx` | Con selector de **hoja** |
+| SQLite | `.sqlite`, `.sqlite3`, `.db` | Con selector de **tabla**. Para `.db` se mira la cabecera del archivo para saber si es SQLite o DuckDB |
+| DuckDB | `.duckdb`, `.db` | Con selector de **tabla** |
+
+Una columna que solo tiene nulos se muestra como texto.
+
+**Bases de datos en servidores:** PostgreSQL, MySQL o MariaDB y SQL Server, en la sección «Bases de datos» de la interfaz. Ver [Bases de datos](#bases-de-datos).
+
+### Tabla, perfil y gráficos
+
 - **Tabla:** páginas de 100 filas (25 si el archivo tiene más de 100 columnas) y orden por columna, calculados en el servidor (los nulos van al final).
 - **Perfil de columnas:** tipo, nulos, valores únicos, mínimo, máximo, media, histograma de 30 tramos (columnas numéricas) y los 10 valores más frecuentes (texto y booleanos). Se calcula aparte: la tabla y los gráficos se pueden usar mientras el perfil carga. **Con más de 1.000.000 de filas** los valores únicos son una estimación (`approx_count_distinct`) y los 10 más frecuentes de las columnas de texto se eligen con un método aproximado (los conteos de esos 10 son exactos); la interfaz lo indica en cada tarjeta. Los demás valores del perfil siguen siendo exactos.
 - **Gráficos:** barras, líneas, dispersión e histograma, con ECharts. Los datos llegan ya agregados; si hay recorte o muestra (por ejemplo, 10 mil puntos en dispersión), la interfaz lo indica.
 - **Viaje de los datos (pestaña «Viaje»):** cada transformación es un paso. Ver [El viaje de los datos](#el-viaje-de-los-datos).
+- **Exportar:** datos, gráficos y script de Python. Ver [Exportar](#exportar).
 - **Interfaz:** en español, tema claro u oscuro según el sistema, usable desde 360 px de ancho.
 
-### Lo que viene
+## Probarlo en 5 minutos (Windows)
 
-
-| Fase | Contenido |
-|---|---|
-| 3a | Hecha: TSV, JSON, JSON por líneas, Feather, SQLite y archivos DuckDB; perfil sin bloqueos y aproximado con más de 1 millón de filas |
-| 3b | Hecha: bases de datos (PostgreSQL, MySQL/MariaDB, SQL Server) en solo lectura, con credenciales en el almacén de Windows; perfil por lotes para tablas anchas |
-| 4 | Implementada en la rama `feat/fase-4-viaje-datos` (pendiente de unir): transformaciones registradas como pasos (filtrar, cambiar tipo, limpiar vacíos, renombrar, columna calculada, agrupar y unir) y diagrama del flujo con filas conservadas y descartadas |
-| 5 | Exportar el flujo como script de Python, exportar resultados y gráficos, versión 1.0 |
-
-## Instalación y uso en Windows
-
-Requisitos: Python 3.11, [uv](https://docs.astral.sh/uv/) y Node 24.
+Requisitos: Python 3.11, [uv](https://docs.astral.sh/uv/) y Node 24. Los comandos están en [`backend/README.md`](backend/README.md) y [`frontend/README.md`](frontend/README.md).
 
 ```bash
 # Backend (carpeta backend/)
@@ -69,11 +76,13 @@ npm ci
 npm run build
 ```
 
-Copie sus archivos a la carpeta `datos/` en la raíz del repositorio (se crea al iniciar; está ignorada por git) o pruebe con los de `datos_ejemplo/`: `ventas.csv`, `ventas.parquet` y `ventas.feather` (mismas 5.000 filas), `inventario.xlsx`, `tienda.sqlite` (tablas `clientes` y `pedidos`) y `eventos.jsonl` (2.000 filas con un campo anidado). Luego, desde `backend/`:
+Copie sus archivos a la carpeta `datos/` en la raíz del repositorio (se crea al iniciar; está ignorada por git). Para probar sin datos propios, use los ficticios de `datos_ejemplo/` (si faltan, se generan con `uv run python ../scripts/generar_ejemplos.py` desde `backend/`): `ventas.csv`, `ventas.parquet` y `ventas.feather` (mismas 5.000 filas), `inventario.xlsx`, `tienda.sqlite` (tablas `clientes` y `pedidos`) y `eventos.jsonl` (2.000 filas con un campo anidado). Para que la herramienta los liste, inicie el servidor con esa carpeta (desde `backend/`):
 
 ```bash
-uv run python -m app              # abre http://127.0.0.1:8765
+uv run python -m app --datos ../datos_ejemplo --abrir    # abre http://127.0.0.1:8765
 ```
+
+Con `datos/` en lugar de `datos_ejemplo/`, basta `uv run python -m app`. Una prueba corta: abra `ventas.csv`, agregue en «Viaje» un filtro y una agrupación, y descargue el resultado y el script de Python.
 
 Opciones de `python -m app`: `--puerto` (por defecto 8765), `--datos RUTA` (carpeta de datos en lugar de `datos/`) y `--abrir` (abre el navegador al iniciar).
 
@@ -134,6 +143,21 @@ En la pestaña «Viaje» hay:
 
 **Seguridad de los pasos:** no hay SQL escrito por la persona usuaria; cada paso es un formulario con campos cerrados. Las columnas se validan contra las del paso anterior y se citan como identificadores. Como una vista de DuckDB no acepta parámetros, los valores se escriben como literales con una sola función (`literal()`, en `backend/app/dominio/sql.py`) que tiene pruebas de inyección. Además, la conexión sigue bloqueada: aunque una inyección pasara, no puede leer ni escribir archivos. Ver [ADR 0005](docs/decisiones/0005-pasos-como-vistas.md).
 
+### Exportar
+
+| Qué | Cómo | Dónde se genera |
+|---|---|---|
+| **Datos de un paso** | Botón «Descargar datos» sobre las pestañas, con formato CSV, Parquet o Excel. Exporta el paso que se está mostrando (el origen si no hay pasos) | En el servidor local: una conexión de DuckDB aparte escribe un archivo temporal, el servidor lo envía como descarga y lo borra. Solo un export a la vez |
+| **Gráficos** | «Descargar PNG» y «Descargar SVG» en cada gráfico y en el Sankey del viaje | En el navegador, con ECharts |
+| **Script de Python** | «Descargar script de Python» en la pestaña «Viaje». Repite el viaje hasta el paso elegido | En el servidor, como texto |
+
+- **Excel** admite hasta 1.048.575 filas por hoja; con más filas la herramienta lo dice y propone CSV, Parquet o un filtro. Necesita la extensión `excel` de DuckDB (`uv run python -m app.preparar`).
+- **Límite de la conexión que escribe:** no puede leer ni escribir fuera de la carpeta temporal de esa exportación y no puede cambiar su configuración. El texto del `COPY` lo arma el servidor; la persona usuaria no escribe SQL. La conexión principal sigue bloqueada. Tiempo máximo: `TDS_SEGUNDOS_EXPORTAR`.
+- **El script de Python** usa `duckdb` y crea las mismas vistas, con el mismo SQL que genera la herramienta (no hay una segunda copia de esa lógica). Una prueba ejecuta el script generado y compara su resultado con el de la herramienta. Rutas y nombres van como literales de Python o parámetros, no dentro del SQL.
+  - Un archivo se abre por su ruta. Para Excel y SQLite, el script instala la extensión `excel` o `sqlite` de DuckDB con `INSTALL` (usa internet una vez).
+  - Una tabla de una base en un servidor se lee con SQLAlchemy desde la URL de la variable de entorno `TDS_URL_BD`. **El script no contiene la contraseña ni la URL**; quien lo ejecute debe definir esa variable.
+  - Feather y las bases en servidores piden `pyarrow`, y las bases en servidores también `sqlalchemy` (el encabezado del script lo avisa).
+
 ### Variables de entorno
 
 | Variable | Qué hace | Por defecto |
@@ -147,6 +171,7 @@ En la pestaña «Viaje» hay:
 | `TDS_SEGUNDOS_PASO` | Tiempo máximo, en segundos, para crear un paso del viaje (por ejemplo, una unión) | `60` |
 | `TDS_SEGUNDOS_CONSULTA` | Tiempo máximo, en segundos, de una página, un perfil o un gráfico de un paso | `60` |
 | `TDS_SEGUNDOS_COLUMNAS` | Tiempo máximo, en segundos, para leer las columnas de otro archivo al unir | `15` |
+| `TDS_SEGUNDOS_EXPORTAR` | Tiempo máximo, en segundos, de exportar los datos de un paso a un archivo | `600` |
 | `TDS_MAX_FILAS_UNION` | Filas máximas que puede dar una unión | `50000000` |
 | `TDS_MAX_FILAS_ARCHIVO_UNION` | Filas máximas del archivo que se une | `10000000` |
 
@@ -154,17 +179,29 @@ En la pestaña «Viaje» hay:
 
 ```mermaid
 flowchart LR
-    N["Navegador<br/>React + TypeScript + ECharts"] -- "HTTP solo a 127.0.0.1<br/>cabecera con token" --> M["Middlewares<br/>Host, Origin, token, CSP"]
-    M --> A["api<br/>rutas FastAPI"]
-    A --> S["servicios<br/>abrir, filas, perfil, gráfico"]
-    S --> D["motor<br/>DuckDB con límites y bloqueo"]
-    S --> C["conectores<br/>carpetas permitidas, formatos, Excel, SQLite y DuckDB, bases en servidores"]
-    C -. "lee por ruta" .-> F[("datos/")]
-    C -. "solo lectura" .-> B[("PostgreSQL, MySQL o SQL Server")]
-    D -. "tabla de trabajo" .-> F
+    N["Navegador<br/>React, TypeScript, ECharts, React Flow"]
+    subgraph L["Su equipo: solo 127.0.0.1"]
+        M["Seguridad<br/>Host, Origin, token y CSP"]
+        A["api<br/>rutas FastAPI"]
+        S["servicios<br/>abrir, filas, perfil, gráfico, pasos, exportar"]
+        D["motor DuckDB<br/>tabla datos bloqueada, pasos como vistas"]
+        C["conectores"]
+    end
+    F[("Archivos de datos/<br/>CSV, Excel, Parquet, SQLite")]
+    B[("Bases en servidores<br/>PostgreSQL, MySQL, SQL Server")]
+    N -->|"HTTP con cabecera de token"| M
+    M --> A
+    A --> S
+    S --> D
+    S --> C
+    C -->|"carga por ruta"| D
+    C -.->|"lee archivos"| F
+    C -.->|"SQLAlchemy, solo lectura"| B
 ```
 
-- **Backend por capas** (`backend/app/`): `api` solo recibe, valida y responde; `servicios` no conoce HTTP; `conectores` lista y resuelve rutas y lee cada formato (`cargar.py`, `excel.py`, `base_archivo.py`) y se conecta a bases en servidores (`bd.py`); `motor` arma la conexión de DuckDB (límites, bloqueo, tipos). `seguridad` es un middleware ASGI propio.
+El navegador solo habla con el servidor local. Los conectores copian los datos a la tabla `datos` de DuckDB; después de cargarla, la conexión se bloquea (sin acceso a archivos ni cambios de configuración). Cada paso del viaje es una vista sobre la anterior. Las bases en servidores son la única conexión de red que hace la herramienta, y solo si usted la configura.
+
+- **Backend por capas** (`backend/app/`): `api` solo recibe, valida y responde; `servicios` no conoce HTTP; `conectores` lista y resuelve rutas y lee cada formato (`cargar.py`, `excel.py`, `base_archivo.py`) y se conecta a bases en servidores (`bd.py`); `dominio` tiene funciones puras (SQL de los pasos, texto del script de Python, nombres de archivo seguros); `motor` arma la conexión de DuckDB (límites, bloqueo, tipos). `seguridad` es un middleware ASGI propio.
 - **Contrato único:** los modelos de `app/esquemas.py` generan el OpenAPI y de él salen los tipos del frontend (`npm run tipos`), así que ambos lados no pueden desalinearse sin que falle la verificación de tipos.
 - **Frontend por responsabilidades** (`frontend/src/`): `api` (cliente tipado), `lib` (lógica pura con pruebas), `hooks` y `componentes`. No calcula estadísticas: las pide al servidor.
 - **Un solo proceso:** FastAPI sirve el build del frontend. Node solo hace falta para compilar.
@@ -181,13 +218,13 @@ flowchart LR
 | Calidad | ruff 0.17.8, mypy 2.5.0, ESLint 10.17.0 |
 | Entorno de Python | uv, con versiones fijadas en `uv.lock` |
 
-### Por qué estas decisiones
+### Decisiones técnicas
 
-- [ADR 0001: arquitectura y stack](docs/decisiones/0001-arquitectura-y-stack.md): navegador con servidor local, backend y frontend separados.
-- [ADR 0002: DuckDB con tabla de trabajo](docs/decisiones/0002-motor-de-datos.md): pandas queda fuera.
-- [ADR 0003: abrir archivos por ruta](docs/decisiones/0003-abrir-archivos.md): sin subida; protección contra páginas web abiertas en el mismo navegador.
-- [ADR 0004: bases de datos en servidores](docs/decisiones/0004-bases-de-datos.md): SQLAlchemy con un driver por motor, copia por lotes a DuckDB, solo lectura por motor y contraseña en el almacén de Windows.
-- [ADR 0005: pasos como vistas encadenadas](docs/decisiones/0005-pasos-como-vistas.md) (aceptada): cada transformación es una vista de DuckDB sobre la anterior, sin SQL libre.
+- [ADR 0001: arquitectura y stack](docs/decisiones/0001-arquitectura-y-stack.md): navegador con servidor local, backend y frontend separados; se prefirió el navegador a Electron (más pesado). Si después se quiere una ventana propia, sirve el mismo frontend.
+- [ADR 0002: DuckDB con tabla de trabajo](docs/decisiones/0002-motor-de-datos.md): pandas queda fuera porque supera el tope de memoria con archivos grandes (ver el spike).
+- [ADR 0003: abrir archivos por ruta](docs/decisiones/0003-abrir-archivos.md): sin subida: abrir 1 GB por ruta tardó 0,4 s frente a 2,5 a 19 s subiéndolo, y la subida multipart deja una copia de los datos en `%TEMP%`; protección contra páginas web abiertas en el mismo navegador.
+- [ADR 0004: bases de datos en servidores](docs/decisiones/0004-bases-de-datos.md): SQLAlchemy con un driver por motor, copia por lotes a DuckDB (no se carga la tabla entera en memoria), solo lectura por motor y contraseña en el almacén de Windows (nunca en archivos).
+- [ADR 0005: pasos como vistas encadenadas](docs/decisiones/0005-pasos-como-vistas.md) (aceptada): cada transformación es una vista de DuckDB sobre la anterior: no copia datos, deshacer es borrar una vista y no hay SQL libre.
 - [Spike 01](spikes/01-motor-datos/README.md): se compararon pandas, pandas con pyarrow, Polars (lazy y en memoria) y DuckDB (vista y tabla) con 100 mil, 1 millón y 10 millones de filas y un tope de 2.000 MB. **Solo DuckDB con tabla de trabajo cumplió todos los criterios**: con 10 millones de filas en CSV calcula el perfil completo en 3,05 s (mediana de 3 repeticiones), mientras que pandas, con o sin pyarrow, superó el tope en las 12 repeticiones.
 
 ## Seguridad
@@ -207,6 +244,8 @@ Un servidor local sigue siendo un blanco: cualquier página abierta en el mismo 
 | Inyección SQL en los pasos del viaje (valores y nombres) | Sin SQL libre: pasos como modelos cerrados; columnas validadas contra el paso anterior; valores solo con `literal()` (texto con comillas duplicadas, números finitos, fechas ISO, sin NaN ni infinito); conexión bloqueada | `test_pasos_dominio.py`, `test_pasos.py`, `test_api_pasos.py` |
 | Escribir en una base de datos o ejecutar SQL libre | No hay SQL libre: solo el `SELECT` que arma la herramienta, con esquema y tabla tomados de la lista de la base. Conexión de solo lectura por motor (PostgreSQL y MySQL/MariaDB por sesión; SQL Server con `ROLLBACK` y usuario `db_datareader` recomendado) | `test_bd.py`, `test_api_conexiones.py`, `tests/integracion_bd/` |
 | Contraseña de una base filtrada | Solo en el almacén de credenciales de Windows; la API devuelve `tiene_contrasena`, nunca la contraseña; los errores del driver se reemplazan por una frase fija | `test_conexiones.py`, `test_bd.py`, `test_api_conexiones.py` |
+| Exportar escribiendo en otras rutas o ejecutando SQL ajeno | La conexión principal sigue bloqueada: los datos del paso pasan a una conexión aparte que solo accede a la carpeta temporal de esa exportación (`allowed_directories`), con la configuración bloqueada. El `COPY` lo arma el servidor con constantes; el nombre del archivo de descarga se sanea. El archivo temporal se borra al enviarlo y la carpeta se vacía al iniciar | `test_exportar.py` |
+| Contraseñas o rutas en el script de Python exportado | El script no contiene contraseñas ni la URL de la base (la lee de la variable `TDS_URL_BD`); todo texto que viene de los datos o de la persona usuaria se escribe como literal de Python (`repr`), con la ruta como parámetro y no dentro del SQL | `test_script.py` |
 | Datos del usuario en la caché del navegador | `Cache-Control: no-store` en la página y en toda la API | `test_seguridad.py` |
 | Rutas del equipo en mensajes de error | Los errores dicen qué pasó y qué hacer, sin la ruta | `test_dataset.py` |
 | Datos reales o claves en el repositorio | `datos/` ignorada; hook local `.githooks/pre-commit`; gitleaks sobre todo el historial en el CI | job `secretos` del CI |
@@ -219,9 +258,16 @@ Un servidor local sigue siendo un blanco: cualquier página abierta en el mismo 
 
 ## Calidad
 
-- **Pruebas:** 1027 de backend recolectadas (pytest, `backend/tests/`; 916 corren sin Docker y 111 se saltan: las del marcador `bd` necesitan Docker y otras se saltan por diseño, por ejemplo IPv6 en SQL Server), 210 unitarias de frontend (Vitest, `frontend/tests/unit/`) y 106 E2E con Playwright (53 en celular de 360 px y 53 en escritorio de 1280 px, `frontend/tests/e2e/`; las 12 de bases de datos necesitan PostgreSQL en Docker: `uv run python ../scripts/bd_pruebas.py e2e` desde `backend/`). Cada prueba E2E exige 0 errores de consola, 0 violaciones de CSP y 0 peticiones a otros sitios; también se miden el salto de diseño (CLS menor de 0,02 en la carga) y la estabilidad del gráfico al actualizarse.
+- **Pruebas:**
+  - Backend (pytest, `backend/tests/`): 1095 recolectadas. 984 corren sin Docker en Windows y 111 se saltan: las del marcador `bd` (99 recolectadas) necesitan Docker y otras se saltan por diseño, por ejemplo IPv6 en SQL Server.
+  - Integración con bases de datos: PostgreSQL, MariaDB y SQL Server en contenedores con datos ficticios (`uv run python ../scripts/bd_pruebas.py pruebas` desde `backend/`).
+  - Frontend (Vitest, `frontend/tests/unit/`): 222.
+  - E2E (Playwright, `frontend/tests/e2e/`): 118, que son 59 en celular de 360 px y 59 en escritorio de 1280 px. Las 12 de bases de datos (6 por tamaño) necesitan PostgreSQL en Docker: `uv run python ../scripts/bd_pruebas.py e2e` desde `backend/`. Cada prueba exige 0 errores de consola, 0 violaciones de CSP y 0 peticiones a otros sitios; también se miden el salto de diseño (CLS menor de 0,02 en la carga) y la estabilidad del gráfico al actualizarse.
+  - Los datos de todas las pruebas son ficticios.
 - **Verificaciones estáticas:** ruff (lint y formato) y mypy en el backend; ESLint y `tsc` en el frontend.
 - **CI** (GitHub Actions, `.github/workflows/ci.yml`), 5 jobs: `backend` (instalación con `uv sync --locked`, lint, formato, tipos, pytest y `pip-audit`, instalado con hashes desde `.github/auditoria/pip-audit.txt`), `frontend` (lint, tipos, pruebas, build y `npm audit --audit-level=high`), `bases-datos` (pruebas `bd` con PostgreSQL, MariaDB y SQL Server en contenedores de Docker), `e2e` (Playwright con Chromium) y `secretos` (gitleaks sobre todo el historial). Las acciones están fijadas por SHA de commit y el binario de gitleaks se descarga y verifica con su SHA256.
+- **Revisión local antes de cada commit:** el hook `.githooks/pre-commit` bloquea claves, datos reales, documentos e imágenes de datos y nombres reales; tiene sus propias pruebas (`backend/tests/test_hook.py`).
+- **Revisión de cada PR** por cuatro revisores especializados (código, seguridad, accesibilidad y rendimiento, según lo que cambia). Los hallazgos se corrigen en la misma rama antes de unir; cada vuelta queda registrada en el registro de trabajo local.
 - **Dependabot** semanal para Python, npm y GitHub Actions, hacia `dev`. DuckDB 2.0.1 está excluida porque Smart App Control de Windows bloquea su binario nativo.
 
 ## Estructura
@@ -239,8 +285,39 @@ spikes/             Pruebas de tecnología antes de decidir (01: motor de datos)
 .github/            CI y Dependabot
 ```
 
-### Créditos
+## Estado del proyecto
 
-El diagrama del viaje usa [React Flow](https://reactflow.dev) (`@xyflow/react`, licencia MIT). La interfaz oculta su marca de atribución (`hideAttribution`), lo que la licencia MIT permite; este párrafo le da el crédito.
+Versión 1.0.0 en preparación.
+
+| Fase | Contenido | Estado |
+|---|---|---|
+| 1 | Spike del motor de datos (ADR 0002 y 0003) | Unida en `dev` |
+| 2 | CSV, Excel y Parquet; tabla, perfil, gráficos; protección del servidor local | Unida en `dev` |
+| 3a | TSV, JSON, Feather, SQLite y DuckDB; perfil aproximado con más de 1 millón de filas | Unida en `dev` |
+| 3b | Bases en servidores (PostgreSQL, MySQL/MariaDB, SQL Server) en solo lectura | Unida en `dev` |
+| 4 | Viaje de los datos: siete tipos de paso, diagrama y Sankey | Unida en `dev` |
+| 5 | Exportar datos, gráficos y script de Python; este README | En la rama `feat/fase-5-exportar` |
+| Final | Auditoría completa y PR `dev` a `main` con la versión 1.0.0 | Pendiente |
+
+Límites conocidos: un solo archivo abierto a la vez; Windows como sistema de uso (el almacén de credenciales es el de Windows); una persona por equipo (ver [Seguridad](#seguridad)). Ideas que no están hechas: ventana propia, guardar y reabrir sesiones y consultas SQL escritas a mano. El plan y el registro de trabajo son archivos locales; el repositorio versiona los README y los ADR.
+
+## Créditos y licencias
+
+Dependencias principales (licencias leídas de los metadatos de las versiones instaladas):
+
+| Paquete | Uso | Licencia |
+|---|---|---|
+| [DuckDB](https://duckdb.org) 2.0.0 | Motor de datos | MIT |
+| [FastAPI](https://fastapi.tiangolo.com) 0.168.4, uvicorn 0.58.0, pydantic 2.14.4 | Servidor y contrato de la API | MIT, BSD-3-Clause y MIT |
+| python-calamine 0.11.0 | Hojas de Excel | MIT |
+| pyarrow 26.0.1 | Feather y paso de datos entre motores | Apache-2.0 |
+| SQLAlchemy 2.1.10, PyMySQL 1.2.4, keyring 25.7.0 | Bases en servidores y credenciales | MIT |
+| psycopg 3.3.10 y pymssql 2.4.8 | Drivers de PostgreSQL y SQL Server | LGPL |
+| [React](https://react.dev) 19.3.1, [Vite](https://vite.dev) 8.4.5, TanStack Table 9.3.6 | Interfaz | MIT |
+| TypeScript 5.9.3 | Lenguaje del frontend | Apache-2.0 |
+| [Apache ECharts](https://echarts.apache.org) 6.1.0 | Gráficos | Apache-2.0 |
+| [React Flow](https://reactflow.dev) (`@xyflow/react`) 13.1.0 | Diagrama del viaje | MIT |
+
+El diagrama del viaje usa React Flow. La interfaz oculta su marca de atribución (`hideAttribution`), lo que la licencia MIT permite; esta tabla le da el crédito.
 
 Más detalle: [`backend/README.md`](backend/README.md) y [`frontend/README.md`](frontend/README.md).

@@ -1306,5 +1306,7 @@ button.orden {
 @media (min-width: 640px) {
   .descarga-datos-controles {
     grid-template-columns: minmax(0, 12rem) auto;
+    /* Sin esto la columna «auto» se estira y el botón ocupa todo el ancho. */
+    justify-content: start;
   }
 }
