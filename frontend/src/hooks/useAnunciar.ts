@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect } from 'react'
+import type { OpcionesAnuncio } from '../lib/anuncios.ts'
 
 /** Función que escribe un mensaje en la región viva permanente de `App`. */
-export type Anunciar = (texto: string) => void
+export type Anunciar = (texto: string, opciones?: OpcionesAnuncio) => void
 
 /** Sin proveedor (por ejemplo, en una prueba aislada) no se anuncia nada. */
 export const AnunciosContexto = createContext<Anunciar>(() => undefined)

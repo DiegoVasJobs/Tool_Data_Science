@@ -10,6 +10,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future
+from concurrent.futures import TimeoutError as FutureTimeoutError
 from pathlib import Path
 
 import duckdb
@@ -58,6 +59,7 @@ ESPERA_MAXIMA_CIERRE = 30.0  # segundos que se espera a que las consultas cortad
 # consulta cuando llega la primera, y en ese caso DuckDB la ignora.
 INTERVALO_INTERRUPCION = 0.2
 MSG_EXPORTACION_CANCELADA = "Se canceló la exportación."
+MSG_CONSULTA_CANCELADA = "Se canceló la consulta."
 MSG_PASO_CORTADO = (
     "El archivo se cerró o se abrió otro mientras se creaba el paso. Vuelva a intentarlo."
 )
@@ -317,7 +319,8 @@ class GestorDataset:
 
         `escritor` es la conexión que exporta las filas del cursor (`exportar`): se interrumpe junto
         con el cursor y tiene su propio tiempo máximo (`segundos_exportar`). Si otro hilo activa
-        `cancelado` (la persona canceló la descarga), se interrumpe y responde `Cancelada`.
+        `cancelado` (la persona canceló el pedido o la descarga), se interrumpe y responde
+        `Cancelada`.
         """
         with self._estado:
             if self._con is None or self._info is None:
@@ -353,7 +356,9 @@ class GestorDataset:
             with self._estado:
                 archivo_cambio = self._generacion != generacion
             if corte.cancelada and not corte.vencida and not archivo_cambio:
-                raise Cancelada(MSG_EXPORTACION_CANCELADA) from None
+                raise Cancelada(
+                    MSG_CONSULTA_CANCELADA if escritor is None else MSG_EXPORTACION_CANCELADA
+                ) from None
             if corte.vencida and not archivo_cambio:
                 que = "La consulta" if escritor is None else "La exportación"
                 raise ParametroInvalido(
@@ -387,8 +392,9 @@ class GestorDataset:
         orden: str | None,
         direccion: Direccion,
         paso: int | None = None,
+        cancelado: threading.Event | None = None,
     ) -> PaginaFilas:
-        with self._consulta(paso) as (cursor, info, _, relacion):
+        with self._consulta(paso, cancelado=cancelado) as (cursor, info, _, relacion):
             # Al ordenar por una columna, las demás columnas desempatan para que dos páginas nunca
             # repitan ni salteen filas.
             desempate = self._desempate(relacion, info)
@@ -510,25 +516,66 @@ class GestorDataset:
                 tipo=servicio_exportar.TIPOS[formato],
             )
 
-    def perfil(self, paso: int | None = None) -> Perfil:
-        with self._estado:
-            if self._info is None:
-                raise SinDataset()
-            indice = self._resolver(paso)[0]
-            registro = self._pasos[indice - 1] if indice > 0 else None
-            perfil = self._perfiles.get(indice)
-            if perfil is not None:
-                return perfil
-            futuro = self._perfiles_futuros.get(indice)
-            if futuro is None:
-                futuro = self._perfiles_futuros[indice] = Future()
-                calcular = True
-            else:
-                calcular = False
-        if not calcular:
-            return futuro.result()
+    def perfil(self, paso: int | None = None, cancelado: threading.Event | None = None) -> Perfil:
+        """Perfil de las columnas del paso, calculado una sola vez (queda en caché).
+
+        Si `cancelado` se activa, el pedido corta su consulta y responde `Cancelada`; un perfil
+        cortado no se guarda. Un pedido que esperaba el resultado de otro, cuyo dueño se canceló,
+        no recibe esa cancelación: calcula el perfil él mismo.
+        """
+        while True:
+            with self._estado:
+                if self._info is None:
+                    raise SinDataset()
+                indice = self._resolver(paso)[0]
+                registro = self._pasos[indice - 1] if indice > 0 else None
+                perfil = self._perfiles.get(indice)
+                if perfil is not None:
+                    return perfil
+                futuro = self._perfiles_futuros.get(indice)
+                if futuro is None:
+                    futuro = self._perfiles_futuros[indice] = Future()
+                    calcular = True
+                else:
+                    calcular = False
+            if calcular:
+                return self._calcular_perfil(indice, registro, futuro, cancelado)
+            try:
+                return self._esperar_perfil(futuro, cancelado)
+            except Cancelada:
+                if cancelado is not None and cancelado.is_set():
+                    raise
+                # Se canceló el pedido que calculaba: el perfil no se guardó; se vuelve a intentar.
+
+    @staticmethod
+    def _esperar_perfil(futuro: "Future[Perfil]", cancelado: threading.Event | None) -> Perfil:
+        """Espera el perfil que calcula otro pedido; con `cancelado` activo sale con `Cancelada`."""
+        while True:
+            if cancelado is not None and cancelado.is_set():
+                raise Cancelada(MSG_CONSULTA_CANCELADA)
+            try:
+                return futuro.result(timeout=INTERVALO_INTERRUPCION)
+            except FutureTimeoutError:
+                # En Python 3.11 es el mismo `TimeoutError` que puede lanzar el cálculo: si el
+                # futuro ya terminó, ese error es el resultado y se entrega (no se reintenta).
+                if futuro.done():
+                    raise
+                continue
+
+    def _calcular_perfil(
+        self,
+        indice: int,
+        registro: _Registro | None,
+        futuro: "Future[Perfil]",
+        cancelado: threading.Event | None,
+    ) -> Perfil:
         try:
-            with self._consulta(indice, registro) as (cursor, info, generacion, relacion):
+            with self._consulta(indice, registro, cancelado=cancelado) as (
+                cursor,
+                info,
+                generacion,
+                relacion,
+            ):
                 perfil = perfilar(cursor, info, relacion)
         except BaseException as error:
             with self._estado:
@@ -551,8 +598,9 @@ class GestorDataset:
         y: str | None,
         agregacion: Agregacion,
         paso: int | None = None,
+        cancelado: threading.Event | None = None,
     ) -> Grafico:
-        with self._consulta(paso) as (cursor, info, _, relacion):
+        with self._consulta(paso, cancelado=cancelado) as (cursor, info, _, relacion):
             return graficar(cursor, info, tipo, x, y, agregacion, relacion)
 
     # --- pasos del viaje --------------------------------------------------------------------

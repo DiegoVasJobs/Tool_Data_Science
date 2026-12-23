@@ -92,8 +92,8 @@ frontend/
     hooks/                 Hooks de React
     componentes/           Vistas
   tests/
-    unit/                  Vitest (12 archivos, 239 pruebas)
-    e2e/                   Playwright (12 archivos, 75 pruebas × 2 tamaños) + ayudas, global-setup y global-teardown
+    unit/                  Vitest (13 archivos, 244 pruebas)
+    e2e/                   Playwright (12 archivos, 76 pruebas × 2 tamaños) + ayudas, global-setup y global-teardown
     fixtures/              Datos ficticios para E2E (los genera scripts/generar_ejemplos.py)
   dist/, node_modules/, playwright-report/, test-results/   Generados e ignorados por git
 ```
@@ -188,6 +188,7 @@ Estado en `App`: `eleccion = {numero, indice} | null`. `indicePaso` se deriva as
 7. El lienzo es `role="img"` con `aria-label` = `descripcionGrafico(grafico)`; el botón «Ver como tabla» muestra `TablaPuntos` con los mismos valores (hasta `MAX_FILAS_TABLA` = 500) y anuncia «Se muestra la tabla» o «Se muestra el gráfico».
 8. Los cuatro lugares de selectores existen siempre: los que no aplican al tipo (eje vertical en histograma, cálculo en dispersión e histograma) son un `CampoReservado` (`visibility: hidden`, `aria-hidden`, `inert`) del mismo alto, así el gráfico no se mueve al cambiar de tipo. Bajo 640 px los selectores van apilados y el hueco no ocupa lugar (`display: none`), para no dejar un espacio vacío grande; ahí el gráfico se mueve justo después de la elección, que no cuenta como salto inesperado. Una prueba E2E mide la posición de la figura en los cuatro tipos en escritorio y comprueba en celular que los huecos no ocupan lugar.
 9. Mientras se actualiza un gráfico ya dibujado, el aviso «Actualizando el gráfico…» se superpone (`.figura-actualizando`, posición absoluta) y no desplaza el lienzo. Una prueba E2E lo verifica.
+10. Si la carga pasa de 1 segundo, `AvisoTardanza` (`componentes/Estado.tsx`) muestra «Está tardando más de lo normal…». Se monta junto con «Preparando el gráfico…» (primera carga), dentro de `.figura-actualizando` (actualización) y en el Perfil; al terminar o cancelar la carga se desmonta y su temporizador se borra. Se anuncia una vez en la región viva (cortés), que no pisa «Gráfico listo» porque `anunciar` solo dice el último texto. Pruebas: `avisoTardanza.test.tsx` y una E2E en `graficos.spec.ts` que retiene la respuesta del gráfico.
 10. Exportar: `BotonesImagen` recibe una referencia al `ExportadorGrafico` que entrega `LienzoEcharts` (`useImperativeHandle`). PNG: `instancia.renderToCanvas({pixelRatio: 2, backgroundColor})` y `canvas.toBlob('image/png')`, que codifica sin bloquear la página (`getRenderedCanvas` está marcado obsoleto en ECharts 6). SVG: una instancia aparte de ECharts en modo SVG sin DOM (`echarts.init(null, null, {renderer: 'svg', ssr: true, width, height})`) con las mismas opciones, `animation: false` y el fondo; se obtiene `renderToSVGString()` y se destruye. El fondo es `paleta.superficie` del modo actual. El nombre del archivo es `<archivo sin extensión>_<tipo>.<png|svg>` (`nombreDescarga`).
 
 ### 2.7 Viaje (pasos, diagrama y Sankey)
@@ -409,7 +410,7 @@ Lee la paleta de las variables CSS (`leerPaleta(document.documentElement)`) al m
 
 ### 3.6 `src/lib/` (lógica pura)
 
-**`lib/anuncios.ts`** — texto de la región viva, fuera de React (2.9). Constantes `RETARDO_ANUNCIO_MS` = 400 (espera antes de anunciar el fin de una carga; agrupa cambios seguidos) y `REPETICION_ANUNCIO_MS` = 100 (pausa entre vaciar la región y repetir un texto igual). Funciones: `suscribirAnuncios(oyente)` y `leerAnuncio()` (para `useSyncExternalStore`), `escribirAnuncio(texto)` (ya; un texto igual al anterior se vacía y se repite), `anunciar(texto)` (con espera; es lo que reciben las vistas por contexto) y `reiniciarAnuncios()`.
+**`lib/anuncios.ts`** — texto de la región viva, fuera de React (2.9). Constantes `RETARDO_ANUNCIO_MS` = 400 (espera antes de anunciar el fin de una carga; agrupa cambios seguidos) y `REPETICION_ANUNCIO_MS` = 100 (pausa entre vaciar la región y repetir un texto igual). Funciones: `suscribirAnuncios(oyente)` y `leerAnuncio()` (para `useSyncExternalStore`), `escribirAnuncio(texto)` (ya; un texto igual al anterior se vacía y se repite), `anunciar(texto, opciones?)` (con espera; es lo que reciben las vistas por contexto; con `{siLibre: true}` no reemplaza un anuncio pendiente: lo usa el aviso de tardanza para no tapar la respuesta a lo que la persona acaba de hacer) y `reiniciarAnuncios()`. Tipo `OpcionesAnuncio`.
 
 **`lib/formato.ts`** — formato en español (`Intl` con idioma `es`).
 
@@ -561,7 +562,7 @@ Una prueba (`opcionesGrafico.test.ts`, «paleta y index.css») comprueba que las
 
 **`RegionViva.tsx`** — la región viva permanente (`role="status"`, `aria-live="polite"`, `.solo-lectores`); lee el texto de `lib/anuncios.ts` con `useSyncExternalStore` y llama `reiniciarAnuncios` al desmontarse.
 
-**`Estado.tsx`** — `Cargando({texto})` (párrafo con rueda decorativa; **no** es región viva: nace con su texto y los lectores no lo anunciarían, por eso la carga se anuncia en la región viva de `App`), `MensajeError({error, alReintentar?})` (2.10) y `Vacio({children})`.
+**`Estado.tsx`** — `Cargando({texto})` (párrafo con rueda decorativa; **no** es región viva: nace con su texto y los lectores no lo anunciarían, por eso la carga se anuncia en la región viva de `App`), `MensajeError({error, alReintentar?})` (2.10), `Vacio({children})` y `AvisoTardanza()` (aviso que aparece a 1 segundo de estar montado; ver 2.6).
 
 **`PanelArchivos.tsx`** — lista de archivos. Props: `archivos`, `cargando`, `error`, `abriendo`, `abiertoId`, `abiertaHoja`, `plegado`, `alActualizar`, `alAbrir(archivo, hoja?)`, `alPlegar`. Constante `FORMATO` (etiqueta legible por extensión: CSV, TSV, JSON, JSON por líneas, Parquet, Feather, Excel, SQLite, DuckDB). Estado: `elegido` (id del archivo con selector desplegado). Cada archivo es un botón con `aria-current` si está abierto y `aria-expanded` si tiene hojas o tablas; muestra «carpeta · formato · tamaño» y «· Abierto · Hoja X». «Actualizar» y los botones de la lista usan `aria-disabled` (E-011). «Ocultar lista» / «Mostrar lista» solo en celular (`.solo-celular`). Subcomponente `SelectorHoja({archivo, abriendo, abiertaHoja, alAbrir})`: `useCarga('hojas:<id>')`, estado `hoja` (por defecto la primera) y `useAnunciarCuando` con «Hojas listas: N» o «Tablas listas: N».
 
@@ -664,8 +665,8 @@ Definidas en `:root` (claro) y redefinidas dentro de `@media (prefers-color-sche
 
 | Tipo | Comando | Resultado |
 |---|---|---|
-| Unitarias y de componentes | `npm test` (en `frontend/`) | 12 archivos, **239 pruebas** pasan |
-| E2E | `npm run e2e` | **75 pruebas** en 12 archivos, cada una en 2 proyectos (celular 360 × 740 y escritorio 1280 × 800) = 150 ejecuciones. Las 6 pruebas de `bases-datos.spec.ts` se saltan si no hay PostgreSQL de pruebas (en el CI nunca se saltan) |
+| Unitarias y de componentes | `npm test` (en `frontend/`) | 13 archivos, **244 pruebas** pasan |
+| E2E | `npm run e2e` | **76 pruebas** en 12 archivos, cada una en 2 proyectos (celular 360 × 740 y escritorio 1280 × 800) = 152 ejecuciones. Las 6 pruebas de `bases-datos.spec.ts` se saltan si no hay PostgreSQL de pruebas (en el CI nunca se saltan) |
 
 
 ### Pruebas unitarias (`tests/unit/`)

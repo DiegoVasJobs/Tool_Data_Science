@@ -50,6 +50,39 @@ test.describe('gráficos', () => {
     await sinDesplazamientoHorizontal(page)
   })
 
+  test('avisa que la carga tarda cuando el gráfico pasa de 1 segundo, también al actualizar', async ({ page }, testInfo) => {
+    const aviso = page.locator('.aviso-tardanza')
+    let retener = true
+    await page.route('**/api/dataset/grafico*', async (ruta) => {
+      if (retener) await new Promise((r) => setTimeout(r, 1800))
+      await ruta.continue()
+    })
+    await abrirArchivo(page, 'ventas_mini.csv')
+    await page.getByRole('tab', { name: 'Gráficos' }).click()
+
+    // Primera carga: sin aviso al principio, con aviso después de 1 segundo, y se va al terminar.
+    await expect(page.getByText('Preparando el gráfico…')).toBeVisible()
+    await expect(aviso).toHaveCount(0)
+    await expect(aviso).toBeVisible()
+    await capturar(page, testInfo, '-aviso-primera-carga')
+    await expect(page.getByRole('img', { name: /Gráfico de barras/ })).toBeVisible()
+    await expect(aviso).toHaveCount(0)
+
+    // Actualización: el aviso va dentro del aviso superpuesto y no mueve el gráfico.
+    const figura = page.locator('figure.figura-grafico')
+    const yFigura = () => figura.evaluate((el) => el.getBoundingClientRect().top + window.scrollY)
+    await page.getByLabel('Tipo de gráfico').selectOption('histograma')
+    await expect(page.getByText('Actualizando el gráfico…')).toBeVisible()
+    const antes = await yFigura()
+    await expect(page.locator('.figura-actualizando .aviso-tardanza')).toBeVisible()
+    await capturar(page, testInfo, '-aviso-actualizando')
+    expect(await yFigura()).toBe(antes)
+    retener = false
+    await expect(page.getByRole('img', { name: /Gráfico de histograma/ })).toBeVisible()
+    await expect(aviso).toHaveCount(0)
+    await sinDesplazamientoHorizontal(page)
+  })
+
   test('cambiar de tipo no mueve el gráfico en escritorio y los huecos de los selectores que no aplican no se ven', async ({ page }, testInfo) => {
     await abrirArchivo(page, 'ventas_mini.csv')
     await page.getByRole('tab', { name: 'Gráficos' }).click()

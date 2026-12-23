@@ -15,7 +15,7 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-import httpx
+import httpx2 as httpx  # sucesor de httpx (mismo autor y API)
 import psutil
 
 RAIZ = Path(__file__).resolve().parent.parent

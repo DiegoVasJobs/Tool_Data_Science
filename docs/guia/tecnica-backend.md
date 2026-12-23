@@ -177,8 +177,10 @@ Todos pasan por `GestorDataset._consulta(paso, ...)`, un administrador de contex
 
 Luego, según la ruta:
 
+Cancelación (P-1b): las rutas `GET /api/dataset/filas`, `/perfil` y `/grafico` son `async` y usan `api/cancelable.py::correr_cancelable`, el mismo mecanismo de la exportación (2.8): corre la función del servicio en un hilo con un `threading.Event` `cancelado` y cada `SEGUNDOS_REVISAR_CLIENTE` (0,25 s) mira `request.is_disconnected()`; si el navegador abortó el `fetch`, activa `cancelado`. `filas`, `perfil` y `grafico` lo pasan a `_consulta(..., cancelado=...)`, cuyo `Corte.vigilar` interrumpe la consulta de DuckDB repetidamente y `_consulta` lanza `Cancelada` («Se canceló la consulta.», 409). Un pedido cancelado no deja cursores en `_cursores` ni hilos `vigilante-corte`. Si la función termina justo al cortar el navegador, el resultado se descarta y se responde `Cancelada`.
+
 - **Filas** (`GestorDataset.filas`): `SELECT * FROM <relación> <ORDER BY> LIMIT ? OFFSET ?`. Sin orden elegido: `ORDER BY rowid` en `datos`; vacío en un paso sin unión; todas las columnas si hay una unión antes (E-027). Con `orden`, la columna se valida contra las columnas del paso, se ordena con `NULLS LAST` y se desempata con `rowid` o con todas las columnas. Los valores salen por `motor.conexion.normalizar`.
-- **Perfil** (`GestorDataset.perfil`): se calcula una sola vez por paso y se guarda en `_perfiles[paso]`. Si dos pedidos llegan juntos, el segundo espera el `Future` del primero. Un perfil que falló o venció no se guarda. `servicios/perfil.py::perfilar` hace las consultas por lotes.
+- **Perfil** (`GestorDataset.perfil`): se calcula una sola vez por paso y se guarda en `_perfiles[paso]`. Si dos pedidos llegan juntos, el segundo espera el `Future` del primero (`_esperar_perfil`, que revisa su propio `cancelado` cada 0,2 s). Un perfil que falló, venció o se canceló no se guarda y su `Future` se quita de `_perfiles_futuros`. Si se cancela el pedido que calculaba, quien esperaba su resultado no recibe esa `Cancelada`: vuelve a intentar y calcula el perfil él mismo; si se cancela el que espera, sale con `Cancelada` y el cálculo del primero sigue y se guarda. `servicios/perfil.py::perfilar` hace las consultas por lotes.
 - **Gráfico** (`GestorDataset.grafico`): `servicios/grafico.py::graficar` valida columnas y combinaciones y arma los puntos ya agregados.
 
 ### 2.6 Agregar y deshacer un paso
@@ -219,7 +221,7 @@ Luego, según la ruta:
 
 ### 2.8 Exportar (`GET /api/exportar?formato=...&paso=N`)
 
-1. `api/exportar.py::exportar` (ruta `async`) crea un `threading.Event` `cancelado` y corre `GestorDataset.exportar(formato, paso, cancelado)` en un hilo (`run_in_threadpool`). Mientras trabaja, cada `SEGUNDOS_REVISAR_CLIENTE` (0,25 s) mira `request.is_disconnected()`; si el navegador cortó, activa `cancelado`. Si la exportación terminó justo cuando el navegador cortó, llama a `terminar()` (en un hilo) y responde `Cancelada`. `asyncio.wait` no cancela el trabajo: si la propia ruta se cancela (por ejemplo, al cerrar el servidor), activa `cancelado` y `_terminar_si_hay_archivo` termina el archivo que el hilo entregue igual.
+1. `api/exportar.py::exportar` (ruta `async`) llama a `api/cancelable.py::correr_cancelable(request, gestor.exportar, formato, paso, mensaje=..., descartar=ArchivoExportado.terminar)`. Esa función crea un `threading.Event` `cancelado`, corre `GestorDataset.exportar(formato, paso, cancelado=cancelado)` en un hilo (`run_in_threadpool`) y, cada `SEGUNDOS_REVISAR_CLIENTE` (0,25 s), mira `request.is_disconnected()`; si el navegador cortó, activa `cancelado`. Si la exportación terminó justo cuando el navegador cortó, llama a `descartar` (`terminar()`, en un hilo) y responde `Cancelada`. `asyncio.wait` no cancela el trabajo: si la propia ruta se cancela (por ejemplo, al cerrar el servidor), activa `cancelado` y `descartar` termina el archivo que el hilo entregue igual.
 2. Valida (sin tomar nada) que haya archivo y que el paso exista. `servicio_exportar.tomar_cupo()` toma el semáforo de una sola exportación; si está tomado espera hasta `SEGUNDOS_ESPERA_CUPO` (2 s, por si la anterior está terminando de enviarse) y después lanza `Ocupado`. Solo un pedido espera a la vez (`_ESPERA`); los demás reciben `Ocupado` enseguida y no ocupan un hilo del servidor.
 3. `reservar_salida` crea una carpeta única `<temporal>_exportar/exportar_<id>/` y borra las `exportar_*` de más de 15 minutos.
 4. `abrir_escritor`: conexión aparte con carpeta temporal dentro de esa carpeta, mitad de la memoria, extensión `excel` si hace falta, `allowed_directories = [salida]`, `enable_external_access = false` y `lock_configuration = true`.
@@ -805,13 +807,13 @@ Apoyo de los pasos (ADR 0005).
 | `_resolver(paso)` | `(indice, InfoDataset, relación)`; errores de paso inexistente y 409 de «se está quitando» |
 | `_consulta(paso, registro, limitar, escritor, cancelado)` | Ver 2.5. Si se pasa `registro`, exige que siga siendo ese (evita entregar el resultado de un paso nuevo con el mismo número). Un `duckdb.Error` se traduce a `ArchivoInvalido` con una frase (`MSG_CALCULO_FALLO` en un paso, `MSG_ORIGEN_FALLO` en el origen), sin el texto de DuckDB. Con `cancelado` activado por otro hilo, lanza `Cancelada` |
 | `info()` | `InfoDataset` o `SinDataset` |
-| `filas(desde, cantidad, orden, direccion, paso)` | Ver 2.5 |
+| `filas(desde, cantidad, orden, direccion, paso, cancelado)` | Ver 2.5 |
 | `_desempate(relacion, info)` | `rowid ASC` en `datos`; todas las columnas en una vista |
 | `_orden_por_defecto(relacion, info)` | `ORDER BY` sin orden elegido (ver 2.5) |
 | `_hay_union_hasta(relacion)` | `True` si el paso o uno anterior es una unión |
 | `exportar(formato, paso)`, `_exportar(...)` | Ver 2.8 |
-| `perfil(paso)` | Ver 2.5 |
-| `grafico(tipo, x, y, agregacion, paso)` | Ver 2.5 |
+| `perfil(paso, cancelado)`, `_esperar_perfil`, `_calcular_perfil` | Ver 2.5 |
+| `grafico(tipo, x, y, agregacion, paso, cancelado)` | Ver 2.5 |
 | `viaje()`, `_viaje()` | `Viaje(origen, pasos)` |
 | `agregar_paso(paso)` | Ver 2.6 |
 | `_traducir_fallo(error, construccion)` | Cortado: `SinDataset`; tiempo agotado solo si el error es una interrupción (E-031); `duckdb.Error`: `ParametroInvalido` con frase de memoria, disco o `MSG_PASO_FALLO` |
@@ -926,7 +928,7 @@ Las rutas no tienen lógica. Todas devuelven JSON salvo `exportar`. Cada módulo
 | `DELETE /api/pasos/ultimo` | `pasos.deshacer` | `GestorDataset.deshacer_paso` |
 | `DELETE /api/pasos` | `pasos.quitar_todos` | `GestorDataset.quitar_pasos` |
 | `GET /api/pasos/script` (`paso`) | `pasos.script` | `GestorDataset.script` |
-| `GET /api/exportar` (`formato`, `paso`) | `exportar.exportar` (`async`) | `GestorDataset.exportar` en un hilo, cancelado si el navegador corta; responde `FileResponse` con `BackgroundTask(archivo.terminar)` |
+| `GET /api/exportar` (`formato`, `paso`) | `exportar.exportar` (`async`) | `GestorDataset.exportar` en un hilo (`correr_cancelable`), cancelado si el navegador corta; responde `FileResponse` con `BackgroundTask(archivo.terminar)` |
 | `GET /` y `/assets/*` | en `main.py` | `index.html` con el token y archivos estáticos |
 
 Constantes de las rutas: `PASO` (parámetro `paso` con `ge=0` y `le=MAX_PASOS`) y `ID` (id de conexión de 1 a 64 caracteres) en `dataset.py` y `conexiones.py`; `TIPOS_DE_ARCHIVO` en `exportar.py` (documenta los tres tipos de contenido en el OpenAPI). Los helpers `_config`, `_gestor` leen de `request.app.state`.
@@ -935,7 +937,7 @@ Constantes de las rutas: `PASO` (parámetro `paso` con `ge=0` y `le=MAX_PASOS`) 
 
 ## 4. Pruebas
 
-Ubicación: `backend/tests/`. Cantidad recolectada el 2026-12-23: **1173 pruebas**. En Windows sin Docker, `uv run pytest` da 1062 que pasan y 111 que se saltan: las 99 con el marcador `bd` (necesitan las bases de Docker, `scripts/bd_pruebas.py pruebas`) y las que solo corren en otro sistema.
+Ubicación: `backend/tests/`. Cantidad recolectada el 2026-12-23: **1195 pruebas**. En Windows sin Docker, `uv run pytest` da 1084 que pasan y 111 que se saltan: las 99 con el marcador `bd` (necesitan las bases de Docker, `scripts/bd_pruebas.py pruebas`) y las que solo corren en otro sistema.
 
 ### Organización
 

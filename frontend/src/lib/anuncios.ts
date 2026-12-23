@@ -12,6 +12,8 @@ let ultimo = ''
 // Un solo temporizador a propósito: cada anuncio nuevo, con espera o inmediato, reemplaza al
 // pendiente, para que el lector no lea mensajes viejos uno tras otro.
 let temporizador: number | undefined
+// Hay un anuncio con espera que todavía no se escribió.
+let pendiente = false
 const oyentes = new Set<() => void>()
 
 function fijar(nuevo: string) {
@@ -32,6 +34,7 @@ export function leerAnuncio(): string {
 /** Escribe el texto de inmediato. Si es igual al anterior, vacía la región y lo escribe en el ciclo siguiente. */
 export function escribirAnuncio(nuevo: string): void {
   window.clearTimeout(temporizador)
+  pendiente = false
   if (nuevo !== '' && nuevo === ultimo) {
     fijar('')
     temporizador = window.setTimeout(() => fijar(nuevo), REPETICION_ANUNCIO_MS)
@@ -41,15 +44,27 @@ export function escribirAnuncio(nuevo: string): void {
   ultimo = nuevo
 }
 
-/** Anuncia pasado `RETARDO_ANUNCIO_MS`: si llegan varios seguidos (por ejemplo, al recorrer una lista con el teclado), solo se anuncia el último. */
-export function anunciar(nuevo: string): void {
+/** Opciones de un anuncio. `siLibre`: es de menor prioridad y no reemplaza a uno pendiente. */
+export interface OpcionesAnuncio {
+  siLibre?: boolean
+}
+
+/**
+ * Anuncia pasado `RETARDO_ANUNCIO_MS`: si llegan varios seguidos (por ejemplo, al recorrer una lista con el
+ * teclado), solo se anuncia el último. Con `siLibre` (avisos que nadie pidió, como «está tardando»), si hay
+ * otro pendiente no se anuncia, para no tapar la respuesta a lo que la persona acaba de hacer.
+ */
+export function anunciar(nuevo: string, opciones: OpcionesAnuncio = {}): void {
+  if (opciones.siLibre && pendiente) return
   window.clearTimeout(temporizador)
+  pendiente = true
   temporizador = window.setTimeout(() => escribirAnuncio(nuevo), RETARDO_ANUNCIO_MS)
 }
 
 /** Cancela lo pendiente y vacía la región (al desmontarla y en las pruebas). */
 export function reiniciarAnuncios(): void {
   window.clearTimeout(temporizador)
+  pendiente = false
   ultimo = ''
   fijar('')
 }

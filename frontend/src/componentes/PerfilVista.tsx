@@ -11,7 +11,7 @@ import {
   formatearPorcentaje,
   formatearUnicos,
 } from '../lib/formato.ts'
-import { Cargando, MensajeError } from './Estado.tsx'
+import { AvisoTardanza, Cargando, MensajeError } from './Estado.tsx'
 import { MiniHistograma } from './MiniHistograma.tsx'
 
 /** Tarjetas que se dibujan primero y cada vez que se pide más: con cientos de columnas, dibujarlas todas bloqueaba la página. */
@@ -33,7 +33,13 @@ export function PerfilVista({ paso }: { paso?: number }) {
     primeraNueva.current = null
   }, [visibles])
   if (carga.error) return <MensajeError error={carga.error} alReintentar={carga.recargar} />
-  if (carga.datos === null) return <Cargando texto="Calculando el perfil de las columnas…" />
+  if (carga.datos === null)
+    return (
+      <>
+        <Cargando texto="Calculando el perfil de las columnas…" />
+        <AvisoTardanza />
+      </>
+    )
   const { filas, columnas } = carga.datos
   const quedan = columnas.length - visibles
   return (
