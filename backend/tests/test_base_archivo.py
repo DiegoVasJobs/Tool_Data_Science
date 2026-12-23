@@ -364,7 +364,9 @@ def test_sqlite_sin_la_extension_pide_prepararla(
 ) -> None:
     ruta = escribir_sqlite(tabla_ficticia(5), config.carpetas[0] / "base.sqlite")
 
-    def sin_extensiones(_config: Config) -> duckdb.DuckDBPyConnection:
+    def sin_extensiones(
+        _config: Config, fraccion_memoria: float = 1.0
+    ) -> duckdb.DuckDBPyConnection:
         return duckdb.connect(
             ":memory:",
             config={

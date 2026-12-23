@@ -31,7 +31,8 @@ function Celda({ valor, tipo }: { valor: Fila[string]; tipo: TipoColumna }) {
   return <>{texto}</>
 }
 
-export function TablaDatos({ info }: { info: InfoArchivo }) {
+/** `info` describe el paso mostrado (sus columnas); `paso` es el que se pide al servidor (sin valor, el último). */
+export function TablaDatos({ info, paso }: { info: InfoArchivo; paso?: number }) {
   const filasPorPagina = info.columnas.length > COLUMNAS_TABLA_ANCHA ? FILAS_POR_PAGINA_ANCHA : FILAS_POR_PAGINA_NORMAL
   const [pagina, setPagina] = useState(0)
   const [orden, setOrden] = useState<SortingState>([])
@@ -39,9 +40,9 @@ export function TablaDatos({ info }: { info: InfoArchivo }) {
   const columnaOrden = orden[0]?.id
   const direccion = orden[0] ? (orden[0].desc ? 'desc' : 'asc') : undefined
 
-  const carga = useCarga(`filas:${pagina}:${columnaOrden}:${direccion}`, (senal) =>
+  const carga = useCarga(`filas:${paso ?? 0}:${pagina}:${columnaOrden}:${direccion}`, (senal) =>
     api.filas(
-      { desde: pagina * filasPorPagina, cantidad: filasPorPagina, orden: columnaOrden, direccion },
+      { desde: pagina * filasPorPagina, cantidad: filasPorPagina, orden: columnaOrden, direccion, paso },
       senal,
     ),
   )

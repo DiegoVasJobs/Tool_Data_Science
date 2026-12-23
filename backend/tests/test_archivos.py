@@ -148,6 +148,8 @@ def test_symlink_interno_si_se_acepta(config_prueba: Config, carpeta_datos: Path
         ("0/a.csv ", RutaNoPermitida),
         ("0/./a.csv", RutaNoPermitida),
         ("0/.tmp_duckdb/t.csv", RutaNoPermitida),
+        ("0/~$libro.xlsx", RutaNoPermitida),  # `listar` los oculta: tampoco se pueden abrir
+        ("0/sub/~$b.csv", RutaNoPermitida),
         ("0/nada.csv", ArchivoNoEncontrado),
         ("0/sub", ArchivoNoEncontrado),
         ("0/nota.txt", ParametroInvalido),
@@ -160,7 +162,10 @@ def test_resolver_rechaza(
     archivo_id: str,
     error: type[Exception],
 ) -> None:
-    _crear(carpeta_datos, "a.csv", "sub/b.csv", "nota.txt", ".tmp_duckdb/t.csv")
+    _crear(
+        carpeta_datos, "a.csv", "sub/b.csv", "nota.txt", ".tmp_duckdb/t.csv", "~$libro.xlsx",
+        "sub/~$b.csv",
+    )  # fmt: skip
     with pytest.raises(error) as info:
         archivos.resolver(config_prueba, archivo_id)
     mensaje = str(info.value)

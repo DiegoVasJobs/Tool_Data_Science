@@ -11,12 +11,12 @@ uv run python -m app              # http://127.0.0.1:8765; opciones: --puerto, -
                                   # (es la única forma de arranque prevista: ignora PYTHON_KEYRING_BACKEND salvo con TDS_PERMITIR_KEYRING_PRUEBAS=1)
 ```
 
-Sirve `../frontend/dist`: compile antes el frontend y reinicie el servidor después de cada `npm run build` (lee `index.html` al iniciar). Variables `TDS_CARPETAS_EXTRA`, `TDS_MEMORIA_DUCKDB`, `TDS_MAX_TEMP_DUCKDB` `TDS_MAX_EXCEL_DESCOMPRIMIDO` (bytes descomprimidos máximos de un .xlsx, por defecto 2 GB = 2147483648; más que eso se rechaza antes de abrirlo), `TDS_FILAS_BD` (filas de «Una parte» al abrir una tabla de una base en un servidor; 1000000) y `TDS_SEGUNDOS_CONSULTA_BD` (tiempo máximo de la consulta que copia la tabla; 3600): ver el [README raíz](../README.md) y `app/config.py`.
+Sirve `../frontend/dist`: compile antes el frontend y reinicie el servidor después de cada `npm run build` (lee `index.html` al iniciar). Variables `TDS_SEGUNDOS_PASO`, `TDS_SEGUNDOS_CONSULTA`, `TDS_SEGUNDOS_COLUMNAS`, `TDS_MAX_FILAS_UNION`, `TDS_MAX_FILAS_ARCHIVO_UNION` (Fase 4, ver el README principal), `TDS_CARPETAS_EXTRA`, `TDS_MEMORIA_DUCKDB`, `TDS_MAX_TEMP_DUCKDB` `TDS_MAX_EXCEL_DESCOMPRIMIDO` (bytes descomprimidos máximos de un .xlsx, por defecto 2 GB = 2147483648; más que eso se rechaza antes de abrirlo), `TDS_FILAS_BD` (filas de «Una parte» al abrir una tabla de una base en un servidor; 1000000) y `TDS_SEGUNDOS_CONSULTA_BD` (tiempo máximo de la consulta que copia la tabla; 3600): ver el [README raíz](../README.md) y `app/config.py`.
 
 ## Probar
 
 ```bash
-uv run pytest                     # 687 pruebas (576 corren, 99 con marcador `bd` se saltan sin Docker y 12 por diseño); incluye una medición de 10 millones de filas que se salta si falta el parquet del spike 01
+uv run pytest                     # 1020 pruebas recolectadas (916 corren sin Docker y 111 se saltan: marcador `bd` y las que se saltan por diseño); incluye una medición de 10 millones de filas que se salta si falta el parquet del spike 01
 uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
 uv run python -c "import duckdb, python_calamine"   # comprueba que Smart App Control no bloquea las librerías nativas (HANDOFF E-002)
 ```
@@ -36,8 +36,9 @@ La prueba de junction de `tests/test_archivos.py` solo corre en Windows. Los dat
 | Carpeta | Contenido |
 |---|---|
 | `esquemas.py` | Contrato de la API (modelos de Pydantic). Lo importan todas las capas; no importa ninguna |
-| `api/` | Rutas (`/api/archivos`, incluida `/api/archivos/tablas`, `/api/dataset`, `POST /api/dataset/bd` y `/api/conexiones`: listar, crear, probar sin guardar, borrar y listar tablas). Sin lógica |
-| `servicios/` | `dataset.py` (archivo o tabla de una base abierta, uno a la vez; cada consulta usa su propio cursor), `perfil.py` (por lotes de columnas), `grafico.py`, `conexiones.py` (`GestorConexiones`: conexiones guardadas en JSON sin contraseña, contraseña en keyring, prueba y lista de tablas, preparación de la carga). No conocen HTTP |
+| `api/` | Rutas (`/api/archivos`, incluida `/api/archivos/tablas`, `/api/dataset`, `POST /api/dataset/bd`, `/api/conexiones`: listar, crear, probar sin guardar, borrar y listar tablas, y `/api/pasos`: ver el viaje, agregar un paso, deshacer el último y quitar todos). `filas`, `perfil` y `grafico` aceptan el parámetro `paso` (0 es el origen; por defecto el último). Sin lógica |
+| `dominio/` | Funciones puras, sin DuckDB ni archivos (ADR 0005). `sql.py`: `ident` (cita un nombre de columna), `literal` (única forma de escribir un valor en el SQL de un paso: texto, entero, decimal, fecha ISO y booleano; rechaza NaN, infinito y texto largo) y `mostrar` (acorta un valor para un mensaje). `pasos.py`: `sql_de` (arma el `SELECT` de cada paso sobre la relación anterior, validando columnas y tipos) y `descripcion` (frase en español del paso) |
+| `servicios/` | `dataset.py` (archivo o tabla de una base abierta, uno a la vez; cada consulta usa su propio cursor), `perfil.py` (por lotes de columnas), `grafico.py`, `conexiones.py` (`GestorConexiones`: conexiones guardadas en JSON sin contraseña, contraseña en keyring, prueba y lista de tablas, preparación de la carga), `pasos.py` (describir y contar una vista, y cargar el archivo de una unión en la tabla `aux_N`). Los pasos (agregar, deshacer, quitar) viven en `GestorDataset`. No conocen HTTP |
 | `conectores/` | `archivos.py` (listado y resolución segura de rutas), `cargar.py` (extensión → formato y carga de cada formato en la tabla `datos`; hojas o tablas a elegir), `excel.py` (hojas, tope de tamaño y detección de tipos), `base_archivo.py` (SQLite y DuckDB en solo lectura; aplanado de columnas anidadas a texto JSON), `bd.py` (PostgreSQL, MySQL/MariaDB y SQL Server con SQLAlchemy: motor de solo lectura sin pool, lista de tablas y vistas sin esquemas del sistema, copia por lotes de 50.000 filas con Arrow a la tabla `datos`) |
 | `motor/` | `conexion.py`: conexión de DuckDB con límites, bloqueo, tipos y valores de salida |
 | `seguridad/` | `middleware.py`: `Host` completo (con puerto), token, `Origin`, cabeceras y CSP en todas las respuestas (también 400, 401, 403 y 500), `Cache-Control: no-store` en `/api/*` y 500 genérico para errores no controlados |
@@ -47,7 +48,7 @@ La prueba de junction de `tests/test_archivos.py` solo corre en Windows. Los dat
 ## Decisiones
 
 - Un archivo abierto a la vez; abrir otro cierra el anterior y su tabla.
-- Al abrir, el archivo se copia a una tabla de DuckDB y después se bloquea la conexión (ADR 0002). Solo se arma SQL con nombres de columna validados y citados; los valores y rutas van como parámetros.
+- Al abrir, el archivo se copia a una tabla de DuckDB y después se bloquea la conexión (ADR 0002). Solo se arma SQL con nombres de columna validados y citados; los valores y rutas van como parámetros. En las vistas de los pasos (que no aceptan parámetros) los valores pasan por `literal()` de `app/dominio/sql.py` (ADR 0005).
 - Sin `/docs` ni `/openapi.json` en ejecución.
 - En DuckDB 2.0, `max_temp_directory_size` se ignora dentro de `connect()`: se aplica con `SET`.
 - Los segmentos de ruta con `*`, `?`, `[` o `]` no se ofrecen en la lista ni se pueden abrir (DuckDB los tomaría como patrón y abriría varios archivos).
@@ -68,6 +69,21 @@ La prueba de junction de `tests/test_archivos.py` solo corre en Windows. Los dat
 - «Una parte de N filas» son las primeras N que entrega la base (`LIMIT` o `TOP`); se piden N + 1 para saber si hay más, y `InfoDataset.nota` lo informa. No se hace `count(*)`.
 - Conexiones: `datos/.tds/conexiones.json` sin contraseña (escritura atómica); contraseña en keyring (servicio `tool-data-science`, cuenta = id de la conexión). La API devuelve `tiene_contrasena`, nunca la contraseña.
 - Perfil por lotes de columnas (R-1): 300 columnas × 200 filas pasó de fallar por memoria a 0,39 s con 16 consultas. Usa `UNPIVOT` en tablas chicas y `UNION ALL` en grandes (umbral de 3.000.000 de celdas).
+
+## Pasos del viaje (ADR 0005)
+
+- Cada paso es una vista `paso_N` de DuckDB sobre `datos` o sobre la vista anterior. No copia datos. `GestorDataset` guarda por paso su información (`InfoPaso`), su forma (filas y columnas) y el nombre de su vista; máximo `MAX_PASOS` = 50. Abrir otro archivo borra los pasos.
+- Pasos: `filtrar`, `cambiar_tipo`, `limpiar_nulos`, `renombrar`, `columna_calculada`, `agrupar` y `unir` (unión discriminada por `tipo` en `esquemas.py`). Sin SQL libre.
+- Los valores se escriben solo con `literal()`, porque una vista de DuckDB no acepta parámetros. Los nombres de columna se validan contra las columnas del paso anterior y se citan con `ident()`. `_RELACION` en `dominio/pasos.py` limita los nombres de relación a `datos`, `paso_N` y `aux_N`.
+- Comportamientos fijados con pruebas (`test_pasos_dominio.py`, `test_pasos.py`, `test_api_pasos.py`):
+  - «vacío» en texto es nulo, cadena vacía o solo espacios; en otros tipos, nulo. `distinto` incluye las filas vacías;
+  - `cambiar_tipo` valida con una expresión regular antes de `TRY_CAST` (texto a entero y a decimal) y una nota del paso dice cuántos valores quedaron vacíos;
+  - dividir por cero da vacío (`NULLIF(derecha, 0)`; DuckDB 2.0.0 daría `inf` o `NaN`); las operaciones entre enteros usan `HUGEINT`;
+  - `agrupar` nombra las agregaciones `conteo`, `suma_<col>`, `promedio_<col>`, `minimo_<col>` y `maximo_<col>` (con `_2`, `_3` si se repite) y ordena por las columnas de grupo para paginar con orden estable;
+  - al unir, una columna del otro archivo con un nombre repetido lleva el sufijo `_2`; la columna de unión del otro lado no se repite si se llama igual.
+- Unir: el otro archivo se carga con una conexión propia (`abrir_conexion`) con una carpeta temporal hermana de la de trabajo (`<carpeta temporal>_union`), no con la conexión desechable de `base_archivo.py`, porque el semáforo de esa no es reentrante. Sus filas pasan por un lector de Arrow a la tabla `aux_N` de la conexión de trabajo, ya bloqueada. La carpeta se borra al terminar y al iniciar.
+- Deshacer: se interrumpen solo las consultas del paso que se quita, se espera a que terminen y se borra su vista (y su tabla `aux_N`). El perfil de cada paso se calcula una vez y se guarda por número de paso.
+- Si un paso falla al calcularse (por ejemplo, un desborde), el mensaje no incluye el texto de DuckDB.
 
 ## Excel: cómo se detectan los tipos
 

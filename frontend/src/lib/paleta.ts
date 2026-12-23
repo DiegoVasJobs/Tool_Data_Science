@@ -12,6 +12,8 @@ export interface Paleta {
   cuadricula: string
   /** Eje o línea base. */
   base: string
+  /** Filas descartadas del Sankey: gris con contraste mínimo 3:1 contra la superficie. */
+  descartadas: string
 }
 
 export const PALETA_CLARA: Paleta = {
@@ -21,6 +23,7 @@ export const PALETA_CLARA: Paleta = {
   textoSecundario: '#666666',
   cuadricula: '#e7e7e7',
   base: '#c2c2c2',
+  descartadas: '#767676',
 }
 
 export const PALETA_OSCURA: Paleta = {
@@ -30,6 +33,7 @@ export const PALETA_OSCURA: Paleta = {
   textoSecundario: '#9c9c9c',
   cuadricula: '#303030',
   base: '#474747',
+  descartadas: '#8a8a8a',
 }
 
 export const VARIABLES_CSS: Record<keyof Paleta, string> = {
@@ -39,6 +43,7 @@ export const VARIABLES_CSS: Record<keyof Paleta, string> = {
   textoSecundario: '--grafico-texto-secundario',
   cuadricula: '--grafico-cuadricula',
   base: '--grafico-base',
+  descartadas: '--grafico-descartadas',
 }
 
 /** Lee la paleta vigente de las variables CSS del elemento. */

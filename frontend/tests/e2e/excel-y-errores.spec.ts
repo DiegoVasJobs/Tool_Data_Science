@@ -47,7 +47,7 @@ test.describe('errores visibles', () => {
   test('si un archivo falla después de abrir otro bueno, no quedan las vistas del anterior', async ({ page, vigilancia }) => {
     vigilancia.permitirConsola(/^Failed to load resource: the server responded with a status of 422\b/)
     await abrirArchivo(page, 'ventas_mini.csv')
-    await expect(page.getByRole('tab')).toHaveCount(3)
+    await expect(page.getByRole('tab')).toHaveCount(4)
 
     await mostrarLista(page)
     await page.getByRole('button', { name: /^mal_formado\.csv/ }).click()

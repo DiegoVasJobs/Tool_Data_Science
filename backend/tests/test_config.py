@@ -33,3 +33,18 @@ def test_carpeta_extra_con_comodines_se_ignora(
 def test_carpeta_normal_se_acepta(tmp_path: Path) -> None:
     config = cargar_config(tmp_path / "datos")
     assert config.carpetas[0] == (tmp_path / "datos").resolve()
+
+
+def test_los_tiempos_maximos_de_lectura_salen_del_entorno(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    por_defecto = cargar_config(tmp_path / "datos")
+    assert (por_defecto.segundos_consulta, por_defecto.segundos_columnas) == (60, 15)
+    monkeypatch.setenv("TDS_SEGUNDOS_CONSULTA", "7")
+    monkeypatch.setenv("TDS_SEGUNDOS_COLUMNAS", "3")
+    config = cargar_config(tmp_path / "datos")
+    assert (config.segundos_consulta, config.segundos_columnas) == (7, 3)
+    monkeypatch.setenv("TDS_SEGUNDOS_CONSULTA", "-1")
+    monkeypatch.setenv("TDS_SEGUNDOS_COLUMNAS", "abc")
+    config = cargar_config(tmp_path / "datos")
+    assert (config.segundos_consulta, config.segundos_columnas) == (60, 15)

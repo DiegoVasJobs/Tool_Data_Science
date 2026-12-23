@@ -3,6 +3,7 @@ import type { components } from './esquema.ts'
 import type {
   Agregacion,
   Archivo,
+  Columna,
   Conexion,
   Direccion,
   Grafico,
@@ -10,9 +11,11 @@ import type {
   Mensaje,
   NuevaConexion,
   PaginaFilas,
+  Paso,
   Perfil,
   TablaBD,
   TipoGrafico,
+  Viaje,
 } from './tipos.ts'
 
 export const MENSAJE_SESION_VENCIDA = 'La sesión venció: recargue la página.'
@@ -96,6 +99,9 @@ export const api = {
   archivos: (senal?: AbortSignal) => pedir<Archivo[]>('/api/archivos', { senal }),
   tablas: (id: string, senal?: AbortSignal) =>
     pedir<string[]>('/api/archivos/tablas', { consulta: { id }, senal }),
+  /** Columnas de un archivo (y su hoja o tabla) sin abrirlo. */
+  columnas: (id: string, tabla?: string, senal?: AbortSignal) =>
+    pedir<Columna[]>('/api/archivos/columnas', { consulta: { id, tabla }, senal }),
   abrir: (cuerpo: CuerpoAbrir) => pedir<InfoArchivo>('/api/dataset', { cuerpo }),
   conexiones: (senal?: AbortSignal) => pedir<Conexion[]>('/api/conexiones', { senal }),
   crearConexion: (cuerpo: NuevaConexion) => pedir<Conexion>('/api/conexiones', { cuerpo }),
@@ -105,12 +111,17 @@ export const api = {
     pedir<TablaBD[]>(`/api/conexiones/${encodeURIComponent(id)}/tablas`, { senal }),
   abrirBD: (cuerpo: CuerpoAbrirBD) => pedir<InfoArchivo>('/api/dataset/bd', { cuerpo }),
   filas: (
-    p: { desde: number; cantidad: number; orden?: string; direccion?: Direccion },
+    p: { desde: number; cantidad: number; orden?: string; direccion?: Direccion; paso?: number },
     senal?: AbortSignal,
   ) => pedir<PaginaFilas>('/api/dataset/filas', { consulta: p, senal }),
-  perfil: (senal?: AbortSignal) => pedir<Perfil>('/api/dataset/perfil', { senal }),
+  perfil: (paso?: number, senal?: AbortSignal) => pedir<Perfil>('/api/dataset/perfil', { consulta: { paso }, senal }),
   grafico: (
-    p: { tipo: TipoGrafico; x: string; y?: string; agregacion?: Agregacion },
+    p: { tipo: TipoGrafico; x: string; y?: string; agregacion?: Agregacion; paso?: number },
     senal?: AbortSignal,
   ) => pedir<Grafico>('/api/dataset/grafico', { consulta: p, senal }),
+  viaje: (senal?: AbortSignal) => pedir<Viaje>('/api/pasos', { senal }),
+  agregarPaso: (cuerpo: Paso) => pedir<Viaje>('/api/pasos', { cuerpo }),
+  /** Quita el último paso. */
+  deshacerPaso: () => pedir<Viaje>('/api/pasos/ultimo', { metodo: 'DELETE' }),
+  quitarPasos: () => pedir<Viaje>('/api/pasos', { metodo: 'DELETE' }),
 }

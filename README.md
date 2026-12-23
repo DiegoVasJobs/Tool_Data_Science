@@ -4,7 +4,7 @@ Herramienta local de análisis de datos. Abre un archivo (CSV, TSV, JSON, Excel,
 
 **Nada sale de la computadora.** El servidor escucha solo en `127.0.0.1`. La interfaz no usa CDN, fuentes externas ni telemetría. Los archivos se abren por ruta desde carpetas permitidas, sin subirlos. Después de cargar un archivo, la conexión de DuckDB se bloquea: no puede leer ni escribir otros archivos ni cambiar su configuración. Las bases SQLite y DuckDB se abren en solo lectura; las bases en servidores, solo si usted las configura y con conexión de solo lectura (ver [Seguridad](#seguridad)). El repositorio solo contiene datos ficticios (`datos_ejemplo/`).
 
-> Estado: versión simple (Fase 2), más formatos de archivo (Fase 3a) y bases de datos en servidores (Fase 3b) terminados. Siguiente: transformaciones y viaje visual (Fase 4). Ver [lo que viene](#lo-que-viene).
+> Estado: versión simple (Fase 2), más formatos de archivo (Fase 3a) y bases de datos en servidores (Fase 3b) terminados. Transformaciones y viaje visual (Fase 4) implementados en la rama `feat/fase-4-viaje-datos`, pendientes de unir a `dev`. Siguiente: exportar (Fase 5). Ver [lo que viene](#lo-que-viene).
 
 ## Capturas
 
@@ -20,6 +20,8 @@ Todas con los datos ficticios de `datos_ejemplo/`.
 | Gráfico en celular, tema oscuro | Excel en celular, tema oscuro |
 | ![Base SQLite abierta en escritorio: selector de tabla con «pedidos» elegida y sus 3000 filas](docs/capturas/escritorio-sqlite.png) | ![Tabla de PostgreSQL abierta en escritorio: conexión guardada, lista de tablas, opción «Una parte: las primeras 1000 filas» y la nota de que la tabla tiene más filas](docs/capturas/escritorio-bases-datos.png) |
 | SQLite con elección de tabla | PostgreSQL: las primeras 1000 filas de una tabla |
+| ![Viaje de los datos en escritorio: diagrama con el origen y tres pasos (filtrar, columna calculada y agrupar), lista de pasos y detalle del paso elegido con filas antes y después](docs/capturas/escritorio-viaje.png) | |
+| Viaje de los datos: cada transformación es un paso | |
 
 ## Qué hace hoy
 
@@ -40,6 +42,7 @@ Todas con los datos ficticios de `datos_ejemplo/`.
 - **Tabla:** páginas de 100 filas (25 si el archivo tiene más de 100 columnas) y orden por columna, calculados en el servidor (los nulos van al final).
 - **Perfil de columnas:** tipo, nulos, valores únicos, mínimo, máximo, media, histograma de 30 tramos (columnas numéricas) y los 10 valores más frecuentes (texto y booleanos). Se calcula aparte: la tabla y los gráficos se pueden usar mientras el perfil carga. **Con más de 1.000.000 de filas** los valores únicos son una estimación (`approx_count_distinct`) y los 10 más frecuentes de las columnas de texto se eligen con un método aproximado (los conteos de esos 10 son exactos); la interfaz lo indica en cada tarjeta. Los demás valores del perfil siguen siendo exactos.
 - **Gráficos:** barras, líneas, dispersión e histograma, con ECharts. Los datos llegan ya agregados; si hay recorte o muestra (por ejemplo, 10 mil puntos en dispersión), la interfaz lo indica.
+- **Viaje de los datos (pestaña «Viaje»):** cada transformación es un paso. Ver [El viaje de los datos](#el-viaje-de-los-datos).
 - **Interfaz:** en español, tema claro u oscuro según el sistema, usable desde 360 px de ancho.
 
 ### Lo que viene
@@ -49,7 +52,7 @@ Todas con los datos ficticios de `datos_ejemplo/`.
 |---|---|
 | 3a | Hecha: TSV, JSON, JSON por líneas, Feather, SQLite y archivos DuckDB; perfil sin bloqueos y aproximado con más de 1 millón de filas |
 | 3b | Hecha: bases de datos (PostgreSQL, MySQL/MariaDB, SQL Server) en solo lectura, con credenciales en el almacén de Windows; perfil por lotes para tablas anchas |
-| 4 | Transformaciones registradas como pasos (filtrar, limpiar, unir, agrupar) y diagrama del flujo con filas conservadas y descartadas |
+| 4 | Implementada en la rama `feat/fase-4-viaje-datos` (pendiente de unir): transformaciones registradas como pasos (filtrar, cambiar tipo, limpiar vacíos, renombrar, columna calculada, agrupar y unir) y diagrama del flujo con filas conservadas y descartadas |
 | 5 | Exportar el flujo como script de Python, exportar resultados y gráficos, versión 1.0 |
 
 ## Instalación y uso en Windows
@@ -106,6 +109,31 @@ uv run python ../scripts/bd_pruebas.py pruebas   # sube los contenedores, corre 
 
 Sin Docker, esas pruebas se saltan. En el CI corren en el job `bases-datos`.
 
+### El viaje de los datos
+
+Cada transformación se agrega como un paso, en orden, a partir del archivo abierto (el **origen**). Los datos originales no cambian: cada paso es una vista de DuckDB sobre el paso anterior, así que no se copian los datos. Máximo 50 pasos por archivo. Abrir otro archivo quita los pasos.
+
+| Paso | Qué hace |
+|---|---|
+| Filtrar filas | Deja las filas que cumplen una condición sobre una columna: igual, distinto, mayor, menor, contiene, está vacío o no está vacío |
+| Cambiar el tipo de una columna | Convierte una columna a entero, decimal, texto, fecha o verdadero/falso. Lo que no se puede convertir queda vacío y el paso dice cuántos valores fueron |
+| Limpiar valores vacíos | Quita las filas con vacíos en las columnas elegidas (o en todas) o los rellena con un valor |
+| Renombrar una columna | Cambia el nombre de una columna; el nuevo nombre no puede repetir otro |
+| Calcular una columna nueva | Suma, resta, multiplica o divide una columna numérica por otra columna o por un número. Dividir por cero deja el valor vacío |
+| Agrupar y resumir | Agrupa por una o más columnas y calcula conteo, suma, promedio, mínimo o máximo |
+| Unir con otro archivo | Agrega las columnas de otro archivo de la lista, uniendo por una columna de cada lado: solo las filas que coinciden, o todas las de este archivo |
+
+En la pestaña «Viaje» hay:
+- **Diagrama del recorrido** (React Flow): un cuadro por paso con sus filas y columnas y las filas que descartó. Se puede tocar un cuadro para elegir ese paso.
+- **Lista de pasos**: lo mismo en una lista de botones, para teclado y lectores de pantalla (el diagrama no se anuncia).
+- **Detalle del paso elegido**: filas antes y después, columnas agregadas y quitadas, y la lista de columnas con su tipo.
+- **Gráfico de flujo (Sankey)** «Filas que pasan por cada paso», con la opción «Ver como tabla». Agrupar no cuenta como descarte: combina filas en grupos.
+- **Agregar paso**, **Deshacer el último paso** y **Quitar todos los pasos** (con confirmación).
+
+**Elegir qué paso se ve:** el paso elegido en la pestaña «Viaje» es el que muestran **Tabla**, **Perfil** y **Gráficos**, y encima de las pestañas dice «Mostrando: Paso N de M: …». Al agregar, deshacer o quitar pasos se vuelve a mostrar el último. Elegir «Origen» muestra el archivo tal como se abrió.
+
+**Seguridad de los pasos:** no hay SQL escrito por la persona usuaria; cada paso es un formulario con campos cerrados. Las columnas se validan contra las del paso anterior y se citan como identificadores. Como una vista de DuckDB no acepta parámetros, los valores se escriben como literales con una sola función (`literal()`, en `backend/app/dominio/sql.py`) que tiene pruebas de inyección. Además, la conexión sigue bloqueada: aunque una inyección pasara, no puede leer ni escribir archivos. Ver [ADR 0005](docs/decisiones/0005-pasos-como-vistas.md).
+
 ### Variables de entorno
 
 | Variable | Qué hace | Por defecto |
@@ -116,6 +144,11 @@ Sin Docker, esas pruebas se saltan. En el CI corren en el job `bases-datos`.
 | `TDS_MAX_EXCEL_DESCOMPRIMIDO` | Tamaño descomprimido máximo de un `.xlsx`, en bytes; uno más grande se rechaza antes de abrirlo | `2147483648` (2 GB) |
 | `TDS_FILAS_BD` | Filas que se copian al elegir «Una parte» de una tabla de una base de datos | `1000000` |
 | `TDS_SEGUNDOS_CONSULTA_BD` | Tiempo máximo, en segundos, de la consulta que copia una tabla de una base de datos | `3600` |
+| `TDS_SEGUNDOS_PASO` | Tiempo máximo, en segundos, para crear un paso del viaje (por ejemplo, una unión) | `60` |
+| `TDS_SEGUNDOS_CONSULTA` | Tiempo máximo, en segundos, de una página, un perfil o un gráfico de un paso | `60` |
+| `TDS_SEGUNDOS_COLUMNAS` | Tiempo máximo, en segundos, para leer las columnas de otro archivo al unir | `15` |
+| `TDS_MAX_FILAS_UNION` | Filas máximas que puede dar una unión | `50000000` |
+| `TDS_MAX_FILAS_ARCHIVO_UNION` | Filas máximas del archivo que se une | `10000000` |
 
 ## Arquitectura
 
@@ -143,7 +176,7 @@ flowchart LR
 | Backend | Python 3.11, FastAPI 0.168.4, uvicorn 0.58.0 |
 | Motor de datos | DuckDB 2.0.0, python-calamine 0.11.0 (Excel), pyarrow 26.0.1 (Feather) |
 | Bases en servidores | SQLAlchemy 2.1.10, psycopg 3.3.10, PyMySQL 1.2.4, pymssql 2.4.8; credenciales con keyring 25.7.0 |
-| Frontend | React 19.3.1, TypeScript 5.9.3, Vite 8.4.5, TanStack Table 9.3.6, ECharts 6.1.0 |
+| Frontend | React 19.3.1, TypeScript 5.9.3, Vite 8.4.5, TanStack Table 9.3.6, ECharts 6.1.0, React Flow (`@xyflow/react`) 13.1.0 |
 | Pruebas | pytest 9.2.0, Vitest 5.1.2, Playwright 1.66.1 |
 | Calidad | ruff 0.17.8, mypy 2.5.0, ESLint 10.17.0 |
 | Entorno de Python | uv, con versiones fijadas en `uv.lock` |
@@ -154,6 +187,7 @@ flowchart LR
 - [ADR 0002: DuckDB con tabla de trabajo](docs/decisiones/0002-motor-de-datos.md): pandas queda fuera.
 - [ADR 0003: abrir archivos por ruta](docs/decisiones/0003-abrir-archivos.md): sin subida; protección contra páginas web abiertas en el mismo navegador.
 - [ADR 0004: bases de datos en servidores](docs/decisiones/0004-bases-de-datos.md): SQLAlchemy con un driver por motor, copia por lotes a DuckDB, solo lectura por motor y contraseña en el almacén de Windows.
+- [ADR 0005: pasos como vistas encadenadas](docs/decisiones/0005-pasos-como-vistas.md) (aceptada): cada transformación es una vista de DuckDB sobre la anterior, sin SQL libre.
 - [Spike 01](spikes/01-motor-datos/README.md): se compararon pandas, pandas con pyarrow, Polars (lazy y en memoria) y DuckDB (vista y tabla) con 100 mil, 1 millón y 10 millones de filas y un tope de 2.000 MB. **Solo DuckDB con tabla de trabajo cumplió todos los criterios**: con 10 millones de filas en CSV calcula el perfil completo en 3,05 s (mediana de 3 repeticiones), mientras que pandas, con o sin pyarrow, superó el tope en las 12 repeticiones.
 
 ## Seguridad
@@ -170,6 +204,7 @@ Un servidor local sigue siendo un blanco: cualquier página abierta en el mismo 
 | Inyección SQL por nombre de columna | El nombre se valida contra las columnas de la tabla y se cita como identificador | `test_dataset.py`, `test_excel.py` |
 | Agotar memoria o disco con un archivo grande | `memory_limit` y `max_temp_directory_size` de DuckDB; tope de tamaño descomprimido para Excel (se cuentan los bytes realmente descomprimidos, no solo el tamaño declarado); perfil aproximado con más de 1.000.000 de filas; carpeta temporal vaciada al iniciar y al cerrar | `test_motor.py`, `test_excel.py`, `test_perfil.py` |
 | Un archivo SQLite o DuckDB con vistas, macros o escritura que toquen otros archivos | Se adjunta en solo lectura a una conexión aparte y desechable, con `enable_external_access = false` antes de leer datos; solo se listan y abren las tablas base (nunca vistas ni macros) y los nombres de tabla salen de esa lista; a la conexión de trabajo solo llegan las filas, nunca se adjunta el archivo | `test_base_archivo.py` |
+| Inyección SQL en los pasos del viaje (valores y nombres) | Sin SQL libre: pasos como modelos cerrados; columnas validadas contra el paso anterior; valores solo con `literal()` (texto con comillas duplicadas, números finitos, fechas ISO, sin NaN ni infinito); conexión bloqueada | `test_pasos_dominio.py`, `test_pasos.py`, `test_api_pasos.py` |
 | Escribir en una base de datos o ejecutar SQL libre | No hay SQL libre: solo el `SELECT` que arma la herramienta, con esquema y tabla tomados de la lista de la base. Conexión de solo lectura por motor (PostgreSQL y MySQL/MariaDB por sesión; SQL Server con `ROLLBACK` y usuario `db_datareader` recomendado) | `test_bd.py`, `test_api_conexiones.py`, `tests/integracion_bd/` |
 | Contraseña de una base filtrada | Solo en el almacén de credenciales de Windows; la API devuelve `tiene_contrasena`, nunca la contraseña; los errores del driver se reemplazan por una frase fija | `test_conexiones.py`, `test_bd.py`, `test_api_conexiones.py` |
 | Datos del usuario en la caché del navegador | `Cache-Control: no-store` en la página y en toda la API | `test_seguridad.py` |
@@ -184,7 +219,7 @@ Un servidor local sigue siendo un blanco: cualquier página abierta en el mismo 
 
 ## Calidad
 
-- **Pruebas:** 687 de backend (pytest, `backend/tests/`; 576 corren siempre, 99 con el marcador `bd` necesitan Docker y se saltan sin él, y 12 se saltan por diseño, por ejemplo IPv6 en SQL Server), 143 unitarias de frontend (Vitest, `frontend/tests/unit/`) y 78 E2E con Playwright (39 en celular de 360 px y 39 en escritorio de 1280 px, `frontend/tests/e2e/`; las 12 de bases de datos necesitan PostgreSQL en Docker: `uv run python ../scripts/bd_pruebas.py e2e` desde `backend/`). Cada prueba E2E exige 0 errores de consola, 0 violaciones de CSP y 0 peticiones a otros sitios; también se miden el salto de diseño (CLS menor de 0,02 en la carga) y la estabilidad del gráfico al actualizarse.
+- **Pruebas:** 1027 de backend recolectadas (pytest, `backend/tests/`; 916 corren sin Docker y 111 se saltan: las del marcador `bd` necesitan Docker y otras se saltan por diseño, por ejemplo IPv6 en SQL Server), 210 unitarias de frontend (Vitest, `frontend/tests/unit/`) y 106 E2E con Playwright (53 en celular de 360 px y 53 en escritorio de 1280 px, `frontend/tests/e2e/`; las 12 de bases de datos necesitan PostgreSQL en Docker: `uv run python ../scripts/bd_pruebas.py e2e` desde `backend/`). Cada prueba E2E exige 0 errores de consola, 0 violaciones de CSP y 0 peticiones a otros sitios; también se miden el salto de diseño (CLS menor de 0,02 en la carga) y la estabilidad del gráfico al actualizarse.
 - **Verificaciones estáticas:** ruff (lint y formato) y mypy en el backend; ESLint y `tsc` en el frontend.
 - **CI** (GitHub Actions, `.github/workflows/ci.yml`), 5 jobs: `backend` (instalación con `uv sync --locked`, lint, formato, tipos, pytest y `pip-audit`, instalado con hashes desde `.github/auditoria/pip-audit.txt`), `frontend` (lint, tipos, pruebas, build y `npm audit --audit-level=high`), `bases-datos` (pruebas `bd` con PostgreSQL, MariaDB y SQL Server en contenedores de Docker), `e2e` (Playwright con Chromium) y `secretos` (gitleaks sobre todo el historial). Las acciones están fijadas por SHA de commit y el binario de gitleaks se descarga y verifica con su SHA256.
 - **Dependabot** semanal para Python, npm y GitHub Actions, hacia `dev`. DuckDB 2.0.1 está excluida porque Smart App Control de Windows bloquea su binario nativo.
@@ -203,5 +238,9 @@ scripts/            Generador de los datos de ejemplo y manejo de las bases de p
 spikes/             Pruebas de tecnología antes de decidir (01: motor de datos)
 .github/            CI y Dependabot
 ```
+
+### Créditos
+
+El diagrama del viaje usa [React Flow](https://reactflow.dev) (`@xyflow/react`, licencia MIT). La interfaz oculta su marca de atribución (`hideAttribution`), lo que la licencia MIT permite; este párrafo le da el crédito.
 
 Más detalle: [`backend/README.md`](backend/README.md) y [`frontend/README.md`](frontend/README.md).

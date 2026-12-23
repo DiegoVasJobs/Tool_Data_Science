@@ -77,6 +77,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
           }
         }
       }
@@ -166,6 +176,132 @@
               }
             },
             "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        }
+      }
+    },
+    "/api/archivos/columnas": {
+      "get": {
+        "tags": [
+          "archivos"
+        ],
+        "summary": "Columnas",
+        "description": "Columnas de un archivo (y su hoja o tabla), sin abrirlo; para elegir con qué unir.",
+        "operationId": "columnas_api_archivos_columnas_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024,
+              "title": "Id"
+            }
+          },
+          {
+            "name": "tabla",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 256
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tabla"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Columna"
+                  },
+                  "title": "Response Columnas Api Archivos Columnas Get"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            },
+            "description": "Too Many Requests"
           }
         }
       }
@@ -516,6 +652,26 @@
               "default": "asc",
               "title": "Direccion"
             }
+          },
+          {
+            "name": "paso",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 50,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Paso del viaje: 0 es el origen; por defecto, el último",
+              "title": "Paso"
+            },
+            "description": "Paso del viaje: 0 es el origen; por defecto, el último"
           }
         ],
         "responses": {
@@ -600,6 +756,28 @@
         "summary": "Perfil",
         "description": "Perfil de todas las columnas.",
         "operationId": "perfil_api_dataset_perfil_get",
+        "parameters": [
+          {
+            "name": "paso",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 50,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Paso del viaje: 0 es el origen; por defecto, el último",
+              "title": "Paso"
+            },
+            "description": "Paso del viaje: 0 es el origen; por defecto, el último"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -612,64 +790,64 @@
             }
           },
           "400": {
-            "description": "Bad Request",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorRespuesta"
                 }
               }
-            }
+            },
+            "description": "Bad Request"
           },
           "401": {
-            "description": "Unauthorized",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorRespuesta"
                 }
               }
-            }
+            },
+            "description": "Unauthorized"
           },
           "403": {
-            "description": "Forbidden",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorRespuesta"
                 }
               }
-            }
+            },
+            "description": "Forbidden"
           },
           "404": {
-            "description": "Not Found",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorRespuesta"
                 }
               }
-            }
+            },
+            "description": "Not Found"
           },
           "409": {
-            "description": "Conflict",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorRespuesta"
                 }
               }
-            }
+            },
+            "description": "Conflict"
           },
           "422": {
-            "description": "Unprocessable Entity",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorRespuesta"
                 }
               }
-            }
+            },
+            "description": "Unprocessable Entity"
           }
         }
       }
@@ -740,6 +918,26 @@
               "default": "conteo",
               "title": "Agregacion"
             }
+          },
+          {
+            "name": "paso",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 50,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Paso del viaje: 0 es el origen; por defecto, el último",
+              "title": "Paso"
+            },
+            "description": "Paso del viaje: 0 es el origen; por defecto, el último"
           }
         ],
         "responses": {
@@ -1320,6 +1518,375 @@
           }
         }
       }
+    },
+    "/api/pasos": {
+      "get": {
+        "tags": [
+          "pasos"
+        ],
+        "summary": "Viaje",
+        "description": "El origen y cada paso, con filas y columnas antes y después.",
+        "operationId": "viaje_api_pasos_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Viaje"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "pasos"
+        ],
+        "summary": "Agregar",
+        "description": "Agrega un paso al final y devuelve el viaje.",
+        "operationId": "agregar_api_pasos_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PasoFiltrar"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PasoCambiarTipo"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PasoLimpiarNulos"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PasoRenombrar"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PasoColumnaCalculada"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PasoAgrupar"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PasoUnir"
+                  }
+                ],
+                "title": "Paso",
+                "discriminator": {
+                  "propertyName": "tipo",
+                  "mapping": {
+                    "filtrar": "#/components/schemas/PasoFiltrar",
+                    "cambiar_tipo": "#/components/schemas/PasoCambiarTipo",
+                    "limpiar_nulos": "#/components/schemas/PasoLimpiarNulos",
+                    "renombrar": "#/components/schemas/PasoRenombrar",
+                    "columna_calculada": "#/components/schemas/PasoColumnaCalculada",
+                    "agrupar": "#/components/schemas/PasoAgrupar",
+                    "unir": "#/components/schemas/PasoUnir"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Viaje"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "pasos"
+        ],
+        "summary": "Quitar Todos",
+        "description": "Quita todos los pasos; queda el origen.",
+        "operationId": "quitar_todos_api_pasos_delete",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Viaje"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/pasos/ultimo": {
+      "delete": {
+        "tags": [
+          "pasos"
+        ],
+        "summary": "Deshacer",
+        "description": "Quita el último paso (deshacer).",
+        "operationId": "deshacer_api_pasos_ultimo_delete",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Viaje"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1404,6 +1971,40 @@
           "tabla"
         ],
         "title": "AbrirTablaBD"
+      },
+      "AgregacionPaso": {
+        "properties": {
+          "funcion": {
+            "type": "string",
+            "enum": [
+              "conteo",
+              "suma",
+              "promedio",
+              "minimo",
+              "maximo"
+            ],
+            "title": "Funcion"
+          },
+          "columna": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Columna",
+            "description": "None solo con conteo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "funcion"
+        ],
+        "title": "AgregacionPaso"
       },
       "Archivo": {
         "properties": {
@@ -1779,6 +2380,112 @@
         ],
         "title": "InfoDataset"
       },
+      "InfoPaso": {
+        "properties": {
+          "indice": {
+            "type": "integer",
+            "title": "Indice",
+            "description": "1 para el primer paso; 0 es el origen"
+          },
+          "paso": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PasoFiltrar"
+              },
+              {
+                "$ref": "#/components/schemas/PasoCambiarTipo"
+              },
+              {
+                "$ref": "#/components/schemas/PasoLimpiarNulos"
+              },
+              {
+                "$ref": "#/components/schemas/PasoRenombrar"
+              },
+              {
+                "$ref": "#/components/schemas/PasoColumnaCalculada"
+              },
+              {
+                "$ref": "#/components/schemas/PasoAgrupar"
+              },
+              {
+                "$ref": "#/components/schemas/PasoUnir"
+              }
+            ],
+            "title": "Paso",
+            "discriminator": {
+              "propertyName": "tipo",
+              "mapping": {
+                "agrupar": "#/components/schemas/PasoAgrupar",
+                "cambiar_tipo": "#/components/schemas/PasoCambiarTipo",
+                "columna_calculada": "#/components/schemas/PasoColumnaCalculada",
+                "filtrar": "#/components/schemas/PasoFiltrar",
+                "limpiar_nulos": "#/components/schemas/PasoLimpiarNulos",
+                "renombrar": "#/components/schemas/PasoRenombrar",
+                "unir": "#/components/schemas/PasoUnir"
+              }
+            }
+          },
+          "descripcion": {
+            "type": "string",
+            "title": "Descripcion",
+            "description": "Qué hace el paso, en una frase en español"
+          },
+          "filas_antes": {
+            "type": "integer",
+            "title": "Filas Antes"
+          },
+          "filas_despues": {
+            "type": "integer",
+            "title": "Filas Despues"
+          },
+          "columnas": {
+            "items": {
+              "$ref": "#/components/schemas/Columna"
+            },
+            "type": "array",
+            "title": "Columnas",
+            "description": "Columnas después del paso"
+          },
+          "columnas_agregadas": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Columnas Agregadas"
+          },
+          "columnas_quitadas": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Columnas Quitadas"
+          },
+          "nota": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nota",
+            "description": "Aviso, por ejemplo cuántos valores no se pudieron convertir"
+          }
+        },
+        "type": "object",
+        "required": [
+          "indice",
+          "paso",
+          "descripcion",
+          "filas_antes",
+          "filas_despues",
+          "columnas",
+          "columnas_agregadas",
+          "columnas_quitadas"
+        ],
+        "title": "InfoPaso"
+      },
       "Mensaje": {
         "properties": {
           "mensaje": {
@@ -1923,6 +2630,337 @@
           "filas"
         ],
         "title": "PaginaFilas"
+      },
+      "PasoAgrupar": {
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "const": "agrupar",
+            "title": "Tipo",
+            "default": "agrupar"
+          },
+          "por": {
+            "items": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Por",
+            "description": "Columnas de grupo; vacía: un resumen de toda la tabla en una sola fila"
+          },
+          "agregaciones": {
+            "items": {
+              "$ref": "#/components/schemas/AgregacionPaso"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Agregaciones"
+          }
+        },
+        "type": "object",
+        "required": [
+          "agregaciones"
+        ],
+        "title": "PasoAgrupar"
+      },
+      "PasoCambiarTipo": {
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "const": "cambiar_tipo",
+            "title": "Tipo",
+            "default": "cambiar_tipo"
+          },
+          "columna": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Columna"
+          },
+          "nuevo_tipo": {
+            "type": "string",
+            "enum": [
+              "entero",
+              "decimal",
+              "texto",
+              "fecha",
+              "booleano"
+            ],
+            "title": "Nuevo Tipo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "columna",
+          "nuevo_tipo"
+        ],
+        "title": "PasoCambiarTipo"
+      },
+      "PasoColumnaCalculada": {
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "const": "columna_calculada",
+            "title": "Tipo",
+            "default": "columna_calculada"
+          },
+          "nombre": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Nombre"
+          },
+          "izquierda": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Izquierda"
+          },
+          "operador": {
+            "type": "string",
+            "enum": [
+              "suma",
+              "resta",
+              "multiplicacion",
+              "division"
+            ],
+            "title": "Operador"
+          },
+          "derecha_columna": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Derecha Columna",
+            "description": "Una columna o un número a la derecha, no los dos"
+          },
+          "derecha_numero": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Derecha Numero"
+          }
+        },
+        "type": "object",
+        "required": [
+          "nombre",
+          "izquierda",
+          "operador"
+        ],
+        "title": "PasoColumnaCalculada"
+      },
+      "PasoFiltrar": {
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "const": "filtrar",
+            "title": "Tipo",
+            "default": "filtrar"
+          },
+          "columna": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Columna"
+          },
+          "operador": {
+            "type": "string",
+            "enum": [
+              "igual",
+              "distinto",
+              "mayor",
+              "mayor_igual",
+              "menor",
+              "menor_igual",
+              "contiene",
+              "vacio",
+              "no_vacio"
+            ],
+            "title": "Operador"
+          },
+          "valor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valor",
+            "description": "Con vacio y no_vacio no se usa. Las fechas van como texto AAAA-MM-DD"
+          }
+        },
+        "type": "object",
+        "required": [
+          "columna",
+          "operador"
+        ],
+        "title": "PasoFiltrar"
+      },
+      "PasoLimpiarNulos": {
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "const": "limpiar_nulos",
+            "title": "Tipo",
+            "default": "limpiar_nulos"
+          },
+          "columnas": {
+            "items": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Columnas",
+            "description": "Vacía: todas las columnas"
+          },
+          "accion": {
+            "type": "string",
+            "enum": [
+              "eliminar_filas",
+              "rellenar"
+            ],
+            "title": "Accion"
+          },
+          "valor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valor",
+            "description": "Solo con rellenar"
+          }
+        },
+        "type": "object",
+        "required": [
+          "accion"
+        ],
+        "title": "PasoLimpiarNulos"
+      },
+      "PasoRenombrar": {
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "const": "renombrar",
+            "title": "Tipo",
+            "default": "renombrar"
+          },
+          "columna": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Columna"
+          },
+          "nuevo_nombre": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Nuevo Nombre"
+          }
+        },
+        "type": "object",
+        "required": [
+          "columna",
+          "nuevo_nombre"
+        ],
+        "title": "PasoRenombrar"
+      },
+      "PasoUnir": {
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "const": "unir",
+            "title": "Tipo",
+            "default": "unir"
+          },
+          "archivo_id": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Archivo Id",
+            "description": "De /api/archivos"
+          },
+          "tabla": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tabla",
+            "description": "Hoja o tabla del archivo"
+          },
+          "columna_izquierda": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Columna Izquierda"
+          },
+          "columna_derecha": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Columna Derecha"
+          },
+          "tipo_union": {
+            "type": "string",
+            "enum": [
+              "interna",
+              "izquierda"
+            ],
+            "title": "Tipo Union",
+            "default": "interna"
+          }
+        },
+        "type": "object",
+        "required": [
+          "archivo_id",
+          "columna_izquierda",
+          "columna_derecha"
+        ],
+        "title": "PasoUnir"
       },
       "Perfil": {
         "properties": {
@@ -2091,6 +3129,26 @@
           "nombre"
         ],
         "title": "TablaBD"
+      },
+      "Viaje": {
+        "properties": {
+          "origen": {
+            "$ref": "#/components/schemas/InfoDataset"
+          },
+          "pasos": {
+            "items": {
+              "$ref": "#/components/schemas/InfoPaso"
+            },
+            "type": "array",
+            "title": "Pasos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "origen",
+          "pasos"
+        ],
+        "title": "Viaje"
       }
     }
   }

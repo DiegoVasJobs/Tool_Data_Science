@@ -13,8 +13,9 @@ import {
 import { Cargando, MensajeError } from './Estado.tsx'
 import { MiniHistograma } from './MiniHistograma.tsx'
 
-export function PerfilVista() {
-  const carga = useCarga('perfil', (senal) => api.perfil(senal))
+/** `paso`: paso del viaje que se perfila (sin valor, el último). */
+export function PerfilVista({ paso }: { paso?: number }) {
+  const carga = useCarga(`perfil:${paso ?? 0}`, (senal) => api.perfil(paso, senal))
   useAnunciarCuando(carga.datos !== null ? 'Perfil listo' : null)
   if (carga.error) return <MensajeError error={carga.error} alReintentar={carga.recargar} />
   if (carga.datos === null) return <Cargando texto="Calculando el perfil de las columnas…" />

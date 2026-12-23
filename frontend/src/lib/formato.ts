@@ -15,6 +15,12 @@ export function formatearEntero(n: number): string {
   return entero.format(n)
 }
 
+/** "1 fila" o "3 filas". */
+export const textoFilas = (n: number) => `${entero.format(n)} ${n === 1 ? 'fila' : 'filas'}`
+
+/** "1 columna" o "3 columnas". */
+export const textoColumnas = (n: number) => `${entero.format(n)} ${n === 1 ? 'columna' : 'columnas'}`
+
 export function formatearDecimal(n: number): string {
   return decimal.format(n)
 }

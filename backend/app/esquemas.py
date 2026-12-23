@@ -1,6 +1,6 @@
 """Contrato de la API. Los tipos del frontend se generan de aquí (npm run tipos)."""
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, SecretStr
 
@@ -174,3 +174,119 @@ class AbrirTablaBD(BaseModel):
         le=1_000_000_000,
         description="Solo con modo parte; por defecto TDS_FILAS_BD (1.000.000)",
     )
+
+
+# --- Pasos del viaje de los datos (Fase 4, ADR 0005) -------------------------------------------
+
+MAX_PASOS = 50
+OperadorFiltro = Literal[
+    "igual",
+    "distinto",
+    "mayor",
+    "mayor_igual",
+    "menor",
+    "menor_igual",
+    "contiene",
+    "vacio",
+    "no_vacio",
+]
+OperadorCalculo = Literal["suma", "resta", "multiplicacion", "division"]
+FuncionAgregada = Literal["conteo", "suma", "promedio", "minimo", "maximo"]
+NombreColumna = Annotated[str, Field(min_length=1, max_length=256)]
+
+
+class PasoFiltrar(BaseModel):
+    tipo: Literal["filtrar"] = "filtrar"
+    columna: NombreColumna
+    operador: OperadorFiltro
+    valor: Valor = Field(
+        default=None,
+        description="Con vacio y no_vacio no se usa. Las fechas van como texto AAAA-MM-DD",
+    )
+
+
+class PasoCambiarTipo(BaseModel):
+    tipo: Literal["cambiar_tipo"] = "cambiar_tipo"
+    columna: NombreColumna
+    nuevo_tipo: TipoColumna
+
+
+class PasoLimpiarNulos(BaseModel):
+    tipo: Literal["limpiar_nulos"] = "limpiar_nulos"
+    columnas: list[NombreColumna] = Field(
+        default_factory=list, max_length=1000, description="Vacía: todas las columnas"
+    )
+    accion: Literal["eliminar_filas", "rellenar"]
+    valor: Valor = Field(default=None, description="Solo con rellenar")
+
+
+class PasoRenombrar(BaseModel):
+    tipo: Literal["renombrar"] = "renombrar"
+    columna: NombreColumna
+    nuevo_nombre: NombreColumna
+
+
+class PasoColumnaCalculada(BaseModel):
+    tipo: Literal["columna_calculada"] = "columna_calculada"
+    nombre: NombreColumna
+    izquierda: NombreColumna
+    operador: OperadorCalculo
+    derecha_columna: NombreColumna | None = Field(
+        default=None, description="Una columna o un número a la derecha, no los dos"
+    )
+    derecha_numero: float | None = None
+
+
+class AgregacionPaso(BaseModel):
+    funcion: FuncionAgregada
+    columna: NombreColumna | None = Field(default=None, description="None solo con conteo")
+
+
+class PasoAgrupar(BaseModel):
+    tipo: Literal["agrupar"] = "agrupar"
+    por: list[NombreColumna] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Columnas de grupo; vacía: un resumen de toda la tabla en una sola fila",
+    )
+    agregaciones: list[AgregacionPaso] = Field(min_length=1, max_length=20)
+
+
+class PasoUnir(BaseModel):
+    tipo: Literal["unir"] = "unir"
+    archivo_id: str = Field(min_length=1, max_length=1024, description="De /api/archivos")
+    tabla: str | None = Field(default=None, max_length=256, description="Hoja o tabla del archivo")
+    columna_izquierda: NombreColumna
+    columna_derecha: NombreColumna
+    tipo_union: Literal["interna", "izquierda"] = "interna"
+
+
+Paso = Annotated[
+    PasoFiltrar
+    | PasoCambiarTipo
+    | PasoLimpiarNulos
+    | PasoRenombrar
+    | PasoColumnaCalculada
+    | PasoAgrupar
+    | PasoUnir,
+    Field(discriminator="tipo"),
+]
+
+
+class InfoPaso(BaseModel):
+    indice: int = Field(description="1 para el primer paso; 0 es el origen")
+    paso: Paso
+    descripcion: str = Field(description="Qué hace el paso, en una frase en español")
+    filas_antes: int
+    filas_despues: int
+    columnas: list[Columna] = Field(description="Columnas después del paso")
+    columnas_agregadas: list[str]
+    columnas_quitadas: list[str]
+    nota: str | None = Field(
+        default=None, description="Aviso, por ejemplo cuántos valores no se pudieron convertir"
+    )
+
+
+class Viaje(BaseModel):
+    origen: InfoDataset
+    pasos: list[InfoPaso]

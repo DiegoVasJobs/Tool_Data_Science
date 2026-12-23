@@ -94,7 +94,7 @@ def resolver(config: Config, archivo_id: str) -> Path:
             _tiene_glob(segmento)
             or ":" in segmento
             or segmento.endswith((".", " "))
-            or segmento.startswith(".")
+            or _es_oculto_o_temporal(segmento)
         ):
             raise RutaNoPermitida("La ruta del archivo no está permitida.")
 

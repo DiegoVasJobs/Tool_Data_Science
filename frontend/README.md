@@ -1,6 +1,6 @@
 # Frontend
 
-React 19 + TypeScript 5.9 + Vite 8. Una sola pantalla, sin router: lista de archivos, archivo abierto y tres pestañas (Tabla, Perfil, Gráficos). Todos los comandos se ejecutan en esta carpeta.
+React 19 + TypeScript 5.9 + Vite 8. Una sola pantalla, sin router: lista de archivos, archivo abierto y cuatro pestañas (Tabla, Perfil, Gráficos, Viaje). Todos los comandos se ejecutan en esta carpeta.
 
 ## Correr y probar
 
@@ -10,7 +10,7 @@ npm run build       # tsc -b y vite build; deja frontend/dist, que sirve el back
 npm run dev         # servidor de Vite solo para desarrollo de la interfaz
 npm run lint
 npm run typecheck
-npm test            # 143 pruebas unitarias (Vitest)
+npm test            # 210 pruebas unitarias (Vitest)
 npm run tipos       # regenera src/api/openapi.json y src/api/esquema.ts desde el contrato del backend
 npm run e2e         # Playwright; ver tests/e2e/ y los comentarios de playwright.config.ts
 ```
@@ -24,9 +24,9 @@ npm run e2e         # Playwright; ver tests/e2e/ y los comentarios de playwright
 | Carpeta | Contenido |
 |---|---|
 | `api/` | `cliente.ts` (llamadas al backend con el token del `<meta name="tds-token">`; errores como `ErrorApi`), `tipos.ts` (nombres cortos), `esquema.ts` y `openapi.json` (generados) |
-| `lib/` | Lógica pura con pruebas en `tests/unit/`: `conexion.ts` (valores por defecto, validación de puerto y de filas, filtro y etiqueta de tablas de una base), `formato.ts` (números, fechas, tamaños, etiqueta Hoja o Tabla según el formato, valores únicos aproximados), `graficos.ts` (combinaciones válidas según el tipo de columna), `opcionesGrafico.ts` (opciones de ECharts), `paleta.ts` (colores de los gráficos) |
-| `hooks/` | `useCarga` (cargar datos con estados de carga y error, descartando respuestas viejas), `usePaleta` (colores según modo claro u oscuro), `useAnchoVentana` (etiquetas del eje inclinadas en pantallas angostas), `useAnunciar` (anuncios para lectores de pantalla en una sola región viva, con 400 ms de espera para anunciar solo el último) |
-| `componentes/` | `PanelArchivos`, `Pestanas`, `TablaDatos`, `PerfilVista`, `GraficosVista`, `PanelBasesDatos` (sección «Bases de datos»: conexiones guardadas, formulario, borrar y plegar), `FormularioConexion` (motor, servidor, puerto, base, usuario y contraseña; «Probar» sin guardar), `TablasConexion` (tablas y vistas de una conexión con filtro y modo «Toda la tabla» o «Una parte de N filas»), `MiniHistograma`, `LienzoEcharts`, `Estado` |
+| `lib/` | Lógica pura con pruebas en `tests/unit/`: `conexion.ts` (valores por defecto, validación de puerto y de filas, filtro y etiqueta de tablas de una base), `formato.ts` (números, fechas, tamaños, etiqueta Hoja o Tabla según el formato, valores únicos aproximados), `graficos.ts` (combinaciones válidas según el tipo de columna), `opcionesGrafico.ts` (opciones de ECharts), `paleta.ts` (colores de los gráficos), `viaje.ts` (nodos y arcos del diagrama, filas descartadas, datos del Sankey, textos del paso elegido), `pasos.ts` (borrador del formulario «Agregar paso», validación en una frase y armado del cuerpo que espera el servidor) |
+| `hooks/` | `useCarga` (cargar datos con estados de carga y error, descartando respuestas viejas), `usePaleta` (colores según modo claro u oscuro), `useAnchoVentana` (etiquetas del eje inclinadas en pantallas angostas), `useViaje` (pasos del archivo abierto: agregar, deshacer y quitar todos; pide el viaje de nuevo al abrir otro archivo), `useAnunciar` (anuncios para lectores de pantalla en una sola región viva, con 400 ms de espera para anunciar solo el último) |
+| `componentes/` | `PanelArchivos`, `Pestanas`, `TablaDatos`, `PerfilVista`, `GraficosVista`, `PanelBasesDatos` (sección «Bases de datos»: conexiones guardadas, formulario, borrar y plegar), `FormularioConexion` (motor, servidor, puerto, base, usuario y contraseña; «Probar» sin guardar), `TablasConexion` (tablas y vistas de una conexión con filtro y modo «Toda la tabla» o «Una parte de N filas»), `ViajeVista` (pestaña «Viaje»: acciones, lista de pasos, detalle del paso elegido y Sankey), `DiagramaViaje` (diagrama con React Flow, cargado bajo demanda), `FormularioPaso` (un formulario por tipo de paso), `SankeyFilas` (gráfico de flujo de ECharts o tabla equivalente), `MiniHistograma`, `LienzoEcharts`, `Estado` |
 | `index.css` | Estilos y variables de color (claro y oscuro, según el sistema) |
 
 Los datos de prueba están en `tests/fixtures/` (ficticios; los genera `../scripts/generar_ejemplos.py`): CSV, Excel, `mini.json`, `mini.sqlite`, `mini.feather` y `ancho_300.csv` (300 columnas).
@@ -35,6 +35,10 @@ Los datos de prueba están en `tests/fixtures/` (ficticios; los genera `../scrip
 
 - **Bases de datos:** `App` carga la lista de archivos y la de conexiones y muestra el panel de bases y el texto inicial cuando llegaron las dos; si no, el orden de llegada movía el panel (CLS de 0,04 a 0,05, límite 0,02). La contraseña solo se envía al guardar o probar y nunca se muestra. El estado `Abierto` distingue origen archivo o base de datos.
 
+- **Viaje de los datos:** `App` guarda el paso elegido (0 es el origen) y lo manda a Tabla, Perfil y Gráficos como `paso`; esas vistas se remontan (`key`) al cambiarlo. Tras agregar, deshacer o quitar pasos se vuelve a mostrar el último. Sin el viaje cargado no se envía `paso` y el servidor usa el último.
+- **Diagrama:** React Flow 13.1.0 (MIT) solo muestra: nada se arrastra ni se conecta. Tocar un nodo elige el paso. Está oculto para los lectores de pantalla (`aria-hidden`) y no entra en el orden de Tab: la lista de pasos (botones con `aria-pressed`) dice lo mismo y se usa con teclado. Se carga bajo demanda y oculta su marca de atribución con `proOptions.hideAttribution` (permitido por la licencia MIT; el crédito está en el README raíz).
+- **Dependencias del diagrama:** `zustand` (de `@xyflow/react`) se fija en 5.1.0 con `overrides` en `package.json`, porque la 5.1.1 tenía un día de publicada. `vite.config.ts` calla solo el aviso de empaquetado por la directiva `"use no memo"` de `react-compiler-runtime` (dependencia de `@xyflow/react`).
+- **Sankey:** filas que entran, siguen y se descartan por paso, con ECharts; «Ver como tabla» da lo mismo en una tabla. Agrupar no cuenta como descarte.
 - **Sin librerías de estado ni de estilos**: hooks de React y CSS propio con variables.
 - **Orden y páginas en el servidor**: la tabla (TanStack Table con `manualSorting`) muestra solo la página recibida: 100 filas, o 25 si el archivo tiene más de 100 columnas (con 300 columnas × 100 filas el dibujo tardaba unos 280 ms). No hay virtualización porque nunca hay más de 500 filas en pantalla.
 - **Hoja o tabla**: el selector del panel de archivos aparece para Excel (hoja), SQLite y DuckDB (tabla) y llama a `/api/archivos/tablas`.

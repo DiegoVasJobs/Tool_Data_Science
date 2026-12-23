@@ -44,6 +44,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/archivos/columnas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Columnas
+         * @description Columnas de un archivo (y su hoja o tabla), sin abrirlo; para elegir con qué unir.
+         */
+        get: operations["columnas_api_archivos_columnas_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dataset": {
         parameters: {
             query?: never;
@@ -232,6 +252,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/pasos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Viaje
+         * @description El origen y cada paso, con filas y columnas antes y después.
+         */
+        get: operations["viaje_api_pasos_get"];
+        put?: never;
+        /**
+         * Agregar
+         * @description Agrega un paso al final y devuelve el viaje.
+         */
+        post: operations["agregar_api_pasos_post"];
+        /**
+         * Quitar Todos
+         * @description Quita todos los pasos; queda el origen.
+         */
+        delete: operations["quitar_todos_api_pasos_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pasos/ultimo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Deshacer
+         * @description Quita el último paso (deshacer).
+         */
+        delete: operations["deshacer_api_pasos_ultimo_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -266,6 +334,19 @@ export interface components {
              * @description Solo con modo parte; por defecto TDS_FILAS_BD (1.000.000)
              */
             filas?: number | null;
+        };
+        /** AgregacionPaso */
+        AgregacionPaso: {
+            /**
+             * Funcion
+             * @enum {string}
+             */
+            funcion: "conteo" | "suma" | "promedio" | "minimo" | "maximo";
+            /**
+             * Columna
+             * @description None solo con conteo
+             */
+            columna?: string | null;
         };
         /** Archivo */
         Archivo: {
@@ -405,6 +486,39 @@ export interface components {
              */
             nota?: string | null;
         };
+        /** InfoPaso */
+        InfoPaso: {
+            /**
+             * Indice
+             * @description 1 para el primer paso; 0 es el origen
+             */
+            indice: number;
+            /** Paso */
+            paso: components["schemas"]["PasoFiltrar"] | components["schemas"]["PasoCambiarTipo"] | components["schemas"]["PasoLimpiarNulos"] | components["schemas"]["PasoRenombrar"] | components["schemas"]["PasoColumnaCalculada"] | components["schemas"]["PasoAgrupar"] | components["schemas"]["PasoUnir"];
+            /**
+             * Descripcion
+             * @description Qué hace el paso, en una frase en español
+             */
+            descripcion: string;
+            /** Filas Antes */
+            filas_antes: number;
+            /** Filas Despues */
+            filas_despues: number;
+            /**
+             * Columnas
+             * @description Columnas después del paso
+             */
+            columnas: components["schemas"]["Columna"][];
+            /** Columnas Agregadas */
+            columnas_agregadas: string[];
+            /** Columnas Quitadas */
+            columnas_quitadas: string[];
+            /**
+             * Nota
+             * @description Aviso, por ejemplo cuántos valores no se pudieron convertir
+             */
+            nota?: string | null;
+        };
         /** Mensaje */
         Mensaje: {
             /** Mensaje */
@@ -456,6 +570,143 @@ export interface components {
                 [key: string]: string | number | boolean | null;
             }[];
         };
+        /** PasoAgrupar */
+        PasoAgrupar: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tipo: "agrupar";
+            /**
+             * Por
+             * @description Columnas de grupo; vacía: un resumen de toda la tabla en una sola fila
+             */
+            por?: string[];
+            /** Agregaciones */
+            agregaciones: components["schemas"]["AgregacionPaso"][];
+        };
+        /** PasoCambiarTipo */
+        PasoCambiarTipo: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tipo: "cambiar_tipo";
+            /** Columna */
+            columna: string;
+            /**
+             * Nuevo Tipo
+             * @enum {string}
+             */
+            nuevo_tipo: "entero" | "decimal" | "texto" | "fecha" | "booleano";
+        };
+        /** PasoColumnaCalculada */
+        PasoColumnaCalculada: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tipo: "columna_calculada";
+            /** Nombre */
+            nombre: string;
+            /** Izquierda */
+            izquierda: string;
+            /**
+             * Operador
+             * @enum {string}
+             */
+            operador: "suma" | "resta" | "multiplicacion" | "division";
+            /**
+             * Derecha Columna
+             * @description Una columna o un número a la derecha, no los dos
+             */
+            derecha_columna?: string | null;
+            /** Derecha Numero */
+            derecha_numero?: number | null;
+        };
+        /** PasoFiltrar */
+        PasoFiltrar: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tipo: "filtrar";
+            /** Columna */
+            columna: string;
+            /**
+             * Operador
+             * @enum {string}
+             */
+            operador: "igual" | "distinto" | "mayor" | "mayor_igual" | "menor" | "menor_igual" | "contiene" | "vacio" | "no_vacio";
+            /**
+             * Valor
+             * @description Con vacio y no_vacio no se usa. Las fechas van como texto AAAA-MM-DD
+             */
+            valor?: string | number | boolean | null;
+        };
+        /** PasoLimpiarNulos */
+        PasoLimpiarNulos: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tipo: "limpiar_nulos";
+            /**
+             * Columnas
+             * @description Vacía: todas las columnas
+             */
+            columnas?: string[];
+            /**
+             * Accion
+             * @enum {string}
+             */
+            accion: "eliminar_filas" | "rellenar";
+            /**
+             * Valor
+             * @description Solo con rellenar
+             */
+            valor?: string | number | boolean | null;
+        };
+        /** PasoRenombrar */
+        PasoRenombrar: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tipo: "renombrar";
+            /** Columna */
+            columna: string;
+            /** Nuevo Nombre */
+            nuevo_nombre: string;
+        };
+        /** PasoUnir */
+        PasoUnir: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tipo: "unir";
+            /**
+             * Archivo Id
+             * @description De /api/archivos
+             */
+            archivo_id: string;
+            /**
+             * Tabla
+             * @description Hoja o tabla del archivo
+             */
+            tabla?: string | null;
+            /** Columna Izquierda */
+            columna_izquierda: string;
+            /** Columna Derecha */
+            columna_derecha: string;
+            /**
+             * Tipo Union
+             * @default interna
+             * @enum {string}
+             */
+            tipo_union: "interna" | "izquierda";
+        };
         /** Perfil */
         Perfil: {
             /** Filas */
@@ -506,6 +757,12 @@ export interface components {
             esquema: string;
             /** Nombre */
             nombre: string;
+        };
+        /** Viaje */
+        Viaje: {
+            origen: components["schemas"]["InfoDataset"];
+            /** Pasos */
+            pasos: components["schemas"]["InfoPaso"][];
         };
     };
     responses: never;
@@ -579,6 +836,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorRespuesta"];
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
         };
     };
     tablas_api_archivos_tablas_get: {
@@ -639,6 +905,92 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+        };
+    };
+    columnas_api_archivos_columnas_get: {
+        parameters: {
+            query: {
+                id: string;
+                tabla?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Columna"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -903,6 +1255,8 @@ export interface operations {
                 cantidad?: number;
                 orden?: string | null;
                 direccion?: "asc" | "desc";
+                /** @description Paso del viaje: 0 es el origen; por defecto, el último */
+                paso?: number | null;
             };
             header?: never;
             path?: never;
@@ -977,7 +1331,10 @@ export interface operations {
     };
     perfil_api_dataset_perfil_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Paso del viaje: 0 es el origen; por defecto, el último */
+                paso?: number | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1056,6 +1413,8 @@ export interface operations {
                 x: string;
                 y?: string | null;
                 agregacion?: "conteo" | "suma" | "promedio";
+                /** @description Paso del viaje: 0 es el origen; por defecto, el último */
+                paso?: number | null;
             };
             header?: never;
             path?: never;
@@ -1544,6 +1903,306 @@ export interface operations {
             };
             /** @description Bad Gateway */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+        };
+    };
+    viaje_api_pasos_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Viaje"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+        };
+    };
+    agregar_api_pasos_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasoFiltrar"] | components["schemas"]["PasoCambiarTipo"] | components["schemas"]["PasoLimpiarNulos"] | components["schemas"]["PasoRenombrar"] | components["schemas"]["PasoColumnaCalculada"] | components["schemas"]["PasoAgrupar"] | components["schemas"]["PasoUnir"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Viaje"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+        };
+    };
+    quitar_todos_api_pasos_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Viaje"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+        };
+    };
+    deshacer_api_pasos_ultimo_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Viaje"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

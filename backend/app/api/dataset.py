@@ -5,6 +5,7 @@ from fastapi import APIRouter, Query, Request
 from app.conectores import archivos
 from app.esquemas import (
     MAX_CANTIDAD_FILAS,
+    MAX_PASOS,
     AbrirDataset,
     AbrirTablaBD,
     Agregacion,
@@ -21,6 +22,12 @@ from app.servicios.dataset import GestorDataset
 
 router = APIRouter(prefix="/api/dataset", tags=["dataset"])
 ERRORES = respuestas_error(400, 401, 403, 404, 409, 422)
+PASO = Query(
+    default=None,
+    ge=0,
+    le=MAX_PASOS,
+    description="Paso del viaje: 0 es el origen; por defecto, el último",
+)
 ERRORES_BD = respuestas_error(400, 401, 403, 404, 409, 422, 429, 502)
 
 
@@ -57,15 +64,16 @@ def filas(
     cantidad: int = Query(default=100, ge=1, le=MAX_CANTIDAD_FILAS),
     orden: str | None = Query(default=None, max_length=256),
     direccion: Direccion = "asc",
+    paso: int | None = PASO,
 ) -> PaginaFilas:
     """Una página de filas, opcionalmente ordenada por una columna."""
-    return _gestor(request).filas(desde, cantidad, orden, direccion)
+    return _gestor(request).filas(desde, cantidad, orden, direccion, paso)
 
 
 @router.get("/perfil", response_model=Perfil, responses=ERRORES)
-def perfil(request: Request) -> Perfil:
+def perfil(request: Request, paso: int | None = PASO) -> Perfil:
     """Perfil de todas las columnas."""
-    return _gestor(request).perfil()
+    return _gestor(request).perfil(paso)
 
 
 @router.get("/grafico", response_model=Grafico, responses=ERRORES)
@@ -75,6 +83,7 @@ def grafico(
     x: str = Query(min_length=1, max_length=256),
     y: str | None = Query(default=None, max_length=256),
     agregacion: Agregacion = "conteo",
+    paso: int | None = PASO,
 ) -> Grafico:
     """Datos ya agregados para un gráfico."""
-    return _gestor(request).grafico(tipo, x, y, agregacion)
+    return _gestor(request).grafico(tipo, x, y, agregacion, paso)

@@ -11,6 +11,11 @@ PUERTO = 8765
 MAX_EXCEL_DESCOMPRIMIDO = 2 * 1024**3  # 2 GB
 FILAS_BD = 1_000_000  # filas que se copian de una tabla de una base con "Una parte"
 SEGUNDOS_CONSULTA_BD = 3600  # tiempo máximo de la consulta que copia una tabla
+SEGUNDOS_PASO = 60  # tiempo máximo para crear un paso del viaje (y copiar el archivo de una unión)
+SEGUNDOS_CONSULTA = 60  # tiempo máximo de una consulta de lectura (filas, perfil, gráfico)
+SEGUNDOS_COLUMNAS = 15  # tiempo máximo de leer las columnas de un archivo sin abrirlo
+MAX_FILAS_UNION = 50_000_000  # filas máximas del resultado de una unión
+MAX_FILAS_ARCHIVO_UNION = 10_000_000  # filas máximas del archivo que se une
 
 
 @dataclass(frozen=True)
@@ -32,6 +37,13 @@ class Config:
     # Bases de datos en servidores: filas por defecto de "Una parte" y tiempo máximo de consulta.
     filas_bd: int = FILAS_BD
     segundos_consulta_bd: int = SEGUNDOS_CONSULTA_BD
+    # Pasos del viaje: tiempo máximo al crear un paso y topes de filas de una unión.
+    segundos_paso: int = SEGUNDOS_PASO
+    max_filas_union: int = MAX_FILAS_UNION
+    # Tiempo máximo de una consulta de lectura de un paso y de leer las columnas de un archivo.
+    segundos_consulta: int = SEGUNDOS_CONSULTA
+    segundos_columnas: int = SEGUNDOS_COLUMNAS
+    max_filas_archivo_union: int = MAX_FILAS_ARCHIVO_UNION
 
     @property
     def archivo_conexiones(self) -> Path:
@@ -89,4 +101,9 @@ def cargar_config(carpeta_datos: Path | None = None, puerto: int = PUERTO) -> Co
         max_excel_descomprimido=_entero_env("TDS_MAX_EXCEL_DESCOMPRIMIDO", MAX_EXCEL_DESCOMPRIMIDO),
         filas_bd=_entero_env("TDS_FILAS_BD", FILAS_BD),
         segundos_consulta_bd=_entero_env("TDS_SEGUNDOS_CONSULTA_BD", SEGUNDOS_CONSULTA_BD),
+        segundos_paso=_entero_env("TDS_SEGUNDOS_PASO", SEGUNDOS_PASO),
+        segundos_consulta=_entero_env("TDS_SEGUNDOS_CONSULTA", SEGUNDOS_CONSULTA),
+        segundos_columnas=_entero_env("TDS_SEGUNDOS_COLUMNAS", SEGUNDOS_COLUMNAS),
+        max_filas_union=_entero_env("TDS_MAX_FILAS_UNION", MAX_FILAS_UNION),
+        max_filas_archivo_union=_entero_env("TDS_MAX_FILAS_ARCHIVO_UNION", MAX_FILAS_ARCHIVO_UNION),
     )

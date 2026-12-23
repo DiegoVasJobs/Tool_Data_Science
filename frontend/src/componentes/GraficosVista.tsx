@@ -27,7 +27,8 @@ const LienzoEcharts = lazy(cargarLienzo)
 
 const MAX_FILAS_TABLA = 500
 
-export function GraficosVista({ info }: { info: InfoArchivo }) {
+/** `info` describe el paso mostrado (sus columnas); `paso` es el que se pide al servidor (sin valor, el último). */
+export function GraficosVista({ info, paso }: { info: InfoArchivo; paso?: number }) {
   const [controles, setControles] = useState<Controles>(() =>
     normalizarControles(
       {
@@ -52,13 +53,14 @@ export function GraficosVista({ info }: { info: InfoArchivo }) {
   const valido = falta === null && esValido(controles, info.columnas)
   const usaAgregacion = usaYOpcional(controles.tipo)
 
-  const carga = useCarga(valido ? JSON.stringify(controles) : null, (senal) =>
+  const carga = useCarga(valido ? `${paso ?? 0}:${JSON.stringify(controles)}` : null, (senal) =>
     api.grafico(
       {
         tipo: controles.tipo,
         x: controles.x,
         y: controles.y || undefined,
         agregacion: usaAgregacion ? controles.agregacion : undefined,
+        paso,
       },
       senal,
     ),
@@ -223,9 +225,9 @@ function TablaPuntos({ grafico, tipoX }: { grafico: Grafico; tipoX: TipoColumna 
           <tbody>
             {visibles.map(([x, y], i) => (
               <tr key={i}>
-                <td className={tipoX === 'texto' || tipoX === 'fecha' ? undefined : 'num'}>
+                <th scope="row" className={tipoX === 'texto' || tipoX === 'fecha' ? undefined : 'num'}>
                   {formatearCelda(x, grafico.tipo === 'histograma' ? 'decimal' : tipoX) ?? '(vacío)'}
-                </td>
+                </th>
                 <td className="num">{formatearCelda(y, tipoY) ?? '—'}</td>
               </tr>
             ))}
