@@ -431,6 +431,16 @@
               }
             }
           },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
           "502": {
             "description": "Bad Gateway",
             "content": {
@@ -879,6 +889,16 @@
               }
             }
           },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
           "502": {
             "description": "Bad Gateway",
             "content": {
@@ -961,6 +981,16 @@
           },
           "422": {
             "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
             "content": {
               "application/json": {
                 "schema": {
@@ -1061,6 +1091,16 @@
               }
             }
           },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            }
+          },
           "502": {
             "description": "Bad Gateway",
             "content": {
@@ -1148,6 +1188,16 @@
               }
             },
             "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            },
+            "description": "Too Many Requests"
           },
           "502": {
             "content": {
@@ -1247,6 +1297,16 @@
               }
             },
             "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorRespuesta"
+                }
+              }
+            },
+            "description": "Too Many Requests"
           },
           "502": {
             "content": {
@@ -1451,6 +1511,15 @@
             "type": "string",
             "title": "Usuario"
           },
+          "cifrado": {
+            "type": "string",
+            "enum": [
+              "verificado",
+              "sin_verificar",
+              "sin_cifrado"
+            ],
+            "title": "Cifrado"
+          },
           "tiene_contrasena": {
             "type": "boolean",
             "title": "Tiene Contrasena"
@@ -1465,6 +1534,7 @@
           "puerto",
           "base",
           "usuario",
+          "cifrado",
           "tiene_contrasena"
         ],
         "title": "Conexion",
@@ -1714,6 +1784,18 @@
           "mensaje": {
             "type": "string",
             "title": "Mensaje"
+          },
+          "aviso": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aviso",
+            "description": "Advertencia para mostrar aparte, por ejemplo que el usuario puede escribir"
           }
         },
         "type": "object",
@@ -1744,6 +1826,7 @@
             "type": "string",
             "maxLength": 253,
             "minLength": 1,
+            "pattern": "^[A-Za-z0-9:][A-Za-z0-9.\\-:]*$",
             "title": "Servidor"
           },
           "puerto": {
@@ -1763,6 +1846,16 @@
             "maxLength": 128,
             "minLength": 1,
             "title": "Usuario"
+          },
+          "cifrado": {
+            "type": "string",
+            "enum": [
+              "verificado",
+              "sin_verificar",
+              "sin_cifrado"
+            ],
+            "title": "Cifrado",
+            "default": "verificado"
           },
           "contrasena": {
             "anyOf": [

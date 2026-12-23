@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
+from app.conectores import bd
 from app.config import Config
 from app.esquemas import Conexion
 from app.main import crear_app
@@ -141,14 +142,53 @@ def test_campos_invalidos_dan_422(cliente: TestClient, cambio: dict[str, Any]) -
     assert cliente.get("/api/conexiones").json() == []
 
 
-def test_un_error_422_no_repite_la_contrasena(cliente: TestClient) -> None:
-    respuesta = cliente.post("/api/conexiones", json={**CUERPO, "puerto": 0})
-    assert respuesta.status_code == 422 and CLAVE not in respuesta.text
+def _cuerpo_sin(campo: str) -> dict[str, Any]:
+    return {k: v for k, v in CUERPO.items() if k != campo}
+
+
+@pytest.mark.parametrize(
+    ("cuerpo", "campo"),
+    [
+        (_cuerpo_sin("servidor"), "servidor"),  # campo faltante
+        ({**CUERPO, "contrasena": CLAVE * 60}, "contrasena"),  # más de 1024 caracteres
+        ({**CUERPO, "puerto": 0}, "puerto"),  # puerto inválido
+        ({**CUERPO, "servidor": f"{CLAVE} /x"}, "servidor"),  # patrón de servidor
+        ({**CUERPO, "puerto": CLAVE}, "puerto"),  # tipo equivocado con texto reconocible
+    ],
+)
+@pytest.mark.parametrize("ruta", ["/api/conexiones", "/api/conexiones/probar"])
+def test_un_error_422_no_repite_la_contrasena_ni_ningun_valor_enviado(
+    cliente: TestClient,
+    caplog: pytest.LogCaptureFixture,
+    ruta: str,
+    cuerpo: dict[str, Any],
+    campo: str,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    respuesta = cliente.post(ruta, json=cuerpo)
+    assert respuesta.status_code == 422
+    assert set(respuesta.json()) == {"detalle"}  # sin `input`, `ctx` ni `loc`
+    assert f"«{campo}»" in respuesta.json()["detalle"]
+    for texto in (respuesta.text, caplog.text):
+        assert CLAVE not in texto and CLAVE[:12] not in texto
+    # Una contraseña reconocible no debe aparecer ni siquiera dentro de otra prueba de campo.
+    assert "lector_ficticio" not in respuesta.text
+
+
+def test_un_cuerpo_que_no_es_un_objeto_da_422_con_frase_fija(cliente: TestClient) -> None:
+    respuesta = cliente.post(
+        "/api/conexiones", content=b"[1, 2", headers={"Content-Type": "application/json"}
+    )
+    assert respuesta.status_code == 422
+    assert set(respuesta.json()) == {"detalle"} and "[1, 2" not in respuesta.text
 
 
 def test_probar_correcta_no_guarda_nada(cliente: TestClient, config: Config) -> None:
     respuesta = cliente.post("/api/conexiones/probar", json=CUERPO)
-    assert respuesta.status_code == 200 and respuesta.json() == {"mensaje": "Conexión correcta."}
+    assert respuesta.status_code == 200 and respuesta.json() == {
+        "mensaje": "Conexión correcta.",
+        "aviso": None,
+    }
     assert cliente.get("/api/conexiones").json() == []
     assert not config.archivo_conexiones.exists()
 
@@ -335,3 +375,126 @@ def test_las_rutas_exigen_token_y_origen(cliente: TestClient, config: Config) ->
     sin_origen = {"X-TDS-Token": config.token}
     with TestClient(crear_app(config), base_url=base, headers=sin_origen) as c:
         assert c.post("/api/conexiones/probar", json=CUERPO).status_code == 403
+
+
+# --- cifrado, avisos y errores de la copia -----------------------------------------------------
+
+
+def test_la_conexion_guardada_devuelve_el_cifrado_y_por_defecto_es_verificado(
+    cliente: TestClient,
+) -> None:
+    assert crear(cliente)["cifrado"] == "verificado"
+    assert crear(cliente, cifrado="sin_verificar")["cifrado"] == "sin_verificar"
+    assert {c["cifrado"] for c in cliente.get("/api/conexiones").json()} == {
+        "verificado",
+        "sin_verificar",
+    }
+
+
+def test_sql_server_remoto_verificado_da_400_con_una_frase(cliente: TestClient) -> None:
+    cuerpo = {**CUERPO, "motor": "sqlserver", "servidor": "db.ejemplo.test"}
+    for ruta in ("/api/conexiones", "/api/conexiones/probar"):
+        respuesta = cliente.post(ruta, json=cuerpo)
+        assert respuesta.status_code == 400
+        assert "Cifrado sin verificar el certificado" in respuesta.json()["detalle"]
+    assert cliente.get("/api/conexiones").json() == []
+
+
+def test_con_el_cupo_lleno_la_api_responde_429(cliente: TestClient, config: Config) -> None:
+    gestor: GestorConexiones = cliente.app.state.conexiones  # type: ignore[attr-defined]
+    tomados = 0
+    while gestor._cupo.acquire(blocking=False):
+        tomados += 1
+    try:
+        respuesta = cliente.post("/api/conexiones/probar", json=CUERPO)
+    finally:
+        for _ in range(tomados):
+            gestor._cupo.release()
+    assert respuesta.status_code == 429
+    assert respuesta.json() == {"detalle": "Hay otras conexiones en prueba; espere un momento."}
+    assert cliente.post("/api/conexiones/probar", json=CUERPO).status_code == 200
+
+
+def test_el_aviso_de_escritura_llega_en_probar_y_en_la_nota_al_abrir(
+    cliente: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bd, "probar", lambda motor: True)
+    monkeypatch.setattr(bd, "_puede_escribir", lambda conexion: True)
+    probada = cliente.post("/api/conexiones/probar", json=CUERPO).json()
+    assert probada["aviso"] == bd.AVISO_PUEDE_ESCRIBIR
+    c = crear(cliente)
+    info = abrir(cliente, c["id"], "pedidos", modo="parte", filas=3).json()
+    assert info["nota"] == (
+        "Se cargaron las primeras 3 filas; la tabla tiene más. " + bd.AVISO_PUEDE_ESCRIBIR
+    )
+
+
+def test_sin_permiso_de_escritura_no_hay_aviso(cliente: TestClient) -> None:
+    assert cliente.post("/api/conexiones/probar", json=CUERPO).json()["aviso"] is None
+    c = crear(cliente)
+    assert abrir(cliente, c["id"], "pedidos", modo="completa").json()["nota"] is None
+
+
+def test_la_nota_lista_las_columnas_renombradas(
+    cliente: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy.engine import reflection
+    from sqlalchemy.sql import sqltypes
+
+    monkeypatch.setattr(
+        reflection.Inspector,
+        "get_columns",
+        lambda *_, **__: [
+            {"name": "id", "type": sqltypes.Integer()},
+            {"name": "ID", "type": sqltypes.Integer()},
+        ],
+    )
+    c = crear(cliente)
+    info = abrir(cliente, c["id"], "pedidos", modo="completa").json()
+    assert [col["nombre"] for col in info["columnas"]] == ["id", "ID_1"]
+    assert info["nota"] == (
+        "Se renombraron columnas que solo se distinguían por mayúsculas: «ID» pasó a «ID_1»."
+    )
+
+
+def test_una_copia_que_falla_a_mitad_no_deja_nada_abierto_y_cierra_lo_anterior(
+    cliente: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ruta = tmp_path / "mala.sqlite"
+    sqlite_con(
+        ruta,
+        ["CREATE TABLE t (n INTEGER)"],
+        [("INSERT INTO t VALUES (?)", (i if i != 25 else "no es número",)) for i in range(30)],
+    )
+    monkeypatch.setattr(bd, "FILAS_POR_LOTE", 7)  # los lotes 1 a 3 se copian y el 4.º falla
+    c = crear(cliente)
+    cliente.app.state.conexiones.crear_motor = lambda *_: motor_sqlite(ruta)  # type: ignore[attr-defined]
+    # Hay un archivo abierto antes de la copia que falla.
+    previo = abrir(cliente, c["id"], "t", modo="parte", filas=5)
+    assert previo.status_code == 200 and cliente.get("/api/dataset").status_code == 200
+    respuesta = abrir(cliente, c["id"], "t", modo="completa")
+    assert respuesta.status_code == 422
+    assert "no coincide con el tipo" in respuesta.json()["detalle"]
+    assert "no es número" not in respuesta.text
+    # Ni el anterior ni uno parcial: no hay ningún archivo abierto.
+    assert cliente.get("/api/dataset").status_code == 409
+    assert cliente.get("/api/dataset/filas").status_code == 409
+
+
+def test_un_tiempo_agotado_al_copiar_da_el_mensaje_propio_con_los_segundos(
+    config: Config, cliente: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import psycopg.errors
+    from sqlalchemy.exc import OperationalError
+
+    def agotada(*_: object, **__: object) -> object:
+        raise OperationalError("x", {}, psycopg.errors.QueryCanceled("statement timeout"))
+
+    monkeypatch.setattr(bd, "_a_arrow_o_none", agotada)
+    c = crear(cliente)
+    respuesta = abrir(cliente, c["id"], "pedidos", modo="completa")
+    assert respuesta.status_code == 502
+    assert respuesta.json()["detalle"] == (
+        f"La lectura de la tabla superó el tiempo máximo ({config.segundos_consulta_bd} segundos). "
+        "Pruebe con una parte de la tabla o aumente TDS_SEGUNDOS_CONSULTA_BD."
+    )

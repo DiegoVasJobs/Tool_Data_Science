@@ -73,7 +73,11 @@ export default defineConfig({
     timeout: 120_000,
     reuseExistingServer: !process.env.CI,
     // Almacén de credenciales en memoria solo para este servidor (ver backend/tests/keyring_e2e.py).
-    env: { PYTHON_KEYRING_BACKEND: 'tests.keyring_e2e.KeyringMemoria' },
+    // El servidor solo obedece a PYTHON_KEYRING_BACKEND si TDS_PERMITIR_KEYRING_PRUEBAS vale 1.
+    env: {
+      PYTHON_KEYRING_BACKEND: 'tests.keyring_e2e.KeyringMemoria',
+      TDS_PERMITIR_KEYRING_PRUEBAS: '1',
+    },
     stdout: 'pipe',
     stderr: 'pipe',
   },

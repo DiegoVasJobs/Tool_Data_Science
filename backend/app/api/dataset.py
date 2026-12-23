@@ -21,7 +21,7 @@ from app.servicios.dataset import GestorDataset
 
 router = APIRouter(prefix="/api/dataset", tags=["dataset"])
 ERRORES = respuestas_error(400, 401, 403, 404, 409, 422)
-ERRORES_BD = respuestas_error(400, 401, 403, 404, 409, 422, 502)
+ERRORES_BD = respuestas_error(400, 401, 403, 404, 409, 422, 429, 502)
 
 
 def _gestor(request: Request) -> GestorDataset:

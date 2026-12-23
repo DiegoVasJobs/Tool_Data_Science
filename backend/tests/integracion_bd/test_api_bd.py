@@ -12,13 +12,13 @@ from app.config import Config
 from app.esquemas import Conexion
 from tests.integracion_bd.semillas import (
     COLUMNA_BINARIA,
-    ESQUEMAS_SISTEMA,
     FILAS_PEDIDOS,
     FILAS_RARA,
     NOMBRE_RARO,
     VACIA,
     VISTA,
     Entorno,
+    esquemas_sistema,
     generar_pedidos,
 )
 
@@ -42,6 +42,8 @@ def test_probar_una_conexion_correcta_responde_con_un_mensaje(
     assert respuesta.status_code == 200, respuesta.text
     assert respuesta.json()["mensaje"]
     assert entorno.contrasena not in respuesta.text
+    if entorno.motor != "sqlserver":  # el aviso de escritura solo existe en SQL Server (S-6)
+        assert respuesta.json()["aviso"] is None
 
 
 def test_contrasena_incorrecta_da_502_con_una_frase_sin_la_contrasena(
@@ -86,7 +88,7 @@ def test_las_tablas_incluyen_pedidos_la_vista_y_la_tabla_rara_sin_esquemas_del_s
     pares = {(t["esquema"], t["nombre"]) for t in tablas}
     for nombre in ("pedidos", VISTA, NOMBRE_RARO, VACIA):
         assert (entorno.esquema, nombre) in pares
-    assert not {t["esquema"] for t in tablas} & ESQUEMAS_SISTEMA
+    assert not {t["esquema"] for t in tablas} & esquemas_sistema(entorno.motor)
 
 
 def test_abrir_una_parte_carga_las_filas_pedidas_y_avisa_que_hay_mas(
@@ -226,6 +228,7 @@ def test_la_conexion_de_solo_lectura_no_deja_escribir(entorno: Entorno, config_b
         puerto=entorno.destino.puerto,
         base=entorno.destino.base,
         usuario=entorno.destino.usuario,
+        cifrado="verificado",
         tiene_contrasena=True,
     )
     motor_ro = crear_motor(conexion, entorno.contrasena, config_bd)

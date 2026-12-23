@@ -80,7 +80,7 @@ test.describe('precarga de ECharts', () => {
 test.describe('región viva', () => {
   test('anuncia el fin de las cargas de tabla, perfil y gráfico', async ({ page }) => {
     await abrirArchivo(page, 'ventas_mini.csv')
-    const region = page.getByRole('status')
+    const region = page.locator('.aplicacion > [role="status"]')
     await expect(region).toHaveText('Se abrió ventas_mini.csv: 200 filas')
 
     await page.getByRole('button', { name: 'Siguiente' }).click()
@@ -106,7 +106,7 @@ test.describe('región viva', () => {
   test('al recorrer opciones seguidas solo se anuncia la última', async ({ page }) => {
     await abrirArchivo(page, 'ventas_mini.csv')
     await page.getByRole('tab', { name: 'Gráficos' }).click()
-    const region = page.getByRole('status')
+    const region = page.locator('.aplicacion > [role="status"]')
     await expect(region).toHaveText('Gráfico listo: barras de region')
 
     const textos: string[] = []

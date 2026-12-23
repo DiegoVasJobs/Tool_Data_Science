@@ -40,6 +40,12 @@ class ConexionFallida(ErrorUsuario):
     estado = 502
 
 
+class Ocupado(ErrorUsuario):
+    """Hay demasiadas operaciones iguales en curso; conviene reintentar en un momento."""
+
+    estado = 429
+
+
 class SinImplementar(ErrorUsuario):
     estado = 501
 

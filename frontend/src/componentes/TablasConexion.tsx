@@ -1,6 +1,7 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { api } from '../api/cliente.ts'
 import type { Conexion, TablaBD } from '../api/tipos.ts'
+import { useAnunciar } from '../hooks/useAnunciar.ts'
 import { useCarga } from '../hooks/useCarga.ts'
 import {
   FILAS_POR_DEFECTO,
@@ -14,6 +15,23 @@ import { Cargando, MensajeError, Vacio } from './Estado.tsx'
 
 /** Máximo de tablas dibujadas a la vez; con más, la búsqueda las acota. */
 const MAXIMO_VISIBLES = 300
+
+/** Espera antes de anunciar el conteo: al escribir rápido solo se anuncia el último. */
+const RETARDO_CONTEO_MS = 400
+
+/** Conteo de la búsqueda: región de estado siempre presente; el texto cambia con retardo para no anunciar cada tecla. */
+function ConteoTablas({ texto, id }: { texto: string; id: string }) {
+  const [mostrado, setMostrado] = useState(texto)
+  useEffect(() => {
+    const t = window.setTimeout(() => setMostrado(texto), RETARDO_CONTEO_MS)
+    return () => window.clearTimeout(t)
+  }, [texto])
+  return (
+    <p className="nota" id={id} role="status">
+      {mostrado}
+    </p>
+  )
+}
 
 interface Props {
   conexion: Conexion
@@ -30,6 +48,13 @@ export function TablasConexion({ conexion, abriendo, alAbrir }: Props) {
   const [modo, setModo] = useState<ModoCarga>('completa')
   const [textoFilas, setTextoFilas] = useState(String(FILAS_POR_DEFECTO))
   const [errorFilas, setErrorFilas] = useState<string | null>(null)
+  const anunciar = useAnunciar()
+  const leyenda = useRef<HTMLLegendElement>(null)
+
+  // Al elegir una tabla el foco pasa a las opciones de carga, sin recorrer las demás tablas.
+  useEffect(() => {
+    if (elegida !== null) leyenda.current?.focus()
+  }, [elegida])
 
   if (tablas.error) return <MensajeError error={tablas.error} alReintentar={tablas.recargar} />
   if (tablas.datos === null) return <Cargando texto="Cargando tablas…" />
@@ -38,6 +63,13 @@ export function TablasConexion({ conexion, abriendo, alAbrir }: Props) {
   const filtradas = filtrarTablas(tablas.datos, busqueda)
   const visibles = filtradas.slice(0, MAXIMO_VISIBLES)
   const tabla = tablas.datos.find((t) => etiquetaTablaBD(t) === elegida) ?? null
+  const total = formatearEntero(tablas.datos.length)
+  const textoConteo =
+    (filtradas.length === tablas.datos.length ? `${total} tablas` : `${formatearEntero(filtradas.length)} de ${total} tablas`) +
+    (filtradas.length === 0 ? '. Ninguna tabla coincide con la búsqueda.' : '') +
+    (filtradas.length > MAXIMO_VISIBLES
+      ? `. Se muestran las primeras ${MAXIMO_VISIBLES}; escriba más en la búsqueda para acotar`
+      : '')
 
   function abrir() {
     if (abriendo || tabla === null) return
@@ -67,15 +99,8 @@ export function TablasConexion({ conexion, abriendo, alAbrir }: Props) {
           onChange={(e) => setBusqueda(e.target.value)}
         />
       </div>
-      <p className="nota" id={`${id}-conteo`}>
-        {filtradas.length === tablas.datos.length
-          ? `${formatearEntero(tablas.datos.length)} tablas`
-          : `${formatearEntero(filtradas.length)} de ${formatearEntero(tablas.datos.length)} tablas`}
-        {filtradas.length > MAXIMO_VISIBLES && `. Se muestran las primeras ${MAXIMO_VISIBLES}; escriba más en la búsqueda para acotar`}
-      </p>
-      {filtradas.length === 0 ? (
-        <Vacio>Ninguna tabla coincide con la búsqueda.</Vacio>
-      ) : (
+      <ConteoTablas id={`${id}-conteo`} texto={textoConteo} />
+      {filtradas.length > 0 && (
         <ul className="lista-tablas" aria-label={`Tablas de ${conexion.nombre}`}>
           {visibles.map((t) => {
             const etiqueta = etiquetaTablaBD(t)
@@ -85,8 +110,16 @@ export function TablasConexion({ conexion, abriendo, alAbrir }: Props) {
                   type="button"
                   className="tabla-bd"
                   aria-pressed={etiqueta === elegida}
-                  onClick={() => setElegida(etiqueta)}
+                  onClick={() => {
+                    setElegida(etiqueta)
+                    anunciar(`Elegida la tabla ${etiqueta}. Elija qué cargar.`)
+                  }}
                 >
+                  {etiqueta === elegida && (
+                    <span className="tabla-bd-marca" aria-hidden="true">
+                      ✓
+                    </span>
+                  )}
                   <span className="tabla-bd-esquema">{t.esquema}</span>
                   <span className="tabla-bd-nombre">{t.nombre}</span>
                 </button>
@@ -97,13 +130,15 @@ export function TablasConexion({ conexion, abriendo, alAbrir }: Props) {
       )}
       {tabla !== null && (
         <fieldset className="opciones-carga">
-          <legend>Qué cargar de {etiquetaTablaBD(tabla)}</legend>
+          <legend ref={leyenda} tabIndex={-1}>
+            Qué cargar de {etiquetaTablaBD(tabla)}
+          </legend>
           <label className="opcion">
             <input type="radio" name={`${id}-modo`} checked={modo === 'completa'} onChange={() => setModo('completa')} />
             Toda la tabla
           </label>
           <div className="opcion">
-            <label className="opcion-interna">
+            <label className="opcion-interna" id={`${id}-parte`}>
               <input type="radio" name={`${id}-modo`} checked={modo === 'parte'} onChange={() => setModo('parte')} />
               Una parte: las primeras
             </label>
@@ -113,17 +148,17 @@ export function TablasConexion({ conexion, abriendo, alAbrir }: Props) {
               type="text"
               inputMode="numeric"
               autoComplete="off"
-              aria-label="Cantidad de filas"
+              aria-labelledby={`${id}-parte ${id}-unidad`}
               aria-invalid={modo === 'parte' && errorFilas !== null}
               aria-describedby={`${id}-ayuda-filas${errorFilas !== null ? ` ${id}-error-filas` : ''}`}
               value={textoFilas}
-              onFocus={() => setModo('parte')}
               onChange={(e) => {
+                setModo('parte')
                 setTextoFilas(e.target.value)
                 setErrorFilas(null)
               }}
             />
-            <span>filas</span>
+            <span id={`${id}-unidad`}>filas</span>
           </div>
           <p className="nota" id={`${id}-ayuda-filas`}>
             Una parte son las primeras filas que entrega la base, no una muestra al azar.

@@ -28,14 +28,16 @@ export function PanelBasesDatos({ conexiones, abriendo, abiertaConexionId, plega
   const botonNueva = useRef<HTMLButtonElement>(null)
   const botonCancelarBorrado = useRef<HTMLButtonElement>(null)
   const botonBorrar = useRef<Record<string, HTMLButtonElement | null>>({})
-  // Foco pendiente tras un cambio de pantalla: "nueva" o el id de la conexión cuyo botón "Borrar" lo recibe.
+  const tituloFormulario = useRef<HTMLHeadingElement>(null)
+  // Foco pendiente tras un cambio de pantalla: "nueva", "formulario" (su encabezado) o el id de la conexión cuyo botón "Borrar" lo recibe.
   // Se aplica después del siguiente dibujo, cuando el botón ya existe.
   const focoPendiente = useRef<string | null>(null)
 
   useEffect(() => {
     const destino = focoPendiente.current
     if (destino === null) return
-    const boton = destino === 'nueva' ? botonNueva.current : botonBorrar.current[destino]
+    const boton =
+      destino === 'nueva' ? botonNueva.current : destino === 'formulario' ? tituloFormulario.current : botonBorrar.current[destino]
     if (boton) {
       boton.focus()
       focoPendiente.current = null
@@ -62,7 +64,8 @@ export function PanelBasesDatos({ conexiones, abriendo, abiertaConexionId, plega
       if (conTablas === conexion.id) setConTablas(null)
       setAviso(`Se borró la conexión ${conexion.nombre}.`)
       conexiones.recargar()
-      focoPendiente.current = 'nueva'
+      // Con el formulario abierto no existe "Nueva conexión": el foco va al encabezado del formulario.
+      focoPendiente.current = formulario ? 'formulario' : 'nueva'
     } catch (e) {
       setErrorBorrar(e instanceof ErrorApi ? e : new ErrorApi(MENSAJE_SIN_CONEXION, 0))
       focoPendiente.current = conexion.id
@@ -132,7 +135,17 @@ export function PanelBasesDatos({ conexiones, abriendo, abiertaConexionId, plega
                   </button>
                 </div>
                 {aBorrar === c.id && (
-                  <div className="confirmacion" role="group" aria-labelledby={`confirmar-${c.id}`}>
+                  <div
+                    className="confirmacion"
+                    role="group"
+                    aria-labelledby={`confirmar-${c.id}`}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.stopPropagation()
+                        cancelarBorrado(c.id)
+                      }
+                    }}
+                  >
                     <p id={`confirmar-${c.id}`}>
                       ¿Borrar la conexión «{c.nombre}»? También se elimina su contraseña guardada. Las bases de datos no se modifican.
                     </p>
@@ -158,6 +171,7 @@ export function PanelBasesDatos({ conexiones, abriendo, abiertaConexionId, plega
         )}
         {formulario ? (
           <FormularioConexion
+            refTitulo={tituloFormulario}
             alGuardar={(c) => {
               setFormulario(false)
               setAviso(`Se guardó la conexión ${c.nombre}.`)

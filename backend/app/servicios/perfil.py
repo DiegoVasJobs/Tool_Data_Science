@@ -210,7 +210,10 @@ def _histogramas(
             extremos.append((minimo, maximo))
             p = 3 * k + 1
             parametros += _parametros_histograma(minimo, maximo)
-            ramas.append(f"SELECT {k} AS k, i, n FROM ({_sql_histograma(numerico(c.nombre), p)})")
+            if not pequena:  # las ramas solo las usa el UNION ALL de las tablas grandes
+                ramas.append(
+                    f"SELECT {k} AS k, i, n FROM ({_sql_histograma(numerico(c.nombre), p)})"
+                )
             valores.append(f"({k}, ${p}::DOUBLE[], ${p + 1}::DOUBLE, ${p + 2}::DOUBLE)")
         if pequena:
             proyeccion = ", ".join(f"{numerico(c.nombre)} AS c{k}" for k, c in enumerate(lote))

@@ -1,9 +1,11 @@
 """Arma la aplicación: middlewares de seguridad, rutas de la API y la interfaz compilada."""
 
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -20,6 +22,27 @@ SIN_INTERFAZ = (
     "<p>Falta compilar la interfaz: ejecute <code>npm run build</code> en la carpeta "
     "<code>frontend</code> y vuelva a iniciar.</p></html>"
 )
+
+_NOMBRE_DE_CAMPO = re.compile(r"[a-z][a-z0-9_]{0,40}")
+_UBICACIONES = {"body", "query", "path", "header", "cookie"}
+MSG_DATO_INVALIDO = "Revise los datos enviados: alguno no es válido."
+
+
+def mensaje_de_validacion(error: RequestValidationError) -> str:
+    """Frase fija para un 422. Nombra el campo del contrato, nunca el valor enviado.
+
+    El `input` de los errores de FastAPI trae el cuerpo completo (con la contraseña de una
+    conexión), por eso no se usa nada de él: solo el nombre del campo, si es del contrato.
+    """
+    for detalle in error.errors():
+        campo = detalle["loc"][-1] if detalle["loc"] else None
+        if (
+            isinstance(campo, str)
+            and campo not in _UBICACIONES
+            and _NOMBRE_DE_CAMPO.fullmatch(campo)
+        ):
+            return f"Revise el dato «{campo}»: no es válido."
+    return MSG_DATO_INVALIDO
 
 
 def crear_app(config: Config) -> FastAPI:
@@ -45,6 +68,10 @@ def crear_app(config: Config) -> FastAPI:
     @app.exception_handler(ErrorUsuario)
     async def error_usuario(_: Request, error: ErrorUsuario) -> JSONResponse:
         return JSONResponse({"detalle": error.detalle}, status_code=error.estado)
+
+    @app.exception_handler(RequestValidationError)
+    async def datos_invalidos(_: Request, error: RequestValidationError) -> JSONResponse:
+        return JSONResponse({"detalle": mensaje_de_validacion(error)}, status_code=422)
 
     app.include_router(archivos.router)
     app.include_router(dataset.router)

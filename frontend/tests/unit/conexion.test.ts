@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
+  cifradoPosible,
   cuerpoAbrirBD,
   descripcionConexion,
+  esServidorLocal,
   filtrarTablas,
+  opcionesCifrado,
   puertoAlCambiarMotor,
   puertoPorDefecto,
   validarFilas,
   validarPuerto,
+  validarServidor,
 } from '../../src/lib/conexion.ts'
 
 describe('puertos', () => {
@@ -47,6 +51,10 @@ describe('validarFilas', () => {
   it('rechaza números demasiado grandes', () => {
     expect(validarFilas('99999999999999999999').error).toMatch(/grande/)
   })
+  it('aplica el máximo del backend (1.000.000.000)', () => {
+    expect(validarFilas('1000000000')).toEqual({ valor: 1_000_000_000 })
+    expect(validarFilas('1000000001').error).toMatch(/máximo es 1\.000\.000\.000/)
+  })
 })
 
 describe('tablas', () => {
@@ -85,8 +93,66 @@ describe('cuerpoAbrirBD', () => {
 
 describe('descripcionConexion', () => {
   it('muestra motor legible y servidor:puerto/base', () => {
-    expect(descripcionConexion({ motor: 'mysql', servidor: '127.0.0.1', puerto: 3306, base: 'demo' })).toBe(
-      'MySQL o MariaDB · 127.0.0.1:3306/demo',
+    expect(descripcionConexion({ motor: 'mysql', servidor: '127.0.0.1', puerto: 3306, base: 'demo', cifrado: 'verificado' })).toBe(
+      'MySQL o MariaDB · 127.0.0.1:3306/demo · cifrada',
     )
+  })
+})
+
+describe('descripcionConexion y cifrado', () => {
+  const base = { motor: 'postgresql', servidor: 'db', puerto: 5432, base: 'x' } as const
+  it.each([
+    ['verificado', 'cifrada'],
+    ['sin_verificar', 'cifrada sin certificado'],
+    ['sin_cifrado', 'sin cifrar'],
+  ] as const)('muestra %s como "%s"', (cifrado, texto) => {
+    expect(descripcionConexion({ ...base, cifrado })).toBe(`PostgreSQL · db:5432/x · ${texto}`)
+  })
+})
+
+describe('esServidorLocal', () => {
+  it('reconoce este equipo', () => {
+    for (const s of ['127.0.0.1', 'localhost', ' LOCALHOST ', '::1']) expect(esServidorLocal(s)).toBe(true)
+    for (const s of ['10.0.0.5', 'servidor.local', '']) expect(esServidorLocal(s)).toBe(false)
+  })
+})
+
+describe('validarServidor', () => {
+  it('acepta nombres de equipo y direcciones', () => {
+    for (const s of ['127.0.0.1', 'bd-ventas.empresa.cl', '::1', 'fe80::1', ' localhost ']) expect(validarServidor(s)).toBeUndefined()
+  })
+  it('rechaza vacío y caracteres no permitidos', () => {
+    expect(validarServidor('')).toMatch(/Escriba el servidor/)
+    for (const s of ['a b', 'a,b', 'a/b', 'a;b', '-host', '.host', 'host?x=1'])
+      expect(validarServidor(s)).toBe('Escriba solo el nombre del equipo o su dirección, sin espacios, comas ni barras.')
+  })
+})
+
+describe('cifrado según el motor y el servidor', () => {
+  it('reconoce este equipo igual que el backend', () => {
+    for (const s of ['127.0.0.1', '127.0.0.2', 'localhost', 'LOCALHOST', 'localhost.', '::1', '::ffff:127.0.0.1']) {
+      expect(esServidorLocal(s)).toBe(true)
+    }
+    for (const s of ['10.0.0.5', 'bd.empresa.cl', 'localhost.empresa.cl', '2001:db8::1']) {
+      expect(esServidorLocal(s)).toBe(false)
+    }
+  })
+
+  it('SQL Server remoto no ofrece el modo verificado; en este equipo sí', () => {
+    expect(opcionesCifrado('sqlserver', 'bd.empresa.cl').map((o) => o.valor)).toEqual(['sin_verificar', 'sin_cifrado'])
+    expect(opcionesCifrado('sqlserver', '127.0.0.1').map((o) => o.valor)).toContain('verificado')
+    expect(opcionesCifrado('postgresql', 'bd.empresa.cl').map((o) => o.valor)).toContain('verificado')
+  })
+
+  it('si la opción elegida no es posible, usa la cifrada sin verificar', () => {
+    expect(cifradoPosible('sqlserver', 'bd.empresa.cl', 'verificado')).toBe('sin_verificar')
+    expect(cifradoPosible('sqlserver', 'bd.empresa.cl', 'sin_cifrado')).toBe('sin_cifrado')
+    expect(cifradoPosible('mysql', 'bd.empresa.cl', 'verificado')).toBe('verificado')
+  })
+
+  it('SQL Server no acepta IPv6; los demás motores sí', () => {
+    expect(validarServidor('fe80::1', 'sqlserver')).toMatch(/IPv4/)
+    expect(validarServidor('fe80::1', 'postgresql')).toBeUndefined()
+    expect(validarServidor('10.0.0.5', 'sqlserver')).toBeUndefined()
   })
 })

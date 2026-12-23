@@ -129,7 +129,7 @@ describe('api de conexiones', () => {
 
   it('crear y probar envían POST con JSON', async () => {
     fetchSimulado.mockImplementation(() => Promise.resolve(json({ mensaje: 'ok' })))
-    const cuerpo = { nombre: 'n', motor: 'postgresql', servidor: 's', puerto: 5432, base: 'b', usuario: 'u' } as const
+    const cuerpo = { nombre: 'n', motor: 'postgresql', servidor: 's', puerto: 5432, base: 'b', usuario: 'u', cifrado: 'verificado' } as const
     await api.probarConexion(cuerpo)
     await api.crearConexion(cuerpo)
     expect(fetchSimulado.mock.calls[0][0]).toBe('/api/conexiones/probar')

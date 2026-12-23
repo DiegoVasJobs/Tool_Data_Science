@@ -1,6 +1,6 @@
 // Bases de datos de punta a punta contra un PostgreSQL real en contenedor (datos ficticios).
 //
-// Requisitos: contenedor de docker/bd-pruebas.yml y la variable TDS_PRUEBA_CONTRASENA (la sube
+// Requisitos: contenedor de docker/compose.bd-pruebas.yml y la variable TDS_PRUEBA_CONTRASENA (la sube
 // `uv run python ../scripts/bd_pruebas.py e2e` desde backend/). global-setup.ts siembra las
 // tablas con las semillas del backend. Sin eso, todas las pruebas de este archivo se saltan.
 import type { APIRequestContext, Page } from '@playwright/test'
@@ -117,12 +117,17 @@ test.describe('bases de datos con PostgreSQL real', () => {
     await expect(lista.getByRole('button', { name: /^ventas pedidos_vista$/ })).toBeVisible()
     await expect(lista.getByRole('button', { name: /^ventas Tabla "Rara" 2$/ })).toBeVisible()
     await expect(lista.getByRole('button', { name: /^ventas sin_filas$/ })).toBeVisible()
-    await expect(region.getByText('4 tablas')).toBeVisible()
+    await expect(lista.getByRole('button', { name: /^ventas pedidos_resumen$/ })).toBeVisible() // vista materializada
+    // Las semillas agregan otras tablas de prueba (por ejemplo, un esquema llamado «sys»): el conteo
+    // debe coincidir con los botones de la lista, sean cuantos sean.
+    const total = await lista.getByRole('button').count()
+    expect(total).toBeGreaterThanOrEqual(5)
+    await expect(region.getByText(`${total} tablas`, { exact: true })).toBeVisible()
 
     await region.getByLabel('Buscar tabla').fill('vista')
     await expect(lista.getByRole('button')).toHaveCount(1)
     await expect(lista.getByRole('button', { name: /^ventas pedidos_vista$/ })).toBeVisible()
-    await expect(region.getByText('1 de 4 tablas')).toBeVisible()
+    await expect(region.getByText(`1 de ${total} tablas`, { exact: true })).toBeVisible()
 
     await region.getByLabel('Buscar tabla').fill('no-existe-ninguna')
     await expect(region.getByText('Ninguna tabla coincide con la búsqueda.')).toBeVisible()
@@ -135,7 +140,7 @@ test.describe('bases de datos con PostgreSQL real', () => {
     await elegirPedidos(page, nombre)
     const region = regionBases(page)
 
-    await region.getByLabel('Cantidad de filas').fill('1000')
+    await region.getByRole('textbox', { name: 'Una parte: las primeras filas' }).fill('1000')
     await region.getByRole('button', { name: 'Abrir', exact: true }).click()
 
     await expect(page.getByRole('heading', { level: 2, name: `${nombre} · Tabla ventas.pedidos` })).toBeVisible()

@@ -78,12 +78,12 @@ jobs:
           echo "TDS_PRUEBA_CONTRASENA=$P" >> "$GITHUB_ENV"
       - name: Levantar PostgreSQL, MariaDB y SQL Server
         working-directory: .
-        run: docker compose -f docker/bd-pruebas.yml up -d --wait --wait-timeout 600
+        run: docker compose -f docker/compose.bd-pruebas.yml up -d --wait --wait-timeout 600
       - run: uv run pytest -m bd -v
       - name: Bajar los contenedores
         if: always()
         working-directory: .
-        run: docker compose -f docker/bd-pruebas.yml down -v --remove-orphans
+        run: docker compose -f docker/compose.bd-pruebas.yml down -v --remove-orphans
 
   frontend:
     name: frontend
@@ -147,7 +147,7 @@ jobs:
           echo "::add-mask::$P"
           echo "TDS_PRUEBA_CONTRASENA=$P" >> "$GITHUB_ENV"
       - name: Levantar PostgreSQL de prueba
-        run: docker compose -f docker/bd-pruebas.yml up -d --wait --wait-timeout 600 postgres
+        run: docker compose -f docker/compose.bd-pruebas.yml up -d --wait --wait-timeout 600 postgres
       - name: Pruebas E2E
         working-directory: frontend
         run: npm run e2e
@@ -155,7 +155,7 @@ jobs:
           CI: "true"
       - name: Bajar PostgreSQL de prueba
         if: always()
-        run: docker compose -f docker/bd-pruebas.yml down -v --remove-orphans
+        run: docker compose -f docker/compose.bd-pruebas.yml down -v --remove-orphans
       - name: Subir el informe de Playwright si falló
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

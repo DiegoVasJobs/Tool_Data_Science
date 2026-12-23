@@ -321,6 +321,11 @@ export interface components {
             base: string;
             /** Usuario */
             usuario: string;
+            /**
+             * Cifrado
+             * @enum {string}
+             */
+            cifrado: "verificado" | "sin_verificar" | "sin_cifrado";
             /** Tiene Contrasena */
             tiene_contrasena: boolean;
         };
@@ -404,6 +409,11 @@ export interface components {
         Mensaje: {
             /** Mensaje */
             mensaje: string;
+            /**
+             * Aviso
+             * @description Advertencia para mostrar aparte, por ejemplo que el usuario puede escribir
+             */
+            aviso?: string | null;
         };
         /** NuevaConexion */
         NuevaConexion: {
@@ -425,6 +435,12 @@ export interface components {
             base: string;
             /** Usuario */
             usuario: string;
+            /**
+             * Cifrado
+             * @default verificado
+             * @enum {string}
+             */
+            cifrado: "verificado" | "sin_verificar" | "sin_cifrado";
             /**
              * Contrasena
              * @description Se guarda solo en el almacén de credenciales de Windows; nunca se devuelve
@@ -860,6 +876,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorRespuesta"];
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
             /** @description Bad Gateway */
             502: {
                 headers: {
@@ -1166,6 +1191,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorRespuesta"];
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
             /** @description Bad Gateway */
             502: {
                 headers: {
@@ -1237,6 +1271,15 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1322,6 +1365,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorRespuesta"];
                 };
             };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
             /** @description Bad Gateway */
             502: {
                 headers: {
@@ -1389,6 +1441,15 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1465,6 +1526,15 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorRespuesta"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

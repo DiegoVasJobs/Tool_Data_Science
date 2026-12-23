@@ -35,7 +35,9 @@ function App() {
   const conexiones = useCarga('conexiones', (senal) => api.conexiones(senal))
   const [abierto, setAbierto] = useState<Abierto | null>(null)
   const [apertura, setApertura] = useState<Apertura>({ estado: 'libre' })
-  const [plegado, setPlegado] = useState(false)
+  // En celular cada panel se pliega por separado; al abrir algo se pliegan los dos.
+  const [archivosPlegado, setArchivosPlegado] = useState(false)
+  const [basesPlegado, setBasesPlegado] = useState(false)
   // Región viva permanente: está montada desde el inicio, así que los lectores anuncian los cambios de su texto.
   const [anuncio, setAnuncio] = useState('')
   const titulo = useRef<HTMLHeadingElement>(null)
@@ -70,7 +72,8 @@ function App() {
       setAbierto((previo) => ({ numero: (previo?.numero ?? 0) + 1, origen, info }))
       setApertura({ estado: 'libre' })
       setAnuncio(`Se abrió ${info.nombre}: ${formatearEntero(info.filas)} filas${info.nota ? `. ${info.nota}` : ''}`)
-      setPlegado(true)
+      setArchivosPlegado(true)
+      setBasesPlegado(true)
     } catch (e) {
       // El servidor cierra el archivo anterior antes de abrir el nuevo: sus vistas ya no responderían.
       setAbierto(null)
@@ -122,19 +125,19 @@ function App() {
             abriendo={abriendo}
             abiertoId={abierto?.origen.tipo === 'archivo' ? abierto.origen.archivoId : null}
             abiertaHoja={abierto?.origen.tipo === 'archivo' ? abierto.info.tabla : null}
-            plegado={plegado}
+            plegado={archivosPlegado}
             alActualizar={archivos.recargar}
             alAbrir={abrir}
-            alPlegar={() => setPlegado((v) => !v)}
+            alPlegar={() => setArchivosPlegado((v) => !v)}
           />
           {listasCargadas && (
             <PanelBasesDatos
               conexiones={conexiones}
               abriendo={abriendo}
               abiertaConexionId={abierto?.origen.tipo === 'bd' ? abierto.origen.conexionId : null}
-              plegado={plegado}
+              plegado={basesPlegado}
               alAbrir={abrirBD}
-              alPlegar={() => setPlegado((v) => !v)}
+              alPlegar={() => setBasesPlegado((v) => !v)}
             />
           )}
         </aside>

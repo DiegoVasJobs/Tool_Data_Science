@@ -7,6 +7,7 @@ import type {
   Direccion,
   Grafico,
   InfoArchivo,
+  Mensaje,
   NuevaConexion,
   PaginaFilas,
   Perfil,
@@ -98,7 +99,7 @@ export const api = {
   abrir: (cuerpo: CuerpoAbrir) => pedir<InfoArchivo>('/api/dataset', { cuerpo }),
   conexiones: (senal?: AbortSignal) => pedir<Conexion[]>('/api/conexiones', { senal }),
   crearConexion: (cuerpo: NuevaConexion) => pedir<Conexion>('/api/conexiones', { cuerpo }),
-  probarConexion: (cuerpo: NuevaConexion) => pedir<{ mensaje: string }>('/api/conexiones/probar', { cuerpo }),
+  probarConexion: (cuerpo: NuevaConexion) => pedir<Mensaje>('/api/conexiones/probar', { cuerpo }),
   borrarConexion: (id: string) => pedir<void>(`/api/conexiones/${encodeURIComponent(id)}`, { metodo: 'DELETE' }),
   tablasBD: (id: string, senal?: AbortSignal) =>
     pedir<TablaBD[]>(`/api/conexiones/${encodeURIComponent(id)}/tablas`, { senal }),

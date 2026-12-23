@@ -43,7 +43,8 @@
     --borde-control: #8a8a8a;
     --acento: #338ced;
     --acento-texto: #0b0b0b;
-    --acento-suave: #12263b;
+    /* #0e2033: el texto --acento (#338ced) sobre este fondo da 4,80:1 (con #12263b daba 4,48:1). */
+    --acento-suave: #0e2033;
     --error: #ff8a80;
     --error-fondo: #3a1613;
 
@@ -349,8 +350,10 @@ label {
   margin-bottom: 0;
 }
 
+/* La región de estado siempre está en el árbol de accesibilidad; vacía no ocupa lugar:
+   el margen negativo cancela el espacio entre filas de la cuadrícula. */
 .aviso-panel:empty {
-  display: none;
+  margin-bottom: calc(-1 * var(--espacio-3));
 }
 
 .lista-conexiones {
@@ -398,6 +401,8 @@ label {
 
 .formulario-conexion {
   display: grid;
+  /* Una columna que puede encogerse: las opciones largas de un selector no ensanchan la página. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--espacio-3);
   padding: var(--espacio-3);
   border: 1px solid var(--borde);
@@ -445,6 +450,14 @@ input[aria-invalid='true'] {
   content: 'Error: ';
 }
 
+.resultado-aviso,
+.advertencia {
+  padding: var(--espacio-2) var(--espacio-3);
+  border: 2px solid var(--borde-control);
+  border-radius: var(--radio);
+  background: var(--superficie);
+}
+
 .resultado-ok {
   padding: var(--espacio-2) var(--espacio-3);
   border: 1px solid var(--acento);
@@ -453,12 +466,14 @@ input[aria-invalid='true'] {
 }
 
 .tablas-conexion {
+  position: relative;
   display: grid;
   gap: var(--espacio-2);
   min-width: 0;
 }
 
-.tablas-conexion .nota {
+.tablas-conexion .nota,
+.campo .nota {
   margin-bottom: 0;
 }
 
@@ -497,9 +512,9 @@ input[aria-invalid='true'] {
   background: var(--acento-suave);
 }
 
-.tabla-bd[aria-pressed='true'] .tabla-bd-nombre::after {
-  content: ' (elegida)';
-  font-weight: 400;
+.tabla-bd-marca {
+  font-weight: 700;
+  color: var(--acento);
 }
 
 .tabla-bd-esquema {
@@ -937,6 +952,7 @@ button.orden {
 
 .campo {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--espacio-1);
   min-width: 0;
   flex: 1 1 11rem;

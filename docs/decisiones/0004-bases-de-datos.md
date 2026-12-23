@@ -35,11 +35,26 @@ Requisitos que vienen de las reglas del proyecto:
    - PostgreSQL: `default_transaction_read_only=on` al conectar;
    - MySQL y MariaDB: `SET SESSION TRANSACTION READ ONLY` al conectar;
    - SQL Server no tiene un modo de sesión de solo lectura. La herramienta solo ejecuta los `SELECT` que arma ella y termina con `ROLLBACK`. El README recomienda un usuario con permiso de solo lectura (`db_datareader`).
-   - En todos los motores: 10 s de espera máxima para conectar y un tiempo máximo de consulta configurable (`TDS_SEGUNDOS_CONSULTA_BD`).
+   - En todos los motores: 10 s de espera máxima para conectar y un tiempo máximo de consulta configurable (`TDS_SEGUNDOS_CONSULTA_BD`). Si la copia de una tabla lo supera, el error lo dice con los segundos y cómo cambiarlo (se reconoce por el tipo de error de cada driver, sin mostrar su texto). La copia no se puede cancelar desde la interfaz.
+   - **Aviso en SQL Server.** Al probar la conexión y al abrir una tabla se consulta si el usuario puede escribir (`sysadmin`, `db_owner`, `db_datawriter` o permiso `INSERT`, `UPDATE` o `DELETE` en la base). Si puede, `Mensaje.aviso` y `InfoDataset.nota` dicen: "Este usuario puede modificar la base. La herramienta solo lee, pero conviene usar un usuario con permiso solo de lectura (db_datareader)." No bloquea nada.
 
 6. **Credenciales.** Las conexiones se guardan **sin contraseña** en `datos/.tds/conexiones.json`, con nombre, motor, servidor, puerto, base y usuario. Ese archivo es local, está ignorado por git y lo bloquea el hook. La contraseña va solo al almacén de credenciales de Windows con `keyring` (servicio `tool-data-science`, cuenta = id de la conexión). La API nunca la devuelve, solo `tiene_contrasena`. Los errores no muestran la URL de conexión ni la contraseña.
 
-7. **Pruebas.** Las pruebas unitarias usan SQLite a través de SQLAlchemy y un keyring en memoria. Las de integración usan contenedores de Docker con datos ficticios y contraseñas generadas al momento, marcadas con `bd`. En el CI corren en un job propio.
+7. **Cifrado de la conexión (TLS).** El destino lo elige la persona usuaria: la herramienta se conecta a donde ella diga, y eso no es una salida de datos no pedida. `servidor` solo admite un nombre o una dirección IP (sin coma, barra ni espacios), para que no se pueda armar un destino distinto del escrito. Si el servidor es este equipo (`127.0.0.1` o cualquier dirección de loopback, `localhost` o `::1`), los datos no pasan por la red: no se exige TLS y se ignora `cifrado`. Con un servidor remoto, `cifrado` decide:
+
+   | Modo | PostgreSQL (libpq 16 o posterior) | MySQL y MariaDB (PyMySQL) | SQL Server (FreeTDS) |
+   |---|---|---|---|
+   | `verificado` (por defecto) | `sslmode=verify-full` con `sslrootcert=system` | TLS con certificado y nombre del servidor verificados con los certificados del sistema | **Se rechaza** con una frase: FreeTDS no verifica el certificado desde esta herramienta y no se promete lo que no ocurre |
+   | `sin_verificar` | `sslmode=require` | TLS sin verificar | `encryption=require` |
+   | `sin_cifrado` | `sslmode=prefer` | sin TLS | `encryption=request` (cifra si el servidor lo ofrece, sin exigirlo) |
+
+   La libpq de psycopg-binary 3.3.10 es la 18.0.4 (se comprueba en una prueba que es 16 o posterior). El modo verificado de MySQL usa un contexto propio de `ssl`, porque con `ssl_verify_cert` y sin `ssl_ca` PyMySQL no comprueba el nombre del servidor.
+
+8. **Límite de operaciones simultáneas.** Las pruebas de conexión y el listado de tablas abren una conexión cada uno y pueden esperar hasta el tiempo máximo. Un semáforo permite 4 a la vez; la quinta recibe (429) "Hay otras conexiones en prueba; espere un momento."
+
+9. **Memoria al copiar.** Medido con SQL Server (pymssql) y una tabla ficticia de 300.000 y de 600.000 filas, leyendo por lotes de 50.000: el pico de memoria del proceso por la lectura es el mismo con las dos tablas (unos 47 MB sobre la base de 85 MB), así que pymssql no carga la tabla entera. La copia completa a DuckDB de 300.000 filas subió el pico unos 106 MB, que incluyen la propia tabla de DuckDB.
+
+10. **Pruebas.** Las pruebas unitarias usan SQLite a través de SQLAlchemy y un keyring en memoria. Las de integración usan contenedores de Docker con datos ficticios y contraseñas generadas al momento, marcadas con `bd`. En el CI corren en un job propio.
 
 ## Motivo
 
@@ -60,4 +75,6 @@ Requisitos que vienen de las reglas del proyecto:
 - Tres drivers más y sus dependencias. Dependabot los vigila.
 - En SQL Server la solo lectura depende de los permisos del usuario de la base; hay que decirlo en el README y en la pantalla de conexión.
 - Copiar toda una tabla muy grande puede tardar y ocupar disco en la carpeta temporal de DuckDB, que ya tiene un tope (`TDS_MAX_TEMP_DUCKDB`).
+- En un servidor remoto de SQL Server no hay modo verificado: solo cifrado sin verificar el certificado, o sin cifrar.
+- `sslrootcert=system` usa los certificados que OpenSSL encuentra en el sistema; en Windows, si la libpq no los encuentra, el modo verificado de PostgreSQL falla con "No se pudo conectar" y hay que elegir "sin verificar". No se pudo comprobar contra un servidor remoto real.
 - Las pruebas de integración necesitan Docker. Sin Docker se saltan con un aviso.

@@ -92,7 +92,7 @@ test.describe('lista de archivos y tabla', () => {
 
   test('al abrir un archivo el foco pasa al título y se anuncia en la región viva', async ({ page }) => {
     await irAlInicio(page)
-    const region = page.getByRole('status')
+    const region = page.locator('.aplicacion > [role="status"]')
     await expect(region).toHaveCount(1)
 
     await page.getByRole('button', { name: /^ventas_mini\.csv/ }).click()

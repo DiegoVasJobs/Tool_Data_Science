@@ -6,7 +6,7 @@ from app.esquemas import Conexion, Mensaje, NuevaConexion, TablaBD, respuestas_e
 from app.servicios.conexiones import GestorConexiones
 
 router = APIRouter(prefix="/api/conexiones", tags=["conexiones"])
-ERRORES = respuestas_error(400, 401, 403, 404, 422, 502)
+ERRORES = respuestas_error(400, 401, 403, 404, 422, 429, 502)
 ID = Path(min_length=1, max_length=64)
 
 

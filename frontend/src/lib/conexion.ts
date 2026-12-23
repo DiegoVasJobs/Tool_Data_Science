@@ -1,5 +1,5 @@
 // Lógica pura de las conexiones a bases de datos: valores por defecto, validación y filtros.
-import type { Conexion, Motor, TablaBD } from '../api/tipos.ts'
+import type { Conexion, Motor, NuevaConexion, TablaBD } from '../api/tipos.ts'
 
 export const MOTORES: Motor[] = ['postgresql', 'mysql', 'sqlserver']
 
@@ -13,6 +13,54 @@ const PUERTO_POR_DEFECTO: Record<Motor, number> = { postgresql: 5432, mysql: 330
 
 export const SERVIDOR_POR_DEFECTO = '127.0.0.1'
 export const FILAS_POR_DEFECTO = 1_000_000
+/** Máximo de filas que acepta el backend en "una parte". */
+export const FILAS_MAXIMO = 1_000_000_000
+
+export type Cifrado = NuevaConexion['cifrado']
+
+export const OPCIONES_CIFRADO: { valor: Cifrado; texto: string }[] = [
+  { valor: 'verificado', texto: 'Cifrada y con certificado comprobado (recomendado)' },
+  { valor: 'sin_verificar', texto: 'Cifrada sin comprobar el certificado' },
+  { valor: 'sin_cifrado', texto: 'Sin cifrar (solo en redes de confianza)' },
+]
+
+const TEXTO_CIFRADO: Record<Cifrado, string> = {
+  verificado: 'cifrada',
+  sin_verificar: 'cifrada sin certificado',
+  sin_cifrado: 'sin cifrar',
+}
+
+/** El servidor es este mismo equipo: los datos no pasan por la red. Igual que `es_local` del backend. */
+export function esServidorLocal(servidor: string): boolean {
+  const s = servidor.trim().toLowerCase().replace(/\.$/, '')
+  return s === 'localhost' || s === '::1' || /^(::ffff:)?127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(s)
+}
+
+/**
+ * Opciones de cifrado que el driver puede cumplir. SQL Server (FreeTDS) cifra pero no comprueba
+ * el certificado: con un servidor remoto no se ofrece «con certificado comprobado».
+ */
+export function opcionesCifrado(motor: Motor, servidor: string): { valor: Cifrado; texto: string }[] {
+  if (motor === 'sqlserver' && !esServidorLocal(servidor)) return OPCIONES_CIFRADO.filter((o) => o.valor !== 'verificado')
+  return OPCIONES_CIFRADO
+}
+
+/** El cifrado elegido si está entre las opciones posibles; si no, la opción cifrada que queda. */
+export function cifradoPosible(motor: Motor, servidor: string, elegido: Cifrado): Cifrado {
+  return opcionesCifrado(motor, servidor).some((o) => o.valor === elegido) ? elegido : 'sin_verificar'
+}
+
+const PATRON_SERVIDOR = /^[A-Za-z0-9:][A-Za-z0-9.\-:]*$/
+
+/** Devuelve el mensaje de error del servidor, o `undefined` si es válido. */
+export function validarServidor(texto: string, motor?: Motor): string | undefined {
+  const t = texto.trim()
+  if (t === '') return 'Escriba el servidor.'
+  if (!PATRON_SERVIDOR.test(t)) return 'Escriba solo el nombre del equipo o su dirección, sin espacios, comas ni barras.'
+  // pymssql arma «servidor:puerto»: con una dirección IPv6 es ambiguo (el backend también lo rechaza).
+  if (motor === 'sqlserver' && t.includes(':')) return 'En SQL Server escriba el nombre del equipo o una dirección IPv4.'
+  return undefined
+}
 
 export function puertoPorDefecto(motor: Motor): string {
   return String(PUERTO_POR_DEFECTO[motor])
@@ -23,20 +71,20 @@ export function puertoAlCambiarMotor(motorNuevo: Motor, puertoActual: string, pu
   return puertoEscrito ? puertoActual : puertoPorDefecto(motorNuevo)
 }
 
-export function descripcionConexion(c: Pick<Conexion, 'motor' | 'servidor' | 'puerto' | 'base'>): string {
-  return `${NOMBRE_MOTOR[c.motor]} · ${c.servidor}:${c.puerto}/${c.base}`
+export function descripcionConexion(c: Pick<Conexion, 'motor' | 'servidor' | 'puerto' | 'base' | 'cifrado'>): string {
+  return `${NOMBRE_MOTOR[c.motor]} · ${c.servidor}:${c.puerto}/${c.base} · ${TEXTO_CIFRADO[c.cifrado]}`
 }
 
 export type ResultadoFilas = { valor: number; error?: undefined } | { valor?: undefined; error: string }
 
-/** Valida el texto de "primeras N filas": entero de 1 en adelante. */
+/** Valida el texto de "primeras N filas": entero de 1 hasta el máximo del backend. */
 export function validarFilas(texto: string): ResultadoFilas {
   const t = texto.trim()
   if (t === '') return { error: 'Escriba cuántas filas cargar.' }
   if (/^-?\d+$/.test(t)) {
     const n = Number(t)
     if (n < 1) return { error: 'El mínimo es 1 fila.' }
-    if (!Number.isSafeInteger(n)) return { error: 'El número es demasiado grande.' }
+    if (n > FILAS_MAXIMO) return { error: 'El número es demasiado grande: el máximo es 1.000.000.000 de filas.' }
     return { valor: n }
   }
   if (/^-?\d+[.,]\d+$/.test(t)) return { error: 'Escriba un número entero, sin decimales.' }

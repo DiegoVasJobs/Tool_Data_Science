@@ -1,30 +1,37 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type Ref } from 'react'
 import { api, ErrorApi, MENSAJE_SIN_CONEXION } from '../api/cliente.ts'
 import type { Conexion, Motor, NuevaConexion } from '../api/tipos.ts'
 import {
   MOTORES,
   NOMBRE_MOTOR,
   SERVIDOR_POR_DEFECTO,
+  cifradoPosible,
+  esServidorLocal,
+  opcionesCifrado,
+  type Cifrado,
   puertoAlCambiarMotor,
   puertoPorDefecto,
   validarPuerto,
+  validarServidor,
 } from '../lib/conexion.ts'
 import { Cargando } from './Estado.tsx'
 
 type Campo = 'nombre' | 'servidor' | 'puerto' | 'base' | 'usuario'
 type Errores = Partial<Record<Campo, string>>
-type Resultado = { tipo: 'ok'; texto: string } | { tipo: 'error'; texto: string } | null
+type Resultado = { tipo: 'ok'; texto: string; aviso: string | null } | { tipo: 'error'; texto: string } | null
 
 interface Props {
   alGuardar: (conexion: Conexion) => void
   alCancelar: () => void
+  /** Referencia al encabezado: el panel le lleva el foco si la lista cambia con el formulario abierto. */
+  refTitulo?: Ref<HTMLHeadingElement>
 }
 
 function textoDeError(e: unknown): string {
   return e instanceof ErrorApi ? e.detalle : MENSAJE_SIN_CONEXION
 }
 
-export function FormularioConexion({ alGuardar, alCancelar }: Props) {
+export function FormularioConexion({ alGuardar, alCancelar, refTitulo }: Props) {
   const id = useId()
   const [nombre, setNombre] = useState('')
   const [motor, setMotor] = useState<Motor>('postgresql')
@@ -33,6 +40,7 @@ export function FormularioConexion({ alGuardar, alCancelar }: Props) {
   const [puertoEscrito, setPuertoEscrito] = useState(false)
   const [base, setBase] = useState('')
   const [usuario, setUsuario] = useState('')
+  const [cifrado, setCifrado] = useState<Cifrado>('verificado')
   // La contraseña vive solo en este estado local: se vacía al guardar, al cancelar y al cerrarse el formulario.
   const [contrasena, setContrasena] = useState('')
   const [errores, setErrores] = useState<Errores>({})
@@ -49,11 +57,15 @@ export function FormularioConexion({ alGuardar, alCancelar }: Props) {
     }
   }, [])
 
+  // Si el motor o el servidor cambian y la opción elegida ya no es posible, se usa la cifrada que queda.
+  const cifradoEfectivo = cifradoPosible(motor, servidor, cifrado)
+
   /** Valida y devuelve el cuerpo; si hay errores los muestra y lleva el foco al primero. */
   function validar(): NuevaConexion | null {
     const nuevos: Errores = {}
     if (nombre.trim() === '') nuevos.nombre = 'Escriba un nombre para reconocer la conexión.'
-    if (servidor.trim() === '') nuevos.servidor = 'Escriba el servidor.'
+    const errorServidor = validarServidor(servidor, motor)
+    if (errorServidor !== undefined) nuevos.servidor = errorServidor
     const p = validarPuerto(puerto)
     if (p.error !== undefined) nuevos.puerto = p.error
     if (base.trim() === '') nuevos.base = 'Escriba el nombre de la base de datos.'
@@ -71,6 +83,7 @@ export function FormularioConexion({ alGuardar, alCancelar }: Props) {
       puerto: p.valor,
       base: base.trim(),
       usuario: usuario.trim(),
+      cifrado: cifradoEfectivo,
       contrasena: contrasena === '' ? null : contrasena,
     }
   }
@@ -83,7 +96,7 @@ export function FormularioConexion({ alGuardar, alCancelar }: Props) {
     setResultado(null)
     try {
       const r = await api.probarConexion(cuerpo)
-      if (activo.current) setResultado({ tipo: 'ok', texto: r.mensaje })
+      if (activo.current) setResultado({ tipo: 'ok', texto: r.mensaje, aviso: r.aviso ?? null })
     } catch (e) {
       if (activo.current) setResultado({ tipo: 'error', texto: textoDeError(e) })
     } finally {
@@ -115,8 +128,17 @@ export function FormularioConexion({ alGuardar, alCancelar }: Props) {
     alCancelar()
   }
 
-  function campo(c: Campo, etiqueta: string, valor: string, cambiar: (v: string) => void, extra?: { inputMode?: 'numeric'; autoComplete?: string }) {
+  function campo(
+    c: Campo,
+    etiqueta: string,
+    valor: string,
+    cambiar: (v: string) => void,
+    extra?: { inputMode?: 'numeric'; autoComplete?: string; ayuda?: string },
+  ) {
     const idCampo = `${id}-${c}`
+    const descritoPor = [extra?.ayuda !== undefined ? `${idCampo}-ayuda` : null, errores[c] !== undefined ? `${idCampo}-error` : null]
+      .filter((x) => x !== null)
+      .join(' ')
     return (
       <div className="campo">
         <label htmlFor={idCampo}>{etiqueta}</label>
@@ -130,10 +152,25 @@ export function FormularioConexion({ alGuardar, alCancelar }: Props) {
           autoComplete={extra?.autoComplete ?? 'off'}
           inputMode={extra?.inputMode}
           spellCheck={false}
+          aria-required="true"
           aria-invalid={errores[c] !== undefined}
-          aria-describedby={errores[c] !== undefined ? `${idCampo}-error` : undefined}
-          onChange={(e) => cambiar(e.target.value)}
+          aria-describedby={descritoPor === '' ? undefined : descritoPor}
+          onChange={(e) => {
+            cambiar(e.target.value)
+            // Al corregir un campo, su error deja de valer.
+            setErrores((previos) => {
+              if (previos[c] === undefined) return previos
+              const resto = { ...previos }
+              delete resto[c]
+              return resto
+            })
+          }}
         />
+        {extra?.ayuda !== undefined && (
+          <p id={`${idCampo}-ayuda`} className="nota">
+            {extra.ayuda}
+          </p>
+        )}
         {errores[c] !== undefined && (
           <p id={`${idCampo}-error`} className="error-campo">
             {errores[c]}
@@ -145,7 +182,10 @@ export function FormularioConexion({ alGuardar, alCancelar }: Props) {
 
   return (
     <form className="formulario-conexion" onSubmit={(e) => void guardar(e)} noValidate aria-labelledby={`${id}-titulo`}>
-      <h3 id={`${id}-titulo`}>Nueva conexión</h3>
+      <h3 id={`${id}-titulo`} ref={refTitulo} tabIndex={-1}>
+        Nueva conexión
+      </h3>
+      <p className="nota">Todos los campos son obligatorios, menos la contraseña.</p>
       {campo('nombre', 'Nombre', nombre, setNombre)}
       <div className="campo">
         <label htmlFor={`${id}-motor`}>Tipo de base de datos</label>
@@ -169,11 +209,11 @@ export function FormularioConexion({ alGuardar, alCancelar }: Props) {
       {campo('puerto', 'Puerto', puerto, (v) => {
         setPuerto(v)
         setPuertoEscrito(true)
-      }, { inputMode: 'numeric' })}
+      }, { inputMode: 'numeric', ayuda: 'Si no lo sabe, deje el número que aparece.' })}
       {campo('base', 'Base de datos', base, setBase)}
       {campo('usuario', 'Usuario', usuario, setUsuario, { autoComplete: 'off' })}
       <div className="campo">
-        <label htmlFor={`${id}-contrasena`}>Contraseña</label>
+        <label htmlFor={`${id}-contrasena`}>Contraseña (opcional)</label>
         <input
           id={`${id}-contrasena`}
           type="password"
@@ -181,6 +221,28 @@ export function FormularioConexion({ alGuardar, alCancelar }: Props) {
           value={contrasena}
           onChange={(e) => setContrasena(e.target.value)}
         />
+      </div>
+      <div className="campo">
+        <label htmlFor={`${id}-cifrado`}>Cifrado de la conexión</label>
+        <select id={`${id}-cifrado`} value={cifradoEfectivo} onChange={(e) => setCifrado(e.target.value as Cifrado)}>
+          {opcionesCifrado(motor, servidor).map((o) => (
+            <option key={o.valor} value={o.valor}>
+              {o.texto}
+            </option>
+          ))}
+        </select>
+      </div>
+      {/* Región permanente: las notas del cifrado se anuncian al aparecer. */}
+      <div role="status">
+        {esServidorLocal(servidor) && <p className="nota">En este equipo los datos no pasan por la red: el cifrado no hace falta.</p>}
+        {motor === 'sqlserver' && !esServidorLocal(servidor) && (
+          <p className="nota">SQL Server no permite comprobar el certificado desde esta herramienta: la conexión se cifra sin comprobarlo.</p>
+        )}
+        {cifradoEfectivo === 'sin_cifrado' && (
+          <p className="advertencia">
+            <strong>Advertencia:</strong> La contraseña y los datos viajarán sin cifrar.
+          </p>
+        )}
       </div>
       <p className="nota">La herramienta solo lee. La contraseña se guarda en el almacén de credenciales de Windows.</p>
       {motor === 'sqlserver' && <p className="nota">En SQL Server use un usuario con permiso solo de lectura.</p>}
@@ -200,6 +262,11 @@ export function FormularioConexion({ alGuardar, alCancelar }: Props) {
         {ocupado === 'probando' && <Cargando texto="Probando la conexión…" />}
         {ocupado === 'guardando' && <Cargando texto="Guardando…" />}
         {resultado?.tipo === 'ok' && <p className="resultado-ok">{resultado.texto}</p>}
+        {resultado?.tipo === 'ok' && resultado.aviso !== null && (
+          <p className="resultado-aviso">
+            <strong>Advertencia:</strong> {resultado.aviso}
+          </p>
+        )}
       </div>
       {resultado?.tipo === 'error' && (
         <div className="estado estado-error" role="alert">

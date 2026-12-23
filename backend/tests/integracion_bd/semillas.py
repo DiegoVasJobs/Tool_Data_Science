@@ -21,16 +21,23 @@ NOMBRE_RARO = 'Tabla "Rara" 2'
 VISTA = "pedidos_vista"
 VACIA = "sin_filas"
 COLUMNA_BINARIA = "adjunto"
-ESQUEMAS_SISTEMA = {
-    "information_schema",
-    "pg_catalog",
-    "pg_toast",
-    "sys",
-    "mysql",
-    "performance_schema",
-    "guest",
-    "INFORMATION_SCHEMA",
+USUARIO_LECTOR = "tds_lector"  # SQL Server: solo db_datareader (la contraseña es la de las pruebas)
+RESUMEN = "pedidos_resumen"  # PostgreSQL: vista materializada
+REPETIDAS = "repetidas"  # PostgreSQL: columnas "ID" e "id"
+TABLA_CATALOGO = "catalogo"
+# Esquemas de usuario con nombre de esquema de sistema de OTRO motor: sí deben listarse.
+ESQUEMA_CON_NOMBRE_AJENO = {"postgresql": "sys", "sqlserver": "db_ventas"}
+_ESQUEMAS_SISTEMA = {
+    "postgresql": {"information_schema", "pg_catalog", "pg_toast"},
+    "mysql": {"information_schema", "mysql", "performance_schema", "sys"},
+    "sqlserver": {"INFORMATION_SCHEMA", "sys", "guest", "db_owner", "db_datareader"},
 }
+
+
+def esquemas_sistema(motor: str) -> set[str]:
+    """Esquemas que la herramienta nunca debe listar en ese motor."""
+    return _ESQUEMAS_SISTEMA[motor]
+
 
 _NOMBRES = ("Ripilo", "Tolmina", "Quenzo", "Burmala", "Zipeto", "Marlinda", "Okapo", "Fruvia")
 _APELLIDOS = ("Pipimo", "Zurbal", "Quintopa", "Nerumo", "Talvira", "Bosquelo", "Dimpara")
@@ -38,7 +45,7 @@ _APELLIDOS = ("Pipimo", "Zurbal", "Quintopa", "Nerumo", "Talvira", "Bosquelo", "
 
 @dataclass(frozen=True)
 class Destino:
-    """Dónde está cada base de prueba (ver docker/bd-pruebas.yml)."""
+    """Dónde está cada base de prueba (ver docker/compose.bd-pruebas.yml)."""
 
     motor: str
     driver: str
@@ -72,7 +79,13 @@ class Entorno:
     def esquema(self) -> str:
         return self.destino.esquema
 
-    def cuerpo(self, contrasena: str | None = None, nombre: str | None = None) -> dict[str, Any]:
+    def cuerpo(
+        self,
+        contrasena: str | None = None,
+        nombre: str | None = None,
+        usuario: str | None = None,
+        **extra: Any,
+    ) -> dict[str, Any]:
         """Cuerpo de POST /api/conexiones; la contraseña por defecto es la correcta."""
         return {
             "nombre": nombre or f"prueba {self.motor}",
@@ -80,8 +93,9 @@ class Entorno:
             "servidor": "127.0.0.1",
             "puerto": self.destino.puerto,
             "base": self.destino.base,
-            "usuario": self.destino.usuario,
+            "usuario": usuario or self.destino.usuario,
             "contrasena": self.contrasena if contrasena is None else contrasena,
+            **extra,
         }
 
     def motor_admin(self, base: str | None = None) -> Engine:
@@ -165,8 +179,57 @@ def sembrar(entorno: Entorno) -> None:
     motor = entorno.motor_admin()
     try:
         _sembrar(entorno, motor)
+        if entorno.motor == "sqlserver":
+            _sembrar_lector(entorno, motor)
     finally:
         motor.dispose()
+
+
+def _sembrar_lector(entorno: Entorno, motor: Engine) -> None:
+    """Login y usuario `tds_lector` de SQL Server, solo con db_datareader (idempotente)."""
+    clave = entorno.contrasena.replace("'", "''")
+    with motor.connect() as con:
+        con.execute(
+            text(
+                f"IF SUSER_ID('{USUARIO_LECTOR}') IS NULL "
+                f"CREATE LOGIN {USUARIO_LECTOR} WITH PASSWORD = '{clave}', CHECK_POLICY = OFF"
+            )
+        )
+        con.execute(
+            text(
+                f"IF USER_ID('{USUARIO_LECTOR}') IS NULL "
+                f"CREATE USER {USUARIO_LECTOR} FOR LOGIN {USUARIO_LECTOR}"
+            )
+        )
+        con.execute(text(f"ALTER ROLE db_datareader ADD MEMBER {USUARIO_LECTOR}"))
+
+
+def _sembrar_extras(entorno: Entorno, con: Any) -> None:
+    """Objetos que solo existen en algunos motores (ver las constantes de arriba)."""
+    calificada = lambda esq, nom: _calificada(con.engine, esq, nom)  # noqa: E731
+    if entorno.motor == "postgresql":
+        con.execute(
+            text(
+                f"CREATE MATERIALIZED VIEW {calificada(entorno.esquema, RESUMEN)} AS "
+                f"SELECT id, cliente FROM {calificada(entorno.esquema, 'pedidos')}"
+            )
+        )
+        repetidas = calificada(entorno.esquema, REPETIDAS)
+        con.execute(text(f'CREATE TABLE {repetidas} ("ID" integer PRIMARY KEY, "id" integer)'))
+        con.execute(text(f'INSERT INTO {repetidas} ("ID", "id") VALUES (1, 2)'))
+    esquema = ESQUEMA_CON_NOMBRE_AJENO.get(entorno.motor)
+    if esquema is None:
+        return
+    if entorno.motor == "postgresql":
+        con.execute(text(f"DROP SCHEMA IF EXISTS {esquema} CASCADE"))
+        con.execute(text(f"CREATE SCHEMA {esquema}"))
+    else:
+        con.execute(text(f"IF SCHEMA_ID('{esquema}') IS NULL EXEC('CREATE SCHEMA {esquema}')"))
+        con.execute(text(f"DROP TABLE IF EXISTS {calificada(esquema, TABLA_CATALOGO)}"))
+    catalogo = calificada(esquema, TABLA_CATALOGO)
+    t = _TIPOS[entorno.motor]
+    con.execute(text(f"CREATE TABLE {catalogo} (id {t['entero']} PRIMARY KEY)"))
+    con.execute(text(f"INSERT INTO {catalogo} (id) VALUES (1)"))
 
 
 def _sembrar(entorno: Entorno, motor: Engine) -> None:
@@ -219,3 +282,4 @@ def _sembrar(entorno: Entorno, motor: Engine) -> None:
             text(f"INSERT INTO {rara} (id, valor) VALUES (:id, :valor)"),
             [{"id": i, "valor": f"valor raro {i}"} for i in range(1, FILAS_RARA + 1)],
         )
+        _sembrar_extras(entorno, con)

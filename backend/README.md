@@ -20,7 +20,7 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
 uv run python -c "import duckdb, python_calamine"   # comprueba que Smart App Control no bloquea las librerías nativas (HANDOFF E-002)
 ```
 
-Pruebas de bases de datos en servidores: las unitarias (`test_bd.py`, `test_conexiones.py`, `test_api_conexiones.py`) usan SQLite a través de SQLAlchemy y un almacén de credenciales en memoria (`KeyringMemoria`, fixture automático de `tests/conftest.py`): nunca tocan el almacén de Windows. Las de integración (`tests/integracion_bd/`, marcador `bd`, 72 pruebas) usan PostgreSQL, MariaDB y SQL Server de `../docker/bd-pruebas.yml` con datos ficticios y necesitan Docker; sin los contenedores se saltan. Se corren con:
+Pruebas de bases de datos en servidores: las unitarias (`test_bd.py`, `test_conexiones.py`, `test_api_conexiones.py`) usan SQLite a través de SQLAlchemy y un almacén de credenciales en memoria (`KeyringMemoria`, fixture automático de `tests/conftest.py`): nunca tocan el almacén de Windows. Las de integración (`tests/integracion_bd/`, marcador `bd`, 72 pruebas) usan PostgreSQL, MariaDB y SQL Server de `../docker/compose.bd-pruebas.yml` con datos ficticios y necesitan Docker; sin los contenedores se saltan. Se corren con:
 
 ```bash
 uv run python ../scripts/bd_pruebas.py pruebas   # sube los contenedores, corre `pytest -m bd -v` y los baja

@@ -1,4 +1,4 @@
-"""Maneja los contenedores de bases de datos de prueba (docker/bd-pruebas.yml).
+"""Maneja los contenedores de bases de datos de prueba (docker/compose.bd-pruebas.yml).
 
 Uso, desde backend/:
     uv run python ../scripts/bd_pruebas.py arriba    # sube y espera a que estén sanos
@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1]
-COMPOSE = RAIZ / "docker" / "bd-pruebas.yml"
+COMPOSE = RAIZ / "docker" / "compose.bd-pruebas.yml"
 BACKEND = RAIZ / "backend"
 FRONTEND = RAIZ / "frontend"
 VARIABLE = "TDS_PRUEBA_CONTRASENA"

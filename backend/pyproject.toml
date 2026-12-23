@@ -48,4 +48,4 @@ check_untyped_defs = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-markers = ["bd: necesita los contenedores de docker/bd-pruebas.yml"]
+markers = ["bd: necesita los contenedores de docker/compose.bd-pruebas.yml"]

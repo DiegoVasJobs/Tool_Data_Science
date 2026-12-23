@@ -13,6 +13,12 @@ Agregacion = Literal["conteo", "suma", "promedio"]
 Direccion = Literal["asc", "desc"]
 MotorBD = Literal["postgresql", "mysql", "sqlserver"]  # mysql incluye MariaDB
 ModoCarga = Literal["completa", "parte"]
+# Cifrado de la conexión con un servidor que no es este equipo (en 127.0.0.1, localhost o ::1 los
+# datos no pasan por la red y no se exige). verificado: TLS con el certificado comprobado;
+# sin_verificar: TLS sin comprobar el certificado; sin_cifrado: sin exigir TLS.
+Cifrado = Literal["verificado", "sin_verificar", "sin_cifrado"]
+# Nombre de equipo o dirección IP, sin comas, barras ni espacios (ver ADR 0004).
+PATRON_SERVIDOR = r"^[A-Za-z0-9:][A-Za-z0-9.\-:]*$"
 
 MAX_CANTIDAD_FILAS = 500
 
@@ -115,10 +121,11 @@ class Grafico(BaseModel):
 class NuevaConexion(BaseModel):
     nombre: str = Field(min_length=1, max_length=100, description="Nombre para reconocerla")
     motor: MotorBD
-    servidor: str = Field(min_length=1, max_length=253)
+    servidor: str = Field(min_length=1, max_length=253, pattern=PATRON_SERVIDOR)
     puerto: int = Field(ge=1, le=65535)
     base: str = Field(min_length=1, max_length=128)
     usuario: str = Field(min_length=1, max_length=128)
+    cifrado: Cifrado = "verificado"
     contrasena: SecretStr | None = Field(
         default=None,
         max_length=1024,
@@ -136,6 +143,7 @@ class Conexion(BaseModel):
     puerto: int
     base: str
     usuario: str
+    cifrado: Cifrado
     tiene_contrasena: bool
 
 
@@ -146,6 +154,10 @@ class TablaBD(BaseModel):
 
 class Mensaje(BaseModel):
     mensaje: str
+    aviso: str | None = Field(
+        default=None,
+        description="Advertencia para mostrar aparte, por ejemplo que el usuario puede escribir",
+    )
 
 
 class AbrirTablaBD(BaseModel):
