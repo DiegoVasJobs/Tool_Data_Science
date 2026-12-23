@@ -45,8 +45,11 @@ jobs:
       # Para actualizar: editar .github/auditoria/pip-audit.in y regenerar pip-audit.txt con
       # `uv pip compile .github/auditoria/pip-audit.in --generate-hashes --universal --python-version 3.11 --no-header -o .github/auditoria/pip-audit.txt`
       - run: uv venv "$RUNNER_TEMP/venv-audit" --python 3.11
-      - run: uv pip install --require-hashes --only-binary :all: --python "$RUNNER_TEMP/venv-audit" -r ../.github/auditoria/pip-audit.txt
-      - run: "$RUNNER_TEMP/venv-audit/bin/pip-audit" --no-deps --disable-pip --strict -r "$RUNNER_TEMP/requirements-audit.txt"
+      # Bloques `|`: el texto `:all: ` y un comando que empieza con comillas no son YAML válido en una línea.
+      - run: |
+          uv pip install --require-hashes --only-binary :all: --python "$RUNNER_TEMP/venv-audit" -r ../.github/auditoria/pip-audit.txt
+      - run: |
+          "$RUNNER_TEMP/venv-audit/bin/pip-audit" --no-deps --disable-pip --strict -r "$RUNNER_TEMP/requirements-audit.txt"
 
   frontend:
     name: frontend
