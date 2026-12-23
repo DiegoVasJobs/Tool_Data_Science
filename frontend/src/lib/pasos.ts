@@ -97,6 +97,11 @@ export interface Borrador {
   tipoUnion: TipoUnion
 }
 
+/** Primer tipo de destino distinto del tipo actual de la columna (cambiar al mismo tipo no sirve). */
+export function tipoDestinoPorDefecto(actual: TipoColumna | undefined): TipoColumna {
+  return TIPOS_DESTINO.find((t) => t !== actual) ?? 'texto'
+}
+
 export function borradorInicial(columnas: Columna[], tipo: TipoPaso = 'filtrar'): Borrador {
   const primera = columnas[0]?.nombre ?? ''
   const numerica = columnas.find((c) => esNumerica(c.tipo))?.nombre ?? ''
@@ -105,7 +110,7 @@ export function borradorInicial(columnas: Columna[], tipo: TipoPaso = 'filtrar')
     columna: primera,
     operador: 'igual',
     valor: '',
-    nuevoTipo: 'texto',
+    nuevoTipo: tipoDestinoPorDefecto(columnas[0]?.tipo),
     columnasNulos: [],
     accion: 'eliminar_filas',
     nuevoNombre: '',

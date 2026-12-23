@@ -669,6 +669,11 @@ input[aria-invalid='true'] {
   border-left: 3px solid var(--acento);
 }
 
+/* Después de una lista de datos (detalle de un paso) el margen negativo la taparía. */
+.datos + .nota-abierta {
+  margin-top: var(--espacio-3);
+}
+
 .pestanas {
   display: flex;
   gap: var(--espacio-1);

@@ -17,8 +17,10 @@ test.describe('gráficos', () => {
 
     const tabla = page.getByRole('region', { name: /Valores del gráfico/ }).getByRole('table')
     await expect(tabla.locator('tbody tr')).toHaveCount(porRegion.size)
+    // La primera celda de cada fila es su encabezado (th scope="row"); se leen las dos.
+    await expect(tabla.getByRole('rowheader')).toHaveCount(porRegion.size)
     const filas = await tabla.locator('tbody tr').evaluateAll((trs) =>
-      trs.map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent ?? '')),
+      trs.map((tr) => [...tr.querySelectorAll('th, td')].map((c) => c.textContent ?? '')),
     )
     for (const [region, conteo] of porRegion) {
       expect(filas).toContainEqual([region, String(conteo)])

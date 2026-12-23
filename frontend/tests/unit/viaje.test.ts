@@ -473,3 +473,13 @@ describe('etiquetas del Sankey con muchos pasos', () => {
     expect(pocos.series[0].label.formatter).toBe('{b}')
   })
 })
+
+describe('cambiar tipo propone un destino distinto del actual', () => {
+  it('el borrador inicial y el primer destino distinto', async () => {
+    const { borradorInicial: inicial, tipoDestinoPorDefecto } = await import('../../src/lib/pasos.ts')
+    expect(tipoDestinoPorDefecto('entero')).toBe('decimal')
+    expect(tipoDestinoPorDefecto('texto')).toBe('entero')
+    expect(tipoDestinoPorDefecto(undefined)).toBe('entero')
+    expect(inicial([{ nombre: 'region', tipo: 'texto' }], 'cambiar_tipo').nuevoTipo).not.toBe('texto')
+  })
+})

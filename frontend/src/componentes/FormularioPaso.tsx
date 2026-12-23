@@ -18,6 +18,7 @@ import {
   necesitaValor,
   operadoresFiltro,
   TIPOS_DESTINO,
+  tipoDestinoPorDefecto,
   TIPOS_PASO,
   type Borrador,
   type ErrorFormulario,
@@ -109,7 +110,9 @@ export function FormularioPaso({ columnas, posicion, alGuardar, alCancelar }: Pr
       const campo = document.getElementById(resultado.error.campo)
       if (campo) {
         // El mensaje del campo se lee al enfocarlo (aria-describedby): no se repite como alerta.
+        // Si el foco ya estaba en ese campo, enfocarlo no dice nada: se anuncia el error.
         setErrorSinCampo(null)
+        if (document.activeElement === campo) anunciar(resultado.error.mensaje)
         campo.focus()
       } else {
         setErrorSinCampo(resultado.error.mensaje)
@@ -203,7 +206,11 @@ export function FormularioPaso({ columnas, posicion, alGuardar, alCancelar }: Pr
       {b.tipo === 'cambiar_tipo' && (
         <>
           <Campo id={CAMPOS_PASO.columna} etiqueta="Columna" error={mensaje(CAMPOS_PASO.columna)}>
-            {selectorColumna(CAMPOS_PASO.columna, b.columna, (columna) => cambiar({ columna }))}
+            {selectorColumna(CAMPOS_PASO.columna, b.columna, (columna) => {
+              const actual = columnas.find((c) => c.nombre === columna)?.tipo
+              // Si el destino elegido es el tipo que ya tiene la columna, se propone otro.
+              cambiar({ columna, nuevoTipo: b.nuevoTipo === actual ? tipoDestinoPorDefecto(actual) : b.nuevoTipo })
+            })}
           </Campo>
           <Campo id="paso-nuevo-tipo" etiqueta="Nuevo tipo" ayuda="Los valores que no se puedan convertir quedan vacíos; el paso avisa cuántos fueron.">
             <select id="paso-nuevo-tipo" value={b.nuevoTipo} onChange={(e) => cambiar({ nuevoTipo: e.target.value as Borrador['nuevoTipo'] })}>
@@ -467,6 +474,12 @@ function CamposUnir({
   const listaOtro = columnasOtro.datos
   // Sin poder leer sus columnas (o sus hojas), se vuelve al campo de texto.
   const errorColumnas = columnasOtro.error ?? (etiqueta ? tablas.error : null)
+
+  // Mientras se cargan, el campo de columnas está deshabilitado y Tab lo salta: se avisa al llegar.
+  const anunciarColumnas = useAnunciar()
+  useEffect(() => {
+    if (listaOtro && listaOtro.length > 0) anunciarColumnas(`Columnas del otro archivo listas: ${listaOtro.length}.`)
+  }, [listaOtro, anunciarColumnas])
 
   // Al llegar las columnas se elige por defecto la que se llama igual que la de este archivo, o la primera.
   useEffect(() => {

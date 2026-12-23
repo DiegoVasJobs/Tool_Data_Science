@@ -279,7 +279,15 @@ def test_una_senal_de_terminar_corta_el_hook_con_error(tmp_path: Path) -> None:
     atajo.write_text(
         "#!/usr/bin/env bash\n"
         'case "$*" in *version_info*) exit 0 ;; esac\n'
-        'kill -TERM "$PPID"\n'
+        # Sube por los procesos padre hasta el bash del hook (entre medio puede estar «timeout»)
+        # y le manda TERM a él.
+        "pid=$PPID\n"
+        "for _ in 1 2 3 4; do\n"
+        '  if tr "\\0" " " < "/proc/$pid/cmdline" 2> /dev/null | grep -q pre-commit; then\n'
+        '    kill -TERM "$pid"; break\n'
+        "  fi\n"
+        '  pid=$(cat "/proc/$pid/ppid" 2> /dev/null) || break\n'
+        "done\n"
         "exit 0\n",
         encoding="utf-8",
         newline="\n",
@@ -290,3 +298,63 @@ def test_una_senal_de_terminar_corta_el_hook_con_error(tmp_path: Path) -> None:
         tmp_path / "r", {"app/n.py": b"x = 1\n"}, patrones="Nombre\n", entorno=entorno
     )
     assert resultado.returncode != 0, resultado.stdout + resultado.stderr
+
+
+# --- S-9 a S-11 (tercera pasada de seguridad) ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("texto", "patron"),
+    [
+        # Una sola barra invertida en el archivo (como en «C:\Users\García»); con dos barras el
+        # hook anterior ya lo bloqueaba.
+        ("ruta = r'C:\\Users\\García\\f'", "García"),  # ruta de Windows
+        ("ruta = r'base\\ÑANDÚ'", "Ñandú"),
+        ("ruta = r'dir\\Perez'", "perez"),  # también sin tildes
+        ('{"nota": "linea\\nGarcía"}', "García"),  # JSON con un escape
+    ],
+)
+def test_un_nombre_precedido_por_una_barra_invertida_se_bloquea(
+    tmp_path: Path, texto: str, patron: str
+) -> None:
+    """S-9: los escapes de regex se respetan solo en los patrones, nunca en el texto revisado."""
+    resultado = _correr_hook(tmp_path, {"app/n.py": (texto + "\n").encode()}, patron + "\n")
+    assert resultado.returncode == 1, resultado.stdout + resultado.stderr
+    assert "nombre real" in resultado.stdout
+
+
+def test_las_lineas_de_comentario_del_archivo_de_patrones_se_ignoran(tmp_path: Path) -> None:
+    patrones = "# Nombres reales, uno por línea\nGarcía\n"
+    comentario = _correr_hook(tmp_path / "a", {"app/n.py": b"x = 'Nombres reales'\n"}, patrones)
+    assert comentario.returncode == 0, comentario.stdout + comentario.stderr
+    nombre = _correr_hook(tmp_path / "b", {"app/n.py": "x = 'García'\n".encode()}, patrones)
+    assert nombre.returncode == 1
+
+
+@pytest.mark.skipif(shutil.which("timeout") is None, reason="hace falta el comando timeout")
+def test_un_patron_con_retroceso_catastrofico_no_cuelga_el_commit(tmp_path: Path) -> None:
+    """S-10: «(a+)+$» contra muchas «a» seguidas de otro carácter tarda minutos; el hook lo corta a
+    los 30 s y cancela el commit (nunca lo deja pasar)."""
+    texto = b"x = '" + b"a" * 40 + b"!'\n"
+    resultado = _correr_hook(tmp_path, {"app/n.py": texto}, "(a+)+$\n")
+    assert resultado.returncode == 1, resultado.stdout + resultado.stderr
+    assert "no se pudo revisar" in resultado.stdout
+
+
+def test_no_usa_un_python_que_este_dentro_del_repositorio(tmp_path: Path) -> None:
+    """S-11: con «.» en el PATH, un «python» del propio repositorio no debe ejecutarse."""
+    repo = tmp_path / "r"
+    repo.mkdir()
+    for nombre in ("python3", "python", "py"):
+        falso = repo / nombre
+        falso.write_text(
+            "#!/usr/bin/env bash\necho ejecutado > hook_engannado.txt\nexit 0\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        falso.chmod(0o755)
+    entorno = {**os.environ, "PATH": f".{os.pathsep}{os.environ['PATH']}"}
+    resultado = _correr_hook(repo, {"app/n.py": "x = 'García'\n".encode()}, "García\n", entorno)
+    assert not (repo / "hook_engannado.txt").exists()
+    # Con el Python real del sistema la revisión se hace y encuentra el nombre.
+    assert resultado.returncode == 1, resultado.stdout + resultado.stderr

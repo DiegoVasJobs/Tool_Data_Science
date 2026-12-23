@@ -225,9 +225,9 @@ function TablaPuntos({ grafico, tipoX }: { grafico: Grafico; tipoX: TipoColumna 
           <tbody>
             {visibles.map(([x, y], i) => (
               <tr key={i}>
-                <td className={tipoX === 'texto' || tipoX === 'fecha' ? undefined : 'num'}>
+                <th scope="row" className={tipoX === 'texto' || tipoX === 'fecha' ? undefined : 'num'}>
                   {formatearCelda(x, grafico.tipo === 'histograma' ? 'decimal' : tipoX) ?? '(vacío)'}
-                </td>
+                </th>
                 <td className="num">{formatearCelda(y, tipoY) ?? '—'}</td>
               </tr>
             ))}

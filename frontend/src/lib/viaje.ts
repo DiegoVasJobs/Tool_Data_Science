@@ -232,6 +232,10 @@ export function opcionesSankey(datos: DatosSankey, paleta: Paleta, estrecho: boo
         lineStyle: { color: 'source', opacity: OPACIDAD_ENLACES, curveness: 0.5 },
         label: {
           color: paleta.texto,
+          // Halo del color del fondo: las etiquetas quedan encima de los enlaces y sin él no llegan a
+          // 4,5:1 en modo oscuro.
+          textBorderColor: paleta.superficie,
+          textBorderWidth: 3,
           fontFamily: FUENTE,
           fontSize: 12,
           overflow: 'truncate',
