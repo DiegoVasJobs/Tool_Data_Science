@@ -6,7 +6,7 @@ Herramienta local de análisis de datos para abrir un archivo o una tabla de una
 
 ![Viaje de los datos en escritorio: botón para descargar los datos del paso, diagrama con el origen y tres pasos (filtrar, columna calculada y agrupar), lista de pasos, botón para descargar el script de Python y detalle del paso elegido con filas antes y después](docs/capturas/escritorio-viaje.png)
 
-> Estado: versión 1.0.0 lista en `dev` (2026-12-23). Fases 1 a 5 unidas y auditoría completa de seguridad, accesibilidad y rendimiento hecha y corregida; falta unir el PR de `dev` a `main`. Cómo está hecho cada archivo: [guía del proyecto](docs/guia/README.md). Ver [Estado del proyecto](#estado-del-proyecto).
+> Estado: [versión 1.0.0](https://github.com/DiegoVasJobs/Tool_Data_Science/releases/tag/v1.0.0) publicada en `main` (2026-12-23), con las fases 1 a 5 y la auditoría completa de seguridad, accesibilidad y rendimiento corregida. En `dev`, mejoras posteriores: las consultas canceladas se cortan en el servidor y la interfaz avisa cuando un cálculo tarda. Cómo está hecho cada archivo: [guía del proyecto](docs/guia/README.md). Ver [Estado del proyecto](#estado-del-proyecto).
 
 ## Qué se puede hacer
 
@@ -289,7 +289,7 @@ spikes/             Pruebas de tecnología antes de decidir (01: motor de datos)
 
 ## Estado del proyecto
 
-Versión 1.0.0 lista en `dev`, a la espera de su unión a `main`.
+Versión 1.0.0 publicada en `main` el 2026-12-23.
 
 | Fase | Contenido | Estado |
 |---|---|---|
@@ -300,7 +300,8 @@ Versión 1.0.0 lista en `dev`, a la espera de su unión a `main`.
 | 4 | Viaje de los datos: siete tipos de paso, diagrama y Sankey | Unida en `dev` |
 | 5 | Exportar datos, gráficos y script de Python; este README; guía de cada archivo (`docs/guia/`) | Unida en `dev` |
 | Final | Auditoría completa (seguridad, accesibilidad y rendimiento), con todo lo encontrado corregido | Hecha |
-| v1.0.0 | PR de `dev` a `main` | Abierto, a la espera de unirse |
+| v1.0.0 | PR #8 de `dev` a `main` y etiqueta `v1.0.0` | Publicada |
+| Mejoras | Cortar en el servidor las consultas canceladas; aviso cuando un cálculo tarda; `httpx2` en las pruebas | Unidas en `dev` |
 
 Límites conocidos: un solo archivo abierto a la vez; Windows como sistema de uso (el almacén de credenciales es el de Windows); una persona por equipo (ver [Seguridad](#seguridad)). Ideas que no están hechas: ventana propia, guardar y reabrir sesiones y consultas SQL escritas a mano. El plan y el registro de trabajo son archivos locales; el repositorio versiona los README, los ADR y la [guía del proyecto](docs/guia/README.md) (técnica y en lenguaje simple).
 
@@ -324,3 +325,11 @@ Dependencias principales (licencias leídas de los metadatos de las versiones in
 El diagrama del viaje usa React Flow. La interfaz oculta su marca de atribución (`hideAttribution`), lo que la licencia MIT permite; esta tabla le da el crédito.
 
 Más detalle: [`backend/README.md`](backend/README.md) y [`frontend/README.md`](frontend/README.md).
+
+## Derechos de autor
+
+© 2026 DiegoVasJobs. Todos los derechos reservados.
+
+Este repositorio es público para que se pueda revisar como portafolio: cómo está construida la herramienta, sus pruebas y sus decisiones técnicas. **No tiene una licencia de código abierto.** Sin permiso escrito del autor no se puede copiar, modificar, distribuir, publicar como propio ni usar con fines comerciales todo o parte del código, la documentación o las capturas. Ver el código en GitHub, y hacer las copias que GitHub necesita para mostrarlo, está permitido por sus términos de uso.
+
+Las dependencias mantienen sus propias licencias (ver [Créditos y licencias](#créditos-y-licencias)). Los datos de `datos_ejemplo/` y de las pruebas son ficticios.
