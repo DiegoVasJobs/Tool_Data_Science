@@ -32,6 +32,8 @@ def vaciar_temporal(config: Config) -> None:
 
 
 _UNIDADES_BYTES = {"B": 1, "KiB": 1024, "MiB": 1024**2, "GiB": 1024**3, "TiB": 1024**4}
+MAX_CARACTERES_VISTA = 10_000  # por celda; una página con muchas columnas de texto muestra menos
+AVISO_RECORTE = "… (texto recortado)"
 
 
 def _fraccion_de_memoria(con: duckdb.DuckDBPyConnection, fraccion: float) -> None:
@@ -96,6 +98,14 @@ def tipo_contrato(tipo_sql: str) -> TipoColumna:
     ):
         return "entero"
     return "texto"
+
+
+def para_mostrar(valor: Any) -> Valor:
+    """Como `normalizar`, con los textos muy largos recortados (perfil y gráficos)."""
+    normal = normalizar(valor)
+    if isinstance(normal, str) and len(normal) > MAX_CARACTERES_VISTA:
+        return normal[:MAX_CARACTERES_VISTA] + AVISO_RECORTE
+    return normal
 
 
 def normalizar(valor: Any) -> Valor:

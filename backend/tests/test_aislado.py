@@ -55,6 +55,16 @@ ATAQUES = {
 }
 
 
+# Textos que congelaban el servidor porque los analizaba él (S-6): lo que tarda o reserva memoria es
+# el analizador de DuckDB, antes de planificar nada.
+TEXTOS = {
+    "paréntesis abiertos": "select " + "(" * 9_000,
+    "paréntesis con error adentro": "(" * 4_000 + "1 1" + ")" * 4_000,
+    "paréntesis mal cerrados": "(" * 4_000 + "]" * 4_000,
+    "signos menos": "select " + "- " * 4_990,
+}
+
+
 @pytest.fixture
 def config(tmp_path: Path) -> Config:
     return hacer_config(tmp_path)
@@ -177,6 +187,37 @@ def test_un_ataque_queda_contenido_en_el_proceso_aparte(
     sin_restos(g, procesos)
     assert g.agregar_paso(sql("select count(*) as n from anterior")).pasos[0].filas_despues == 1
     assert g.filas(0, 5, None, "asc").filas == [{"n": 6}]
+
+
+@pytest.mark.parametrize("consulta", list(TEXTOS.values()), ids=list(TEXTOS))
+def test_analizar_un_texto_hostil_no_congela_el_servidor(
+    hacer_gestor: Callable[..., GestorDataset], procesos: list[Any], consulta: str
+) -> None:
+    g = hacer_gestor(segundos_paso=SEGUNDOS)
+    fin = threading.Event()
+    pausas = [0.0]
+
+    def latir() -> None:
+        """La pausa más larga de otro hilo: si algo retiene el GIL, crece."""
+        antes = time.monotonic()
+        while not fin.wait(0.01):
+            ahora = time.monotonic()
+            pausas[0] = max(pausas[0], ahora - antes)
+            antes = ahora
+
+    hilo = threading.Thread(target=latir)
+    hilo.start()
+    inicio = time.monotonic()
+    try:
+        with Vigia() as vigia, pytest.raises(ErrorUsuario):
+            g.agregar_paso(sql(consulta))
+    finally:
+        fin.set()
+        hilo.join()
+    assert time.monotonic() - inicio < SEGUNDOS + 3
+    assert pausas[0] < 1.5
+    assert vigia.pico - vigia.base < MAX_CRECIMIENTO
+    sin_restos(g, procesos)
 
 
 def test_abrir_otro_archivo_mata_el_proceso_enseguida(
@@ -357,9 +398,9 @@ def test_solo_se_exportan_las_relaciones_que_la_consulta_lee(
     pedidas: list[tuple[str, str]] = []
     exportar = servicio_pasos._exportar_entrada
 
-    def anotar(cursor: Any, relacion: str, final: str, ruta: Path, corte: Corte) -> str:
+    def anotar(cursor: Any, relacion: str, final: str, *resto: Any) -> str:
         pedidas.append((relacion, final))
-        return exportar(cursor, relacion, final, ruta, corte)
+        return exportar(cursor, relacion, final, *resto)
 
     monkeypatch.setattr(servicio_pasos, "_exportar_entrada", anotar)
     g.agregar_paso(sql("select * from paso_1"))
@@ -370,6 +411,69 @@ def test_solo_se_exportan_las_relaciones_que_la_consulta_lee(
     pedidas.clear()
     g.agregar_paso(sql("select * from origen"))
     assert pedidas == [("datos", ""), ("paso_4", "LIMIT 0")]
+
+
+@pytest.mark.parametrize(
+    ("consulta", "columnas"),
+    [
+        ("select sum(ID) s from anterior", ["id"]),
+        ("select count(*) n from anterior", ["id"]),  # al menos una, para contar las filas
+        ("select region from anterior", ["region"]),
+        ("select * from anterior", ["id", "region"]),
+        ("select t from anterior t", ["id", "region"]),
+    ],
+)
+def test_solo_se_exportan_las_columnas_que_la_consulta_nombra(
+    g: GestorDataset, monkeypatch: pytest.MonkeyPatch, consulta: str, columnas: list[str]
+) -> None:
+    copiadas: list[str] = []
+    exportar = servicio_pasos._exportar_entrada
+
+    def anotar(*args: Any) -> str:
+        seleccion = exportar(*args)
+        copiadas.append(seleccion)
+        return seleccion
+
+    monkeypatch.setattr(servicio_pasos, "_exportar_entrada", anotar)
+    g.agregar_paso(sql(consulta))
+    assert [[c for c in ("id", "region") if f'AS "{c}"' in s] for s in copiadas] == [columnas]
+
+
+def test_una_suma_despues_de_una_union_llega_en_orden_de_numero(
+    g: GestorDataset, config: Config
+) -> None:
+    """La suma viaja como texto: el orden tiene que ser el del número (9 antes que 10)."""
+    escribir_csv({"n": [9, 10, 100], "k": [1, 2, 3]}, config.carpetas[0] / "n.csv")
+    g.agregar_paso(PasoUnir(archivo_id="0/n.csv", columna_izquierda="id", columna_derecha="k"))
+    g.agregar_paso(
+        PasoAgrupar(por=["k"], agregaciones=[AgregacionPaso(funcion="suma", columna="n")])
+    )
+    g.agregar_paso(sql("select suma_n from anterior"))
+    assert [f["suma_n"] for f in g.filas(0, 5, None, "asc").filas] == [9, 10, 100]
+
+
+def test_una_pagina_con_celdas_grandes_se_recorta(g: GestorDataset) -> None:
+    """S-8: doce columnas de 262.144 letras y cien filas daban una página de 314 MB."""
+    texto = "list_reduce(string_split(lpad('', 19, 'a'), ''), lambda a, b: a || a)"
+    columnas = ", ".join(f"s as c{i}" for i in range(12))
+    g.agregar_paso(sql(f"with a as (select {texto} s) select {columnas} from a, range(100)"))
+    filas = g.filas(0, 100, None, "asc").filas
+    assert len(filas) == 100
+    assert sum(len(str(v)) for f in filas for v in f.values()) < 21_000_000
+    assert str(filas[0]["c0"]).endswith("… (texto recortado)")
+    g.agregar_paso(sql("select length(c0) n from anterior limit 1"))
+    assert g.filas(0, 1, None, "asc").filas == [{"n": 2**18}]  # el dato sigue entero
+
+
+def test_sin_tope_de_memoria_en_el_sistema_no_se_ejecuta(
+    g: GestorDataset, procesos: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(aislado.sys, "platform", "darwin")
+    with pytest.raises(ParametroInvalido) as error:
+        g.agregar_paso(sql("select * from anterior"))
+    monkeypatch.undo()
+    assert error.value.detalle == servicio_pasos.MSG_SIN_AISLAMIENTO
+    assert procesos == []
 
 
 def test_despues_de_una_union_la_consulta_ve_las_filas_en_el_orden_de_la_tabla(
@@ -388,7 +492,12 @@ def test_una_celda_enorme_se_rechaza(g: GestorDataset, procesos: list[Any]) -> N
         g.agregar_paso(sql(f"select string_agg({RELLENO}, '') from range(101)"))
     sin_restos(g, procesos)
     g.agregar_paso(sql(f"select string_agg({RELLENO}, '') as t from range(100)"))
-    assert len(str(g.filas(0, 1, None, "asc").filas[0]["t"])) == 1_000_000
+    # Se guarda entera; en la tabla, el perfil y los gráficos se ve recortada.
+    assert g._con is not None
+    assert g._con.cursor().execute("SELECT length(t) FROM paso_1").fetchall() == [(1_000_000,)]
+    frecuentes = g.perfil().columnas[0].frecuentes
+    assert frecuentes is not None
+    assert len(str(frecuentes[0].valor)) < 11_000
 
 
 def test_un_resultado_de_varios_lotes_conserva_el_orden(g: GestorDataset) -> None:

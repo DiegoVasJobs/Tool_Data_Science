@@ -18,7 +18,7 @@ from app.esquemas import (
     Perfil,
     PerfilColumna,
 )
-from app.motor.conexion import normalizar
+from app.motor.conexion import normalizar, para_mostrar
 
 TRAMOS = 30
 TOP_FRECUENTES = 10
@@ -297,7 +297,7 @@ def _frecuentes(
             ).fetchall()
             for k, c in enumerate(lote):
                 resultado[c.nombre] = [
-                    Frecuente(valor=normalizar(v), conteo=int(n)) for kk, v, n in filas if kk == k
+                    Frecuente(valor=para_mostrar(v), conteo=int(n)) for kk, v, n in filas if kk == k
                 ]
     return resultado
 

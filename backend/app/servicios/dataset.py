@@ -44,6 +44,8 @@ from app.esquemas import (
     Viaje,
 )
 from app.motor.conexion import (
+    AVISO_RECORTE,
+    MAX_CARACTERES_VISTA,
     abrir_conexion,
     bloquear,
     normalizar,
@@ -66,6 +68,9 @@ MSG_OTRA_APERTURA = (
     "Mientras se reabría la sesión se abrió otra cosa, así que sus pasos no se aplicaron. "
     "Vuelva a abrir la sesión."
 )
+# Texto que se manda en una página de la tabla: con muchas celdas enormes serían cientos de MB.
+MAX_CARACTERES_PAGINA = 20_000_000
+MIN_CARACTERES_VISTA = 200
 MSG_CONSULTA_CANCELADA = "Se canceló la consulta."
 MSG_PASO_CANCELADO = "Se canceló: el paso no se agregó."
 MSG_PASO_CORTADO = (
@@ -120,6 +125,25 @@ class _Registro:
 
 class _Cortada(SinDataset):
     """La consulta o el paso se interrumpió porque cambió el archivo o se quitó un paso."""
+
+
+def _columnas_recortadas(cursor: duckdb.DuckDBPyConnection, relacion: str, cantidad: int) -> str:
+    """Las columnas de una página de `cantidad` filas, con los textos muy largos recortados. Solo
+    cambia lo que se muestra: exportar, los pasos y el perfil usan el texto completo."""
+    columnas = [
+        (ident(str(f[0])), f[1] == "VARCHAR")
+        for f in cursor.execute(f"DESCRIBE {ident(relacion)}").fetchall()
+    ]
+    textos = sum(es_texto for _, es_texto in columnas)
+    tope = MAX_CARACTERES_PAGINA // max(textos * cantidad, 1)
+    tope = min(max(tope, MIN_CARACTERES_VISTA), MAX_CARACTERES_VISTA)
+    return ", ".join(
+        f"CASE WHEN length({c}) > {tope} THEN left({c}, {tope}) || '{AVISO_RECORTE}' "
+        f"ELSE {c} END AS {c}"
+        if es_texto
+        else c
+        for c, es_texto in columnas
+    )
 
 
 class GestorDataset:
@@ -440,7 +464,8 @@ class GestorDataset:
                 # Nulos al final en ambas direcciones.
                 clausula = f"ORDER BY {ident(orden)} {sentido} NULLS LAST, {desempate}"
             resultado = cursor.execute(
-                f"SELECT * FROM {ident(relacion)} {clausula} LIMIT ? OFFSET ?",
+                f"SELECT {_columnas_recortadas(cursor, relacion, cantidad)} FROM "
+                f"(SELECT * FROM {ident(relacion)} {clausula} LIMIT ? OFFSET ?)",
                 [cantidad, desde],
             )
             nombres = [str(d[0]) for d in resultado.description]
@@ -652,13 +677,13 @@ class GestorDataset:
     # --- pasos del viaje --------------------------------------------------------------------
 
     def viaje(self) -> Viaje:
-        """El origen y cada paso. Si se está agregando un paso, espera a que termine o se corte:
-        quien lo canceló pregunta enseguida qué quedó y necesita una respuesta definitiva."""
+        """El origen y cada paso."""
         with self._estado:
-            self._estado.wait_for(
-                lambda: self._corte_del_paso is None, timeout=self.config.segundos_paso
-            )
             return self._viaje()
+
+    def agregando_paso(self) -> bool:
+        """True mientras se crea un paso, hasta que queda guardado o se descarta."""
+        return self._corte_del_paso is not None
 
     def _viaje(self) -> Viaje:
         """Requiere `_estado` tomado."""
@@ -738,7 +763,6 @@ class GestorDataset:
             finally:
                 with self._estado:
                     self._corte_del_paso = None
-                    self._estado.notify_all()
 
     def _traducir_fallo(self, error: BaseException, construccion: Corte) -> None:
         """Convierte lo que salió mal al crear un paso en un error de una frase. Si no hay nada

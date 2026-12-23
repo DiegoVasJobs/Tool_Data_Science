@@ -1,11 +1,13 @@
-"""Proceso aparte que planifica y ejecuta una consulta SQL ya validada (ADR 0007).
+"""Proceso aparte que analiza, planifica y ejecuta una consulta SQL (ADR 0007).
 
 Lo lanza `motor/aislado.py` con `python -I`: solo importa la biblioteca estándar, DuckDB y pyarrow,
 nada de la aplicación. Si la consulta pide demasiada memoria o no termina, muere este proceso y no
 el servidor. Habla por líneas de JSON:
 
-1. recibe las entradas (archivos Arrow) y el texto envuelto; responde las columnas del resultado;
-2. recibe el SELECT que guarda el resultado; lo escribe en un archivo Arrow y responde las filas.
+1. recibe los topes y el texto de la consulta; responde el tipo de cada sentencia y su árbol, que
+   valida el proceso principal (aquí todavía no se planifica nada);
+2. recibe las entradas (archivos Arrow); responde las columnas del resultado;
+3. recibe el SELECT que guarda el resultado; lo escribe en un archivo Arrow y responde las filas.
 
 Un fallo responde `{"error": <clase>, "mensaje": <texto>}` y termina. El texto de DuckDB solo
 llega hasta el proceso principal, que lo traduce.
@@ -49,6 +51,22 @@ def limitar_en_linux(tope: int) -> None:
     ctypes.CDLL(None).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
 
 
+def analizar(con: Any, consulta: str, envuelta: str) -> dict[str, Any]:
+    """Tipo de cada sentencia de `consulta` y, si es un solo SELECT, el árbol (en JSON) de
+    `consulta` y de `envuelta`. Solo lee el texto: no planifica ni ejecuta la consulta.
+
+    Se hace en este proceso porque el analizador de DuckDB puede reservar gigabytes y no se puede
+    interrumpir (por ejemplo, con miles de paréntesis abiertos).
+    """
+    sentencias = [s.type.name for s in con.extract_statements(consulta)]
+    arboles = []
+    if sentencias == ["SELECT"]:
+        for texto in (consulta, envuelta):
+            fila = con.execute("SELECT json_serialize_sql(?::VARCHAR)", [texto]).fetchall()[0]
+            arboles.append(str(fila[0]))
+    return {"sentencias": sentencias, "arboles": arboles}
+
+
 def ejecutar(pedido: dict[str, Any]) -> None:
     import duckdb
     import pyarrow
@@ -68,17 +86,19 @@ def ejecutar(pedido: dict[str, Any]) -> None:
     con.execute("SET temp_directory = ?", [pedido["temporal"]])
     con.execute("SET max_temp_directory_size = ?", [pedido["max_temporal"]])
     con.execute("SET TimeZone = ?", [pedido["zona"]])
-    for numero, relacion in enumerate(pedido["relaciones"]):
+    con.execute("SET enable_external_access = false")
+    con.execute("SET lock_configuration = true")
+
+    envuelta = pedido["envuelta"]
+    responder(analizar(con, pedido["consulta"], envuelta))
+
+    for numero, relacion in enumerate(leer()["relaciones"]):
         tabla = pyarrow.ipc.open_file(pyarrow.memory_map(relacion["archivo"])).read_all()
         con.register(f"_entrada_{numero}", tabla)
         con.execute(
             f'CREATE TEMP VIEW "{relacion["nombre"]}" AS '  # noqa: S608
             f"SELECT {relacion['seleccion']} FROM _entrada_{numero}"
         )
-    con.execute("SET enable_external_access = false")
-    con.execute("SET lock_configuration = true")
-
-    envuelta = pedido["envuelta"]
     filas = con.execute(f"DESCRIBE SELECT * FROM (\n{envuelta}\n)").fetchall()  # noqa: S608
     columnas = []
     if len(filas) <= pedido["max_columnas"]:

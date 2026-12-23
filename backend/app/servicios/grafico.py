@@ -9,7 +9,7 @@ import duckdb
 from app.dominio.sql import ident
 from app.errores import ParametroInvalido
 from app.esquemas import Agregacion, Columna, Grafico, InfoDataset, TipoGrafico, Valor
-from app.motor.conexion import normalizar
+from app.motor.conexion import normalizar, para_mostrar
 from app.servicios.formato import miles
 from app.servicios.perfil import TRAMOS, histograma, numerico
 
@@ -49,7 +49,7 @@ def _valor_agregado(agregacion: Agregacion, y: str | None) -> str:
 
 
 def _puntos(filas: list[tuple[object, object]]) -> list[tuple[Valor, Valor]]:
-    return [(normalizar(a), normalizar(b)) for a, b in filas]
+    return [(para_mostrar(a), normalizar(b)) for a, b in filas]
 
 
 def _barras(

@@ -4,6 +4,7 @@ Los árboles se leen con `json_serialize_sql` de DuckDB, que no ejecuta la consu
 """
 
 import json
+import time
 from typing import Any
 
 import duckdb
@@ -89,12 +90,64 @@ def test_limpiar(consulta: str, esperada: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "consulta", ["   ", ";", "-- nada", "/* nada */", "  -- a\n/* b\n c */ ;", "\n\n"]
+    "consulta",
+    ["   ", ";", "-- nada", "/* nada */", "  -- a\n/* b\n c */ ;", "\n\n", "-- a\n;;\n/* b */;"],
 )
 def test_limpiar_rechaza_una_consulta_vacia(consulta: str) -> None:
     with pytest.raises(ParametroInvalido) as error:
         limpiar(consulta)
     assert error.value.detalle == sql_libre.MSG_VACIA
+
+
+@pytest.mark.parametrize(
+    "consulta",
+    ["-- " + "-" * 200 + "\nselect 1", "/**/" * 2_000 + "select 1", "-- -" * 2_000 + "\nselect 1"],
+)
+def test_los_separadores_largos_no_congelan_la_validacion(consulta: str) -> None:
+    """S-5: una línea de 36 guiones tardaba 4 s y con 60 no terminaba, sin poder cortarla."""
+    inicio = time.perf_counter()
+    assert limpiar(consulta) == consulta
+    assert time.perf_counter() - inicio < 1
+
+
+@pytest.mark.parametrize(
+    ("consulta", "necesarias"),
+    [
+        ("select ID, count(*) from anterior group by all", {"id"}),
+        ("select a.id from anterior a join origen b using (region)", {"id", "region"}),
+        ("select 1 from anterior where Región > 1 order by monto", {"región", "monto"}),
+        ("with t as (select id from anterior) select x.id from t x", {"id"}),
+        ("select sum(id) over (partition by region) from anterior", {"id", "region"}),
+        ('select "Mi Col" from anterior', {"mi col"}),
+    ],
+)
+def test_columnas_nombradas(consulta: str, necesarias: set[str]) -> None:
+    nombradas = sql_libre.columnas_nombradas(arbol(consulta))
+    assert nombradas is not None and necesarias <= nombradas
+    assert "otra" not in nombradas
+
+
+@pytest.mark.parametrize(
+    "consulta",
+    [
+        "select * from anterior",
+        "from anterior",
+        "select * exclude (id) from anterior",
+        "select columns('i.*') from anterior",
+        "select a.* from anterior a",
+        "select #1 from anterior",
+        "select x from anterior t(x)",
+        "select t from anterior t",
+        "select anterior from anterior",
+        "select count(*) from anterior natural join origen",
+        "select id from anterior order by all",
+        "select id from (pivot anterior on region in ('a') using sum(id))",
+        "select id from (select * from anterior)",
+        "select value from (unpivot anterior on id, monto)",
+    ],
+)
+def test_columnas_nombradas_ante_la_duda_pide_todas(consulta: str) -> None:
+    assert sql_libre.columnas_nombradas(arbol(consulta)) is None
 
 
 @pytest.mark.parametrize("caracter", ["\x00", "\x01", "\x08", "\x0b", "\x1b", "\x7f", "\ud800"])

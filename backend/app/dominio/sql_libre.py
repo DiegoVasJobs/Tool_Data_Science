@@ -45,7 +45,6 @@ MSG_NUMERO_GRANDE = (
 )
 
 _MINUSCULAS = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
-_SOLO_COMENTARIOS = re.compile(r"(?:\s|--[^\n]*|/\*.*?\*/)*", re.DOTALL)
 _RELACION_ANTERIOR = re.compile(r"datos|paso_[0-9]{1,3}")
 # Nombres sin paréntesis que DuckDB resuelve como función de la sesión si no hay esa columna.
 _PALABRAS_DE_SESION = frozenset(
@@ -135,10 +134,11 @@ def limpiar(consulta: str, simbolos: list[tuple[int, bool]]) -> str:
         if datos[posicion : posicion + 1] != b";":
             break
         corte = posicion
-    limpia = (consulta if corte is None else datos[:corte].decode("utf-8")).rstrip()
-    if _SOLO_COMENTARIOS.fullmatch(limpia):
+    # Se decide con los símbolos y no con una expresión regular: una línea de guiones largos la
+    # hacía crecer de forma exponencial, sin poder cortarla.
+    if not any(not comentario and (corte is None or p < corte) for p, comentario in simbolos):
         _rechazar(MSG_VACIA)
-    return limpia
+    return (consulta if corte is None else datos[:corte].decode("utf-8")).rstrip()
 
 
 def nombres_permitidos(n: int) -> list[str]:
@@ -354,6 +354,45 @@ class _Validador:
                 or int(texto) > MAX_LARGO_RELLENO
             ):
                 _rechazar(MSG_RELLENO)
+
+
+def columnas_nombradas(nodo: dict[str, Any]) -> frozenset[str] | None:
+    """Los textos del árbol (con `casefold`), entre los que están todas las columnas que la
+    consulta puede leer; `None` si puede leer columnas que no nombra.
+
+    Sirve para copiar al proceso aparte solo esas columnas. Ante la duda sobran nombres: un texto
+    o un alias que coincide con una columna solo hace copiar una de más.
+    """
+    textos: set[str] = set()
+    tablas: set[str] = set()
+    sueltas: set[str] = set()
+    pendientes: list[Any] = [nodo]
+    while pendientes:
+        valor = pendientes.pop()
+        if isinstance(valor, str):
+            textos.add(valor.casefold())
+        elif isinstance(valor, list):
+            pendientes.extend(valor)
+        elif isinstance(valor, dict):
+            # `*`, COLUMNS(…), #1, NATURAL JOIN, PIVOT y UNPIVOT, y los alias de columnas por
+            # posición: `anterior AS t(a, b)`.
+            if (
+                valor.get("class") in ("STAR", "POSITIONAL_REFERENCE")
+                or valor.get("type") == "PIVOT"
+                or valor.get("ref_type") == "NATURAL"
+                or valor.get("column_name_alias")
+            ):
+                return None
+            nombres = valor.get("column_names")
+            if valor.get("class") == "COLUMN_REF" and nombres and len(nombres) == 1:
+                sueltas.add(str(nombres[0]).casefold())
+            elif "class" not in valor:
+                tablas.update(
+                    str(valor[c]).casefold() for c in ("alias", "table_name") if valor.get(c)
+                )
+            pendientes.extend(valor.values())
+    # `SELECT t FROM anterior t` devuelve la fila entera.
+    return None if sueltas & tablas else frozenset(textos)
 
 
 def _sin_posiciones(valor: Any) -> Any:

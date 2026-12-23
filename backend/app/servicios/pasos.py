@@ -1,9 +1,9 @@
 """Apoyo de los pasos del viaje: describir vistas, cargar el archivo de una unión (ADR 0005) y
 crear un paso SQL (ADR 0007).
 
-Una consulta SQL se valida en este proceso (solo se analiza el texto, sin planificar nada) y se
-planifica y ejecuta en un proceso aparte (`motor/aislado.py`). Las filas van y vuelven en archivos
-Arrow de una carpeta temporal propia.
+Una consulta SQL se analiza, planifica y ejecuta en un proceso aparte (`motor/aislado.py`); este
+proceso solo valida el árbol que recibe. Las filas van y vuelven en archivos Arrow de una carpeta
+temporal propia.
 
 El archivo que se une nunca se adjunta ni se lee con la conexión de trabajo (E-012): se carga en
 una conexión desechable propia y sus filas pasan por un lector de Arrow a la tabla `aux_N`.
@@ -179,20 +179,15 @@ def limpiar_sql(config: Config) -> None:
         shutil.rmtree(carpeta, ignore_errors=True)
 
 
-def _traducido(error: duckdb.Error, consulta: str) -> ParametroInvalido:
-    return ParametroInvalido(sql_libre.traducir_error(type(error).__name__, str(error), consulta))
-
-
 def _simbolos(consulta: str) -> list[tuple[int, bool]]:
     sql_libre.comprobar_caracteres(consulta)
     return [(int(p), t == duckdb.token_type.comment) for p, t in duckdb.tokenize(consulta)]
 
 
-def _arbol(cursor: duckdb.DuckDBPyConnection, sql: str, consulta: str) -> dict[str, Any]:
-    """El árbol de la única sentencia de `sql`, sin ejecutarla."""
-    texto = cursor.execute("SELECT json_serialize_sql(?::VARCHAR)", [sql]).fetchall()[0][0]
+def _arbol(texto: str, consulta: str) -> dict[str, Any]:
+    """El nodo de la única sentencia de un árbol de `json_serialize_sql`."""
     try:
-        arbol = json.loads(str(texto))
+        arbol = json.loads(texto)
     except RecursionError:
         raise ParametroInvalido(sql_libre.MSG_ANIDADA) from None
     if arbol.get("error"):
@@ -208,25 +203,21 @@ def _arbol(cursor: duckdb.DuckDBPyConnection, sql: str, consulta: str) -> dict[s
 
 
 def _validar_sql(
-    cursor: duckdb.DuckDBPyConnection,
+    analisis: dict[str, Any],
     consulta: str,
     n: int,
     relacion_anterior: str,
     columnas: frozenset[str],
-) -> tuple[str, frozenset[str]]:
-    """Valida la consulta del paso `n` sin planificarla. Devuelve el texto que se puede ejecutar y
-    las relaciones (`datos`, `paso_k`) que lee."""
-    try:
-        sentencias = cursor.extract_statements(consulta)
-    except duckdb.Error as error:
-        raise _traducido(error, consulta) from None
-    sql_libre.comprobar_sentencias([s.type.name for s in sentencias], consulta)
-    nodo = _arbol(cursor, consulta, consulta)
+) -> tuple[frozenset[str], frozenset[str] | None]:
+    """Valida la consulta del paso `n` con lo que devolvió `proceso_sql.analizar`. Devuelve las
+    relaciones (`datos`, `paso_k`) que lee y las columnas que nombra (`None`: todas)."""
+    sql_libre.comprobar_sentencias([str(s) for s in analisis["sentencias"]], consulta)
+    suelta, envuelta = analisis["arboles"]
+    nodo = _arbol(suelta, consulta)
     usados = sql_libre.validar(nodo, sql_libre.nombres_permitidos(n), columnas)
-    envuelta = sql_libre.envolver(consulta, relacion_anterior)
-    sql_libre.misma_consulta(nodo, _arbol(cursor, envuelta, consulta))
+    sql_libre.misma_consulta(nodo, _arbol(envuelta, consulta))
     nombres = {"anterior": relacion_anterior, "origen": "datos"}
-    return envuelta, frozenset(nombres.get(u, u) for u in usados)
+    return frozenset(nombres.get(u, u) for u in usados), sql_libre.columnas_nombradas(nodo)
 
 
 def _exportar_entrada(
@@ -235,16 +226,23 @@ def _exportar_entrada(
     final: str,
     ruta: Path,
     corte: Corte,
+    nombradas: frozenset[str] | None = None,
 ) -> str:
     """Escribe `relacion` (con `final`: su ORDER BY, o `LIMIT 0` si la consulta no la lee) en un
-    archivo Arrow. Devuelve la lista de columnas con la que el hijo recupera los tipos."""
+    archivo Arrow, solo con las columnas `nombradas` (`None`: todas). Devuelve la lista de columnas
+    con la que el hijo recupera los tipos."""
     salen, llegan = [], []
-    for fila in cursor.execute(f"DESCRIBE {ident(relacion)}").fetchall():
+    todas = cursor.execute(f"DESCRIBE {ident(relacion)}").fetchall()
+    if nombradas is not None:
+        # Al menos una, para que `count(*)` cuente las filas.
+        todas = [f for f in todas if str(f[0]).casefold() in nombradas] or todas[:1]
+    for fila in todas:
         columna, tipo = ident(str(fila[0])), str(fila[1])
         como_texto = tipo in _VIAJAN_COMO_TEXTO
         salen.append(f"CAST({columna} AS VARCHAR) AS {columna}" if como_texto else columna)
         llegan.append(f"CAST({columna} AS {tipo}) AS {columna}")
-    consulta = f"SELECT {', '.join(salen)} FROM {ident(relacion)} {final}"  # noqa: S608
+    # El orden va adentro: afuera, un ORDER BY tomaría las columnas ya convertidas a texto.
+    consulta = f"SELECT {', '.join(salen)} FROM (SELECT * FROM {ident(relacion)} {final})"  # noqa: S608
     lector = cursor.sql(consulta).to_arrow_reader(100_000)
     with (
         pyarrow.OSFile(str(ruta), "wb") as archivo,
@@ -301,30 +299,23 @@ def crear_sql(
     orden: Callable[[str], str],
     corte: Corte,
 ) -> str:
-    """Valida la consulta, la ejecuta en un proceso aparte, guarda su resultado en la tabla `aux` y
+    """Valida y ejecuta la consulta con un proceso aparte, guarda su resultado en la tabla `aux` y
     crea `vista` sobre ella. `orden(relacion)` es el ORDER BY con el que la persona ve esa relación.
 
     Devuelve el SELECT que se ejecutó (lo usa el script). Con una tabla se conserva el ORDER BY,
     `random()` no cambia al pasar de página y la consulta corre una sola vez.
     """
     consulta = sql_libre.limpiar(paso.consulta, _simbolos(paso.consulta))
-    envuelta, usadas = _validar_sql(cursor, consulta, n, relacion_anterior, columnas)
+    envuelta = sql_libre.envolver(consulta, relacion_anterior)
     raiz = _carpeta_sql(config)
     raiz.mkdir(parents=True, exist_ok=True)
     carpeta = Path(tempfile.mkdtemp(prefix="paso_", dir=raiz))
     try:
-        relaciones = []
-        # La envoltura nombra la relación anterior y `datos` aunque la consulta no las lea.
-        for nombre in sorted(usadas | {relacion_anterior, "datos"}):
-            archivo = carpeta / f"{nombre}.arrow"
-            final = orden(nombre) if nombre in usadas else "LIMIT 0"
-            seleccion = _exportar_entrada(cursor, nombre, final, archivo, corte)
-            relaciones.append({"nombre": nombre, "archivo": str(archivo), "seleccion": seleccion})
         zona = cursor.execute("SELECT current_setting('TimeZone')").fetchall()[0][0]
         memoria = aislado.memoria_del_hijo(config.memoria_duckdb)
-        pedido = {
+        inicio = {
+            "consulta": consulta,
             "envuelta": envuelta,
-            "relaciones": relaciones,
             "memoria": memoria,
             "tope_proceso": memoria + aislado.MARGEN_PROCESO,
             "temporal": str(carpeta / "tmp"),
@@ -337,9 +328,26 @@ def crear_sql(
         }
         salida = carpeta / "resultado.arrow"
         with aislado.ProcesoSql(carpeta, memoria + aislado.MARGEN_PROCESO) as proceso:
-            respuesta = proceso.pedir(pedido, corte)
-            if "error" in respuesta:
-                raise _fallo_del_proceso(respuesta, consulta)
+
+            def pedir(pedido: dict[str, Any]) -> dict[str, Any]:
+                respuesta = proceso.pedir(pedido, corte)
+                if "error" in respuesta:
+                    raise _fallo_del_proceso(respuesta, consulta)
+                return respuesta
+
+            usadas, nombradas = _validar_sql(
+                pedir(inicio), consulta, n, relacion_anterior, columnas
+            )
+            relaciones = []
+            # La envoltura nombra la relación anterior y `datos` aunque la consulta no las lea.
+            for nombre in sorted(usadas | {relacion_anterior, "datos"}):
+                archivo = carpeta / f"{nombre}.arrow"
+                final = orden(nombre) if nombre in usadas else "LIMIT 0"
+                seleccion = _exportar_entrada(cursor, nombre, final, archivo, corte, nombradas)
+                relaciones.append(
+                    {"nombre": nombre, "archivo": str(archivo), "seleccion": seleccion}
+                )
+            respuesta = pedir({"relaciones": relaciones})
             cantidad = int(respuesta["cantidad"])
             if cantidad == 0:
                 raise ParametroInvalido("La consulta no devuelve columnas.")
@@ -351,9 +359,7 @@ def crear_sql(
             sql = sql_libre.sql_del_resultado(
                 envuelta, [(str(c), str(t)) for c, t in respuesta["columnas"]]
             )
-            respuesta = proceso.pedir({"sql": sql, "salida": str(salida)}, corte)
-            if "error" in respuesta:
-                raise _fallo_del_proceso(respuesta, consulta)
+            respuesta = pedir({"sql": sql, "salida": str(salida)})
         if int(respuesta["filas"]) > config.max_filas_union:
             raise ParametroInvalido(
                 f"La consulta devuelve más de {miles(config.max_filas_union)} filas. Filtre o "

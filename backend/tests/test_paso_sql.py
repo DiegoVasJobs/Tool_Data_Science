@@ -25,7 +25,7 @@ from app.esquemas import (
     PasoSQL,
     PasoUnir,
 )
-from app.motor import aislado
+from app.motor import aislado, proceso_sql
 from app.motor.conexion import normalizar
 from app.servicios import pasos as servicio_pasos
 from app.servicios.dataset import GestorDataset
@@ -248,17 +248,28 @@ def test_la_bateria_tiene_suficientes_casos() -> None:
 
 @pytest.mark.parametrize("plantilla", ESCAPES, ids=[c[:60] for c in ESCAPES])
 def test_escape_rechazado_sin_ejecutar(
-    g: GestorDataset, config: Config, procesos: list[Any], plantilla: str
+    g: GestorDataset,
+    config: Config,
+    procesos: list[Any],
+    plantilla: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    exportadas: list[Any] = []
+    monkeypatch.setattr(servicio_pasos, "_exportar_entrada", lambda *a: exportadas.append(a))
     secreto = config.carpetas[0] / "secreto.csv"
     secreto.write_text(f"a\n{SECRETO}\n", encoding="utf-8")
     consulta = plantilla.replace("{ruta}", secreto.as_posix())
     assert g._con is not None
     # `_validar_sql` no ejecuta la consulta: que falle aquí prueba que no llega a ejecutarse.
     with pytest.raises(ParametroInvalido):
-        servicio_pasos._validar_sql(
-            g._con.cursor(), limpiar(consulta), 1, "datos", frozenset({"id"})
-        )
+        limpia = limpiar(consulta)
+        try:
+            analisis = proceso_sql.analizar(
+                g._con.cursor(), limpia, sql_libre.envolver(limpia, "datos")
+            )
+        except duckdb.Error as fallo:
+            raise ParametroInvalido("No se pudo analizar.") from fallo
+        servicio_pasos._validar_sql(analisis, limpia, 1, "datos", frozenset({"id"}))
     antes = relaciones(g)
     with pytest.raises(ParametroInvalido) as error:
         g.agregar_paso(sql(consulta))
@@ -271,7 +282,9 @@ def test_escape_rechazado_sin_ejecutar(
     assert len(detalle) < 250
     assert relaciones(g) == antes == ["datos"]
     assert g.viaje().pasos == []
-    assert procesos == []  # rechazar no llega a lanzar el proceso de las consultas
+    # El proceso aparte analizó el texto, no recibió datos y ya terminó.
+    assert exportadas == []
+    assert all(p.poll() is not None for p in procesos)
 
 
 @pytest.mark.parametrize(

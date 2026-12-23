@@ -22,6 +22,7 @@ from app.api import pasos as ruta_pasos
 from app.config import Config
 from app.errores import Cancelada, ParametroInvalido
 from app.esquemas import PasoFiltrar, PasoSQL
+from app.motor.corte import Corte
 from app.servicios import dataset as modulo_dataset
 from app.servicios.dataset import GestorDataset
 from tests.datos import escribir_csv, hacer_config
@@ -432,10 +433,29 @@ def test_leer_el_viaje_espera_al_paso_que_se_esta_agregando(
     with ThreadPoolExecutor(2) as hilos:
         paso = hilos.submit(g.agregar_paso, PasoFiltrar(columna="id", operador="mayor", valor=1))
         assert empezo.wait(LIMITE)
-        lectura = hilos.submit(g.viaje)
-        time.sleep(0.3)
-        en_espera = not lectura.done()
-        seguir.set()
-        assert en_espera
-        assert len(lectura.result(LIMITE).pasos) == 1
+
+        async def leer() -> None:
+            pedidos = [_PedidoFalso(g, threading.Event()) for _ in range(60)]
+            lecturas = [asyncio.ensure_future(ruta_pasos.viaje(p)) for p in pedidos]  # type: ignore[arg-type]
+            await asyncio.sleep(0.3)
+            en_espera = not any(t.done() for t in lecturas)
+            hilos_ocupados = threading.active_count()
+            seguir.set()
+            assert en_espera
+            assert hilos_ocupados < 60  # esperar no ocupa hilos del servidor (S-7)
+            assert {len(v.pasos) for v in await asyncio.gather(*lecturas)} == {1}
+
+        asyncio.run(leer())
         paso.result(LIMITE)
+
+
+def test_dejar_de_esperar_el_viaje_si_el_navegador_cancela(
+    config: Config, hacer_gestor: Callable[..., GestorDataset]
+) -> None:
+    g = _abrir(config, hacer_gestor)
+    cortar = threading.Event()
+    cortar.set()
+    g._corte_del_paso = Corte()
+    with pytest.raises(Cancelada):
+        asyncio.run(ruta_pasos.viaje(_PedidoFalso(g, cortar)))  # type: ignore[arg-type]
+    g._corte_del_paso = None

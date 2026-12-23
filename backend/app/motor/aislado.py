@@ -3,7 +3,7 @@
 El tope es del proceso entero, no solo de DuckDB (`memory_limit` no cubre todo lo que se reserva).
 En Windows lo pone un Job Object que además mata al hijo si muere el servidor y no le deja crear
 otros procesos; si no se puede crear o asignar, no se ejecuta nada. En Linux lo pone el propio
-hijo con `setrlimit` antes de planificar.
+hijo con `setrlimit` antes de analizar la consulta. En otros sistemas no se ejecuta.
 """
 
 import ctypes
@@ -162,6 +162,8 @@ class ProcesoSql:
         self._cola: queue.Queue[bytes] = queue.Queue()
 
     def __enter__(self) -> "ProcesoSql":
+        if sys.platform != "win32" and not sys.platform.startswith("linux"):
+            raise SinAislamiento  # en otros sistemas no hay cómo poner el tope de memoria
         ejecutable, entorno = _ejecutable_y_entorno(self.carpeta)
         try:
             self.proceso = subprocess.Popen(  # noqa: S603
