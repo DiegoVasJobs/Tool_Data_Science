@@ -15,7 +15,6 @@ concurrency:
 env:
   UV_VERSION: "0.11.29"
   NODE_VERSION: "24"
-  PIP_AUDIT_VERSION: "2.10.1"
 
 jobs:
   backend:
@@ -42,7 +41,12 @@ jobs:
       - run: uv run pytest
       # Auditoría de dependencias (incluye las de desarrollo); falla ante cualquier vulnerabilidad conocida.
       - run: uv export --locked --no-hashes --no-emit-project -o "$RUNNER_TEMP/requirements-audit.txt"
-      - run: uvx pip-audit==${{ env.PIP_AUDIT_VERSION }} --no-deps --disable-pip --strict -r "$RUNNER_TEMP/requirements-audit.txt"
+      # pip-audit y todas sus dependencias se instalan con hashes verificados (entorno aparte).
+      # Para actualizar: editar .github/auditoria/pip-audit.in y regenerar pip-audit.txt con
+      # `uv pip compile .github/auditoria/pip-audit.in --generate-hashes --universal --python-version 3.11 --no-header -o .github/auditoria/pip-audit.txt`
+      - run: uv venv "$RUNNER_TEMP/venv-audit" --python 3.11
+      - run: uv pip install --require-hashes --only-binary :all: --python "$RUNNER_TEMP/venv-audit" -r ../.github/auditoria/pip-audit.txt
+      - run: "$RUNNER_TEMP/venv-audit/bin/pip-audit" --no-deps --disable-pip --strict -r "$RUNNER_TEMP/requirements-audit.txt"
 
   frontend:
     name: frontend
