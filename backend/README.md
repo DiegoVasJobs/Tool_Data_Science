@@ -16,7 +16,7 @@ Sirve `../frontend/dist`: compile antes el frontend y reinicie el servidor despu
 ## Probar
 
 ```bash
-uv run pytest                     # 1195 pruebas recolectadas (1084 corren sin Docker en Windows y 111 se saltan: marcador `bd` y las que se saltan por diseño); incluye una medición de 10 millones de filas que se salta si falta el parquet del spike 01
+uv run pytest                     # 1293 pruebas recolectadas (1182 corren sin Docker en Windows y 111 se saltan: marcador `bd` y las que se saltan por diseño); incluye una medición de 10 millones de filas que se salta si falta el parquet del spike 01
 uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
 uv run python -c "import duckdb, python_calamine"   # comprueba que Smart App Control no bloquea las librerías nativas (HANDOFF E-002)
 ```
@@ -91,6 +91,15 @@ La prueba de junction de `tests/test_archivos.py` solo corre en Windows. Los dat
 - **Cancelar pedidos**: si el navegador aborta un pedido de `filas`, `perfil` o `grafico`, la ruta (`async`, con `api/cancelable.py`) avisa al servicio con un `threading.Event` y se interrumpe la consulta de DuckDB; responde `Cancelada` (409, «Se canceló la consulta.»), sin cursores ni hilos pendientes. Un perfil cancelado no se guarda; quien esperaba ese mismo perfil lo calcula él.
 - Una exportación a la vez (semáforo). Si está tomado, el pedido espera hasta `SEGUNDOS_ESPERA_CUPO` (2 s), por si la anterior está terminando de enviarse, y después responde `Ocupado` (429); solo un pedido espera a la vez y los demás reciben 429 enseguida. `terminar()` libera el cupo antes de borrar la carpeta. La ruta es `async` y usa `api/cancelable.py` (el mismo ayudante que `filas`, `perfil` y `grafico`): corre la escritura en un hilo y cada 0,25 s mira si el navegador cortó la petición (`request.is_disconnected()`); si cortó, activa un `threading.Event` que `Corte.vigilar` revisa, se interrumpe la escritura y se responde `Cancelada` (409), sin dejar archivos. Si se cancela la propia ruta (al cerrar el servidor), el archivo que el hilo entregue igual se borra y libera el cupo. Excel admite hasta 1.048.575 filas (`MAX_FILAS_EXCEL`); con más, el error pide usar CSV, Parquet o un filtro. Excel necesita la extensión `excel` (`app.preparar`). Nombre de descarga: `<archivo>[_<tabla>]_paso<N>.<formato>` saneado con `dominio/nombres.py`.
 - **Script de Python** (`dominio/script.py`, `GET /api/pasos/script`): función pura que arma un `.py` con `duckdb`. El SQL de cada paso sale de `pasos.sql_de`, el mismo de la herramienta. Rutas, hojas, tablas y SQL se escriben con `repr()` como literales de Python; la ruta del archivo va como parámetro de la lectura. De una base en un servidor solo se lee la URL de la variable de entorno `TDS_URL_BD`: ni la contraseña ni la URL van en el script. `tests/test_script.py` ejecuta el script generado en un subproceso y compara su resultado con el de la herramienta.
+
+## Sesiones guardadas (Fase 6, ADR 0006)
+
+- `servicios/sesiones.py` (`GestorSesiones`): cada sesión es un `ContenidoSesion` (la receta: origen y pasos, nunca datos ni contraseñas) en `datos/.tds/sesiones/<id>.json`, con `id = secrets.token_hex(8)` y escritura atómica (temporal y reemplazo). Un candado serializa las escrituras y otro las reaperturas.
+- `listar` ordena por `actualizada` (la más reciente primero) y omite sin error los archivos dañados o con nombre que no es un id hexadecimal. `origen` es una frase: `archivo, hoja` o `conexión: esquema.tabla`; si la conexión ya no existe lo dice.
+- `abrir` pasa el `archivo_id` por `archivos.resolver` (carpetas permitidas) o la tabla por `GestorConexiones.preparar_carga`, y aplica los pasos con `GestorDataset.agregar_paso`. Si un paso falla, se detiene y `aviso` dice cuántos se aplicaron y por qué falló el siguiente. Un origen que no se puede abrir devuelve el error del resolvedor o de la conexión.
+- `importar` guarda con id nuevo, `actualizada` = ahora y **`importada = true`** (aunque el archivo diga lo contrario); no comprueba rutas ni conexiones (se comprueban al abrir). La interfaz pide confirmar antes de abrir una importada; al abrirla se quita la marca. `exportar` entrega `<nombre saneado>.sesion.json` con `Content-Disposition` ASCII en `filename` y UTF-8 en `filename*`.
+- **Reabrir es atómico:** después de abrir el origen, `GestorDataset.apertura()` da (generación, origen) y cada paso se agrega con `agregar_paso(paso, generacion=…)`, que lo rechaza (`MSG_OTRA_APERTURA`) si otra petición abrió otra cosa entretanto. Un error inesperado cierra lo abierto.
+- **Topes:** `MAX_SESIONES` (500) y `MAX_BYTES_SESIONES` (50 MB entre todas); un archivo importado, `MAX_BYTES_SESION` (1 MB, en la ruta). `listar` recuerda lo leído y solo relee los archivos con otra fecha de cambio o tamaño. Al iniciar se borran los `*.tmp` de escrituras cortadas.
 
 ## Excel: cómo se detectan los tipos
 

@@ -9,12 +9,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import archivos, conexiones, dataset, exportar, pasos
+from app.api import archivos, conexiones, dataset, exportar, pasos, sesiones
 from app.config import Config
 from app.errores import ErrorUsuario
 from app.seguridad.middleware import ProteccionLocal
 from app.servicios.conexiones import GestorConexiones
 from app.servicios.dataset import GestorDataset
+from app.servicios.sesiones import GestorSesiones
 
 MARCA_TOKEN = "%TDS_TOKEN%"  # noqa: S105 (marca que se reemplaza, no un secreto)
 SIN_INTERFAZ = (
@@ -64,6 +65,7 @@ def crear_app(config: Config) -> FastAPI:
     app.state.config = config
     app.state.gestor = gestor
     app.state.conexiones = GestorConexiones(config)
+    app.state.sesiones = GestorSesiones(config, gestor, app.state.conexiones)
 
     @app.exception_handler(ErrorUsuario)
     async def error_usuario(_: Request, error: ErrorUsuario) -> JSONResponse:
@@ -78,6 +80,7 @@ def crear_app(config: Config) -> FastAPI:
     app.include_router(conexiones.router)
     app.include_router(pasos.router)
     app.include_router(exportar.router)
+    app.include_router(sesiones.router)
 
     indice = config.dist / "index.html"
     html = (

@@ -21,7 +21,7 @@ Documentos relacionados: las reglas del proyecto y el registro de trabajo (archi
 Una sola pantalla sin router. Tiene tres zonas:
 
 - encabezado con el nombre de la herramienta;
-- panel lateral con dos secciones: «Archivos» (lista de la carpeta de datos) y «Bases de datos» (conexiones guardadas, formulario y tablas);
+- panel lateral con dos secciones: «Archivos» (lista de la carpeta de datos) y «Bases de datos» (conexiones guardadas, formulario y tablas) y «Sesiones» (sesiones guardadas: abrir, renombrar, exportar, borrar e importar);
 - contenido principal: el archivo o tabla abierto, con el selector de pasos, el botón de descarga de datos y cuatro pestañas (Tabla, Perfil, Gráficos, Viaje).
 
 El frontend **no calcula estadísticas ni transforma datos**: pide al servidor páginas de filas, perfiles, datos de gráficos y pasos, y solo los muestra. Lo único que calcula es presentación (formato de números, opciones de ECharts, nodos del diagrama, validación de formularios).
@@ -92,8 +92,8 @@ frontend/
     hooks/                 Hooks de React
     componentes/           Vistas
   tests/
-    unit/                  Vitest (13 archivos, 244 pruebas)
-    e2e/                   Playwright (12 archivos, 76 pruebas × 2 tamaños) + ayudas, global-setup y global-teardown
+    unit/                  Vitest (15 archivos, 278 pruebas)
+    e2e/                   Playwright (13 archivos, 85 pruebas × 2 tamaños) + ayudas, global-setup y global-teardown
     fixtures/              Datos ficticios para E2E (los genera scripts/generar_ejemplos.py)
   dist/, node_modules/, playwright-report/, test-results/   Generados e ignorados por git
 ```
@@ -117,7 +117,7 @@ componentes  -->  hooks  -->  api/cliente  -->  lib/descarga (solo nombreDeConte
 1. El navegador pide `/`. El backend responde `index.html` con el token en el `<meta>` y las cabeceras de seguridad.
 2. `main.tsx` importa `index.css`, crea un `<link rel="icon" type="image/svg+xml">` con la ruta del `favicon.svg` empaquetado y lo agrega a `<head>` (el servidor solo sirve `/assets`, y `index.html` no lleva el enlace), y monta `<App />` dentro de `<StrictMode>`.
 3. `App` ejecuta dos `useCarga`: `archivos` (`GET /api/archivos`) y `conexiones` (`GET /api/conexiones`).
-4. `App` calcula `listasCargadas`: verdadero cuando **las dos** listas ya respondieron (con datos o con error). Solo entonces dibuja `PanelBasesDatos` y el texto inicial «Abra un archivo o una tabla de una base de datos…». Motivo (E-016): si cada lista pintara lo suyo al llegar, la segunda empujaba lo ya dibujado y el desplazamiento de diseño (CLS) llegaba a 0,04–0,05 de forma intermitente; el límite es 0,02.
+4. `App` calcula `listasCargadas`: verdadero cuando **las tres** listas (archivos, conexiones y sesiones) ya respondieron (con datos o con error). Solo entonces dibuja `PanelBasesDatos`, `PanelSesiones` y el texto inicial «Abra un archivo o una tabla de una base de datos…». Motivo (E-016): si cada lista pintara lo suyo al llegar, la segunda empujaba lo ya dibujado y el desplazamiento de diseño (CLS) llegaba a 0,04–0,05 de forma intermitente; el límite es 0,02.
 5. `PanelArchivos` se dibuja desde el inicio: muestra «Cargando archivos…», luego la lista, el mensaje de lista vacía o el error con «Intentar de nuevo».
 6. La región viva (`<div role="status" aria-live="polite" className="solo-lectores">`) está montada desde el principio, porque los lectores de pantalla solo anuncian cambios en regiones que ya existían.
 
@@ -135,7 +135,7 @@ Tablas de una base (`TablasConexion` -> `App.abrirBD`): igual, con `api.abrirBD(
 1. `setApertura({estado: 'abriendo', ...})` y anuncio inmediato `Abriendo <nombre>…` con `escribirAnuncio` de `lib/anuncios.ts` (sin esperar los 400 ms).
 2. Espera `pedir()`. Con éxito: `setAbierto(previo => ({numero: previo.numero + 1, origen, info}))`, `apertura` vuelve a `libre`, anuncia `Se abrió <nombre> (hoja|tabla X): N filas. <nota>` y pliega los dos paneles del lateral (en celular).
 3. Con error: `setAbierto(null)` (el servidor ya cerró el archivo anterior, así que sus vistas no responderían), vacía la región viva (el error visible tiene `role="alert"` y se anuncia solo) y `apertura = {estado: 'error', error}`. Un error que no es `ErrorApi` se convierte en el mensaje de «sin conexión».
-4. `numero` aumenta en cada apertura, aunque se abra el mismo archivo. Los componentes que dependen de la apertura llevan `key={abierto.numero}` (`DescargarDatos`, `Pestanas`): se desmontan y vuelven a crear, y con eso cancelan sus peticiones pendientes y reinician su estado.
+4. `numero` aumenta en cada apertura, aunque se abra el mismo archivo. Los componentes que dependen de la apertura llevan `key={abierto.numero}` (`DescargarDatos`, `GuardarSesion`, `Pestanas`): se desmontan y vuelven a crear, y con eso cancelan sus peticiones pendientes y reinician su estado.
 5. Un efecto lleva el foco al `<h2>` del archivo (`titulo.current?.focus()`) cuando cambia `numeroAbierto`. Motivo (E-011): el botón pulsado queda deshabilitado/plegado y, si el foco se quedara ahí, el teclado volvería al inicio de la página.
 6. Otro efecto actualiza `document.title` a `<nombre> — Tool Data Science`.
 
@@ -312,7 +312,7 @@ Componente raíz (`export default App`). Es el único dueño del estado de «qu�
 | `abrirBD(conexion, tabla, modo, filas?)` | Abre una tabla con `api.abrirBD(cuerpoAbrirBD(...))`; el nombre mostrado es `esquema.tabla` |
 | `saltarAlContenido(evento)` | El enlace «Ir al contenido» hace `preventDefault` y enfoca `#contenido` (un ancla sola no siempre mueve el foco) |
 
-**Qué dibuja**: `AnunciosContexto.Provider` con `anunciar` (de `lib/anuncios.ts`); el enlace «Ir al contenido»; `RegionViva`; el encabezado («Todo se procesa en este equipo»); el `<aside>` con `PanelArchivos` y `PanelBasesDatos`; `<main id="contenido" tabIndex={-1} aria-label="Contenido">` con el error de apertura, el aviso de carga, el texto vacío y, si hay algo abierto, la sección con `<h2>`, el resumen, «Mostrando: …» (si hay pasos), la nota del archivo, `DescargarDatos` y `Pestanas`.
+**Qué dibuja**: `AnunciosContexto.Provider` con `anunciar` (de `lib/anuncios.ts`); el enlace «Ir al contenido»; `RegionViva`; el encabezado («Todo se procesa en este equipo»); el `<aside>` con `PanelArchivos`, `PanelBasesDatos` y `PanelSesiones`; `<main id="contenido" tabIndex={-1} aria-label="Contenido">` con el error de apertura, el aviso de carga, el texto vacío y, si hay algo abierto, la sección con `<h2>`, el resumen, «Mostrando: …» (si hay pasos), la nota del archivo, el aviso de la sesión reabierta (si hay), `DescargarDatos` con `GuardarSesion` (`.barra-datos`) y `Pestanas`.
 
 ### 3.3 `src/api/cliente.ts`
 
@@ -584,6 +584,12 @@ Una prueba (`opcionesGrafico.test.ts`, «paleta y index.css») comprueba que las
 
 **`LienzoEcharts.tsx`** — envoltorio de ECharts (export `default`, para `lazy`). Registra con `echarts.use([...])` solo `BarChart`, `LineChart`, `SankeyChart`, `ScatterChart`, `GridComponent`, `TooltipComponent`, `CanvasRenderer` y `SVGRenderer` (el dibujante SVG no se carga aparte: `echarts/renderers` es la única entrada que permite el `exports` de ECharts 6.1.0 y trae los dos). Props: `opciones`, `etiqueta?` (sin etiqueta el lienzo es decorativo: `aria-hidden`), `className?`, `exportador?`. Un efecto crea la instancia y un `ResizeObserver` que llama `resize()` solo si el contenedor mide más de 0 (con la pestaña oculta mide 0); la limpieza desconecta el observador y destruye la instancia. Otro efecto aplica `setOption({animation: !reducir, ...opciones}, {notMerge: true})`. `useImperativeHandle` implementa `png` y `svg` (2.6).
 
+**`PanelSesiones.tsx`** — sección «Sesiones». Props: `sesiones` (resultado de `useCarga`, cargado por `App`), `abriendo`, `plegado`, `alAbrir`, `alPlegar`. Cada sesión muestra nombre, origen, pasos (`textoPasos`) y fecha (`fechaSesion`), con «Abrir», «Renombrar», «Exportar» y «Borrar» (el nombre de la sesión va en un texto solo para lectores). «Abrir» queda `aria-disabled` mientras se abre otra cosa y se enlaza con `aria-describedby` al motivo («Espere: se está abriendo otra cosa.»). «Renombrar» abre un formulario en línea (foco en el campo; Escape cancela; nombre vacío da un error asociado al campo) y devuelve el foco a «Renombrar». «Borrar» pide confirmación con el foco en «Cancelar»; al borrar el foco va a «Importar sesión». «Exportar» usa `useDescarga` con `api.exportarSesion`. «Importar sesión» es un botón que abre un `<input type="file" hidden>`: rechaza más de 1 MB (`errorTamanoSesion`) sin enviar, lee con `File.text()`, comprueba que sea JSON y envía el contenido; los errores del servidor se muestran con su frase. Los avisos van en una región `role="status"` siempre presente.
+
+**`GuardarSesion.tsx`** — «Guardar sesión» (junto a «Descargar datos», con `key={abierto.numero}`). Props: `nombreSugerido` (nombre del archivo abierto) y `alGuardar` (recarga la lista). El botón abre un formulario en línea con foco en el campo; al guardar muestra «Se guardó la sesión «X».» y devuelve el foco al botón; Escape cancela.
+
+**`lib/sesiones.ts`** — lógica pura: `Origen`, `MAX_BYTES_SESION` (1 000 000), `validarNombreSesion`, `errorTamanoSesion`, `textoPasos`, `fechaSesion`, `resumenPasosAplicados` y `origenDeSesion` (receta del servidor a `Abierto.origen`).
+
 **`BotonesImagen.tsx`** — «Descargar PNG» y «Descargar SVG». Props: `exportador` (ref), `nombreBase`, `tipo`. Si el gráfico aún no está listo lanza `ErrorDescarga('El gráfico todavía no está listo. Espere un momento e intente de nuevo.')`. Los botones usan `aria-disabled={ocupado}`.
 
 **`DescargarDatos.tsx`** — formato (selector CSV, Parquet, Excel; por defecto CSV) y «Descargar datos». Props: `paso`, `nombreArchivo` y `filas` (del paso mostrado). Constantes `FORMATOS`, `FILAS_EXCEL_LENTO` (200 000) y `NOTA_EXCEL`. El nombre alterno usa el sufijo `paso_N` o `datos` (sin paso). Con Excel y más de `FILAS_EXCEL_LENTO` filas muestra la nota «Excel con muchas filas puede tardar varios segundos. CSV o Parquet son más rápidos.», enlazada al botón con `aria-describedby`; con Excel elegido el espacio de la nota queda reservado (`.nota-descarga`: dos líneas en celular, una desde 640 px). Mientras prepara muestra «Preparando la descarga…» con «Cancelar» (el foco vuelve a «Descargar datos»), y el error si falla. Si la descarga termina sola con el foco en «Cancelar» (que desaparece), un efecto devuelve el foco a «Descargar datos» en vez de dejarlo en el cuerpo de la página.
@@ -612,6 +618,7 @@ Un solo archivo, `src/index.css` (unas 1.390 líneas), sin preprocesador ni mód
 | Estructura | `.aplicacion`, `.encabezado`, `.cuerpo`, `.lateral`, `.principal` |
 | Botones y controles | `.boton`, `.boton-secundario`, `select`, `label` |
 | Panel de archivos | `.panel*`, `.lista-archivos`, `.archivo*`, `.selector-hoja` |
+| Sesiones | `.barra-datos`, `.guardar-sesion`, `.formulario-sesion` (el panel reutiliza `.panel-cuerpo-bd`, `.lista-conexiones`, `.conexion` y `.confirmacion`) |
 | Bases de datos | `.panel-cuerpo-bd`, `.lista-conexiones`, `.conexion`, `.confirmacion`, `.formulario-conexion`, `.error-campo`, `.advertencia`, `.resultado-*`, `.tablas-conexion`, `.lista-tablas`, `.tabla-bd*`, `.opciones-carga`, `.opcion*`, `.entrada-filas` |
 | Estados | `.estado*`, `.rueda` (animación de carga), `.estado-error`, `.estado-vacio` |
 | Archivo abierto | `.titulo-abierto`, `.hoja`, `.resumen`, `.nota-abierta`, `.pestanas`, `.pestana`, `.panel-pestana` |
@@ -665,8 +672,8 @@ Definidas en `:root` (claro) y redefinidas dentro de `@media (prefers-color-sche
 
 | Tipo | Comando | Resultado |
 |---|---|---|
-| Unitarias y de componentes | `npm test` (en `frontend/`) | 13 archivos, **244 pruebas** pasan |
-| E2E | `npm run e2e` | **76 pruebas** en 12 archivos, cada una en 2 proyectos (celular 360 × 740 y escritorio 1280 × 800) = 152 ejecuciones. Las 6 pruebas de `bases-datos.spec.ts` se saltan si no hay PostgreSQL de pruebas (en el CI nunca se saltan) |
+| Unitarias y de componentes | `npm test` (en `frontend/`) | 15 archivos, **278 pruebas** pasan |
+| E2E | `npm run e2e` | **85 pruebas** en 13 archivos, cada una en 2 proyectos (celular 360 × 740 y escritorio 1280 × 800) = 170 ejecuciones. Las 6 pruebas de `bases-datos.spec.ts` se saltan si no hay PostgreSQL de pruebas (en el CI nunca se saltan) |
 
 
 ### Pruebas unitarias (`tests/unit/`)
@@ -686,6 +693,7 @@ Corren con Vitest 5.1.2; las que necesitan DOM declaran `// @vitest-environment 
 | `basesDatos.test.tsx` | `FormularioConexion` (puerto por motor, campo de contraseña, validación, probar con éxito y con error, guardar sin dejar la contraseña, selector y notas de cifrado, advertencia sin cifrar, regiones de estado, cancelar vacía la contraseña); `TablasConexion` (foco, búsqueda, conteo con retardo, modos de carga, error); `PanelBasesDatos` (lista vacía, motor legible sin contraseña, aviso, borrar con confirmación y foco, Escape); `App` (cada botón pliega solo su panel) |
 | `anuncios.test.tsx` | `anunciar` espera el retardo y solo dice el último texto; repetir el mismo texto vacía la región y lo vuelve a escribir; `RegionViva` muestra el texto y se vacía al desmontar |
 | `perfilVista.test.tsx` | Con más de 50 columnas dibuja 50 tarjetas y el botón agrega otras 50 llevando el foco a la primera nueva; al mostrar más anuncia cuántas se ven; sin más de 50 columnas no hay botón |
+| `sesiones.test.ts`, `panelSesiones.test.tsx` | `lib/sesiones.ts` (nombre, tamaño, textos, fecha, origen); `PanelSesiones` (lista, vacío, error, abrir, abrir una importada con confirmación y etiqueta, renombrar con foco y con error del servidor en el campo, borrar con confirmación y error en la tarjeta, mensajes que se vacían a los 8 s, exportar, importar válido, demasiado grande, no JSON y rechazo del servidor); `GuardarSesion` (guardar, nombre vacío, error); `App` (abrir una sesión con y sin aviso) |
 | `descarga.test.tsx` | `nombreDeContentDisposition`, `nombreDescarga`, `limpiarNombre`; `api.exportar` (formato, paso, nombre del servidor o alterno, error); `DescargarDatos`; `guardarArchivo` (libera el enlace pasados 10 s, no antes); cancelación al desmontar y con «Cancelar» (no es error, anuncia y libera; una descarga nueva no la pisa; si termina sola con el foco en «Cancelar», el foco vuelve a «Descargar datos»), nota de Excel con muchas filas, no guarda si termina después de cancelar, errores desconocidos y `ErrorDescarga` |
 
 ### Pruebas E2E (`tests/e2e/`)
@@ -751,3 +759,11 @@ uv run python ../scripts/bd_pruebas.py e2e
 Revisión visual: se revisan a mano las capturas de `tests/e2e/capturas/` (360 y 1280 px) después de cada fase con interfaz.
 
 ---
+
+
+### Sesiones importadas y avisos (correcciones de revisión de la Fase 6)
+
+- `Sesion.importada` (del servidor): `PanelSesiones` muestra la etiqueta «Importada» y, al pulsar «Abrir», una confirmación en línea (`role="group"`, foco en «Cancelar», Escape devuelve el foco a «Abrir»). `App.abrirSesion` recarga la lista tras abrir, porque el servidor quita la marca.
+- Errores de renombrar y borrar: `errorSesion` (por id) se muestra en la tarjeta; al renombrar se pasa a `CampoNombre` (`aria-invalid`, `aria-describedby`) y el foco vuelve al campo. Los errores al abrir los muestra `App` en el área principal.
+- Mensajes de estado de `PanelSesiones`: se vacían al empezar otra acción y a los `MS_AVISO_VISIBLE` (8 s); el `role="status"` queda siempre montado.
+- El aviso de pasos no aplicados bajo el título usa `.advertencia` con el prefijo «Aviso:».

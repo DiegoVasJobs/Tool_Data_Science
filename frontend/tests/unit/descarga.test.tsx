@@ -5,7 +5,11 @@ import { api } from '../../src/api/cliente.ts'
 import { useDescarga } from '../../src/hooks/useDescarga.ts'
 import { ErrorDescarga } from '../../src/lib/descarga.ts'
 import { AnunciosContexto } from '../../src/hooks/useAnunciar.ts'
-import { anunciar, leerAnuncio, reiniciarAnuncios, RETARDO_ANUNCIO_MS } from '../../src/lib/anuncios.ts'
+import { anunciar, leerAnuncio, reiniciarAnuncios } from '../../src/lib/anuncios.ts'
+
+// Margen amplio para esperar un anuncio (sale a los 400 ms): la condición es determinista y el
+// margen solo evita fallos cuando la máquina está cargada (E-037).
+const ESPERA_ANUNCIO_PRUEBA_MS = 5000
 import { DescargarDatos } from '../../src/componentes/DescargarDatos.tsx'
 import { guardarArchivo, limpiarNombre, nombreDeContentDisposition, nombreDescarga, RETRASO_REVOCAR_MS } from '../../src/lib/descarga.ts'
 
@@ -247,7 +251,7 @@ describe('cancelar la preparación de la descarga', () => {
     expect(screen.queryByText('Preparando la descarga…')).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
     expect(document.activeElement).toBe(descargarBoton)
-    await waitFor(() => expect(leerAnuncio()).toBe('Se canceló la descarga.'), { timeout: RETARDO_ANUNCIO_MS * 3 })
+    await waitFor(() => expect(leerAnuncio()).toBe('Se canceló la descarga.'), { timeout: ESPERA_ANUNCIO_PRUEBA_MS })
   })
 
   it('si la descarga termina con el foco en Cancelar, el foco vuelve a «Descargar datos» (A-1)', async () => {

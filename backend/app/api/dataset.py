@@ -13,6 +13,8 @@ from app.esquemas import (
     Direccion,
     Grafico,
     InfoDataset,
+    OrigenArchivo,
+    OrigenBD,
     PaginaFilas,
     Perfil,
     TipoGrafico,
@@ -41,7 +43,8 @@ def _gestor(request: Request) -> GestorDataset:
 def abrir(request: Request, cuerpo: AbrirDataset) -> InfoDataset:
     """Abre un archivo de la lista (cierra el anterior)."""
     ruta = archivos.resolver(request.app.state.config, cuerpo.archivo_id)
-    return _gestor(request).abrir(ruta, cuerpo.tabla)
+    origen = OrigenArchivo(**cuerpo.model_dump())
+    return _gestor(request).abrir(ruta, cuerpo.tabla, origen)
 
 
 @router.post("/bd", response_model=InfoDataset, responses=ERRORES_BD)
@@ -50,7 +53,9 @@ def abrir_bd(request: Request, cuerpo: AbrirTablaBD) -> InfoDataset:
     conexiones: GestorConexiones = request.app.state.conexiones
     carga = conexiones.preparar_carga(cuerpo)
     try:
-        return _gestor(request).abrir_bd(carga.nombre, carga.tabla, carga.cargar, carga.fuente)
+        return _gestor(request).abrir_bd(
+            carga.nombre, carga.tabla, carga.cargar, carga.fuente, OrigenBD(**cuerpo.model_dump())
+        )
     except BaseException:
         # Si falló antes de cargar, la función de carga no llegó a desechar el motor.
         carga.descartar()

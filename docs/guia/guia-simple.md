@@ -439,6 +439,11 @@ Los servicios hacen el trabajo. No conocen HTTP.
 - `TIPOS`: el tipo de contenido de cada formato.
 - `SEGUNDOS_MAX_ENVIO` = 600 y `MINUTOS_RESTO` = 15: tiempo máximo de la descarga, y antigüedad desde la cual una carpeta de exportación se considera sobrante de una ejecución cortada.
 
+**`sesiones.py`**: guarda y reabre «sesiones». Una sesión es una receta: qué archivo o tabla se abrió y la lista de pasos, sin los datos ni las contraseñas. Cada una es un archivo `.json` en `datos/.tds/sesiones/`, con un nombre al azar.
+- `guardar()`, `listar()`, `renombrar()` y `borrar()`: lo que dicen. Si un archivo de la carpeta está dañado, la lista lo omite.
+- `exportar()` e `importar()`: sacan y meten la receta como archivo, para llevarla a otra computadora. Al importar no se comprueba nada del origen: se comprueba al abrir.
+- `abrir()`: vuelve a abrir el archivo (solo dentro de las carpetas permitidas) o la tabla de la base, y repite los pasos en orden. Si un paso ya no funciona (por ejemplo, el archivo cambió), se detiene y avisa cuántos pasos se aplicaron y por qué falló el siguiente.
+
 **`formato.py`**: `miles()` escribe un entero con punto de miles desde 5 cifras (`10.000`), igual que la interfaz.
 
 ### 4.7 Backend: rutas (`backend/app/api/`)
@@ -600,6 +605,9 @@ Un **componente** es una pieza de pantalla. Los datos que recibe se llaman **pro
 
 - **`Estado.tsx`**: tres piezas de estado. `Cargando` muestra «Cargando…» con una rueda decorativa. `MensajeError` muestra el error y el botón «Intentar de nuevo» (no si es error 401, porque recargar no ayuda). `Vacio` muestra un texto cuando no hay datos. `AvisoTardanza` aparece solo si una carga pasa de 1 segundo y explica que puede llevar unos segundos.
 - **`PanelArchivos.tsx`**: la lista de archivos del lateral. Cada archivo es un botón que muestra carpeta, formato y tamaño. `SelectorHoja` pide las hojas o tablas de un archivo y las ofrece antes de abrir. `FORMATO` traduce la extensión a un nombre legible.
+- **`PanelSesiones.tsx`**: la sección «Sesiones»: lista de sesiones guardadas con «Abrir», «Renombrar», «Exportar» y «Borrar» (con confirmación), y el botón «Importar sesión». Una sesión importada lleva la etiqueta «Importada» y pide confirmar antes de abrirse (hasta la primera vez que se abre). Los errores se ven junto a la sesión afectada y los mensajes de estado se quitan solos a los 8 segundos. Lleva el foco al lugar correcto después de cada acción.
+- **`GuardarSesion.tsx`**: el botón «Guardar sesión» que pide un nombre y guarda lo abierto con sus pasos.
+- **`lib/sesiones.ts`**: funciones simples: valida el nombre, comprueba que el archivo importado no pase de 1 MB y arma los textos de la lista.
 - **`PanelBasesDatos.tsx`**: la sección «Bases de datos»: lista de conexiones, botón «Nueva conexión», confirmación de borrado y aviso del resultado. Lleva el foco al lugar correcto después de cada acción.
 - **`FormularioConexion.tsx`**: formulario para crear una conexión. Guarda la contraseña solo en memoria mientras el formulario está abierto y la borra al guardar o cancelar. `validar()` revisa todos los campos, `probar()` y `guardar()` envían al servidor.
 - **`TablasConexion.tsx`**: lista de tablas de una conexión con buscador, y opciones «Toda la tabla» o «Una parte». `MAXIMO_VISIBLES` = 300 es el máximo de tablas dibujadas a la vez, para que la lista no se vuelva lenta. `RETARDO_CONTEO_MS` = 400 es la espera antes de actualizar el conteo anunciado.
@@ -722,7 +730,7 @@ En orden, de lo más cercano al código a lo más lejano:
 9. **Revisores especializados** (cada PR): uno de código siempre; uno de seguridad si se tocan superficies sensibles; uno de accesibilidad y uno de rendimiento si se toca la interfaz.
 10. **Revisión visual.** Las capturas de las pruebas E2E en 360 px y 1280 px se miran a mano después de cada fase.
 
-Cantidades de pruebas en esta rama: backend, 1.195 recolectadas (1.084 pasan en Windows sin Docker; 111 se saltan: las 99 que necesitan las bases de datos de Docker y algunas que solo corren en otro sistema); frontend, 244 unitarias; E2E, 76 pruebas en 2 tamaños.
+Cantidades de pruebas en esta rama: backend, 1.293 recolectadas (1.182 pasan en Windows sin Docker; 111 se saltan: las 99 que necesitan las bases de datos de Docker y algunas que solo corren en otro sistema); frontend, 278 unitarias; E2E, 85 pruebas en 2 tamaños.
 
 Las pruebas de accesibilidad comprueban cosas como: que todo se pueda usar solo con el teclado, que el foco sea visible, que un lector de pantalla anuncie los cambios y que los colores tengan contraste suficiente.
 

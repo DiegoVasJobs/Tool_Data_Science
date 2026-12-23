@@ -18,7 +18,8 @@ def main() -> None:
         )
         app = crear_app(config)
         esquema = get_openapi(title=app.title, version="0.1.0", routes=app.routes)
-    sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+    # En Windows la salida estándar escribiría CRLF; el repositorio usa LF.
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")  # type: ignore[union-attr]
     print(json.dumps(esquema, ensure_ascii=False, indent=2))
 
 

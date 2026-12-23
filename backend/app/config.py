@@ -54,6 +54,11 @@ class Config:
         return self.carpetas[0] / ".tds" / "conexiones.json"
 
     @property
+    def carpeta_sesiones(self) -> Path:
+        """Sesiones guardadas (recetas en JSON, sin datos ni contraseñas)."""
+        return self.carpetas[0] / ".tds" / "sesiones"
+
+    @property
     def hosts(self) -> tuple[str, ...]:
         """Valores válidos de la cabecera Host: dirección y puerto del propio servidor."""
         return (f"{HOST}:{self.puerto}", f"localhost:{self.puerto}")

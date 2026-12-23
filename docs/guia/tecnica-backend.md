@@ -815,7 +815,9 @@ Apoyo de los pasos (ADR 0005).
 | `perfil(paso, cancelado)`, `_esperar_perfil`, `_calcular_perfil` | Ver 2.5 |
 | `grafico(tipo, x, y, agregacion, paso, cancelado)` | Ver 2.5 |
 | `viaje()`, `_viaje()` | `Viaje(origen, pasos)` |
-| `agregar_paso(paso)` | Ver 2.6 |
+| `apertura()` | (generación, origen) de lo abierto, leídos juntos |
+| `receta()` | Origen y pasos de lo abierto, para guardar la sesión |
+| `agregar_paso(paso, generacion=None)` | Ver 2.6. Con `generacion`, rechaza el paso si lo abierto cambió (reabrir una sesión) |
 | `_traducir_fallo(error, construccion)` | Cortado: `SinDataset`; tiempo agotado solo si el error es una interrupción (E-031); `duckdb.Error`: `ParametroInvalido` con frase de memoria, disco o `MSG_PASO_FALLO` |
 | `_crear_paso(...)` | Ver 2.6 |
 | `_nota_conversion(cursor, paso, relacion, columnas)` | Nota «1 valor no se pudo convertir y quedó vacío.» o «N valores...» |
@@ -903,6 +905,28 @@ Escritura de un paso a CSV, Parquet o Excel (ver 2.8).
 | `_seleccion_csv(esquema)` | Columnas del `SELECT` del CSV: nombres con `ident`; el encabezado que empieza con un carácter peligroso lleva `'`; encabezados repetidos se numeran (`_2`); en columnas de texto, `CASE WHEN left(col, 1) IN (...) THEN '''' \|\| col ELSE col END` |
 | `nombre_descarga(nombre, tabla, paso, formato)` | `<archivo>[_<tabla>]_paso<N>.<formato>`, saneado |
 
+### 3.25b `app/servicios/sesiones.py`
+
+Sesiones guardadas (ADR 0006). `Config.carpeta_sesiones` = `<primera carpeta permitida>/.tds/sesiones`.
+
+| Elemento | Qué hace |
+|---|---|
+| `MSG_NO_EXISTE`, `MSG_DANADA`, `SIN_CONEXION` | Frases de error y de la lista |
+| `MAX_SESIONES` = 500, `MAX_BYTES_SESIONES` = 50 MB | Topes de cantidad y de espacio de todas las sesiones (`ParametroInvalido` con una frase) |
+| `aviso_de_pasos(aplicados, total, descripcion, motivo)` | Frase del paso que no se pudo aplicar, con singular y plural |
+| `_mismo_origen(abierto, guardado)` | Lo abierto corresponde al origen de la sesión |
+| `_ID` | Expresión `[0-9a-f]{1,64}`: `_ruta` solo arma rutas con un id hexadecimal, así que un id no puede salir de la carpeta |
+| `GestorSesiones(config, dataset, conexiones)` | Tiene `_lock` (escrituras y borrados), `_lock_abrir` (una reapertura a la vez) y `_resumenes` (lo leído, por id, con fecha de cambio y tamaño). Al crearse borra los `*.tmp` de escrituras cortadas |
+| `_leer(ruta)` / `_leer_o_error(id)` | Validan el archivo con `ContenidoSesion`; el segundo lanza `ArchivoNoEncontrado` (no existe) o `ArchivoInvalido` (dañado, sin mostrar su contenido) |
+| `_escribir(id, contenido)` | Escritura atómica con `tempfile.mkstemp` en la misma carpeta y `replace`; LF; limpia el temporal si falla |
+| `_resumen(...)` | Arma `Sesion.origen` (archivo y hoja, o conexión y `esquema.tabla`) |
+| `listar()` / `_leer_con_memoria(ruta)` | Recorre `*.json` con nombre hexadecimal, relee solo los que cambiaron, omite los dañados y ordena por `actualizada` descendente |
+| `guardar(nombre)` | `GestorDataset.receta()` + id nuevo. Sin archivo abierto: `SinDataset` |
+| `renombrar`, `borrar` | Reescriben o borran el archivo; inexistente: `ArchivoNoEncontrado` |
+| `exportar(id)` | Contenido y `<nombre saneado>.sesion.json` |
+| `importar(contenido)` | Guarda con id nuevo, `actualizada` = ahora (conserva `creada`) e `importada = true` |
+| `abrir(id)` / `_abrir_origen` / `_con_aviso` / `_marcar_revisada` | Abre el origen, comprueba con `GestorDataset.apertura()` que lo abierto es ese origen y aplica los pasos con `agregar_paso(paso, generacion=…)` (atómico frente a otra apertura); un error inesperado cierra lo abierto; al terminar quita la marca `importada` |
+
 ### 3.26 `app/api/`
 
 Las rutas no tienen lógica. Todas devuelven JSON salvo `exportar`. Cada módulo define `ERRORES` con `respuestas_error(...)` para documentar los códigos en el OpenAPI.
@@ -929,6 +953,11 @@ Las rutas no tienen lógica. Todas devuelven JSON salvo `exportar`. Cada módulo
 | `DELETE /api/pasos` | `pasos.quitar_todos` | `GestorDataset.quitar_pasos` |
 | `GET /api/pasos/script` (`paso`) | `pasos.script` | `GestorDataset.script` |
 | `GET /api/exportar` (`formato`, `paso`) | `exportar.exportar` (`async`) | `GestorDataset.exportar` en un hilo (`correr_cancelable`), cancelado si el navegador corta; responde `FileResponse` con `BackgroundTask(archivo.terminar)` |
+| `GET /api/sesiones`, `POST /api/sesiones` (201) | `sesiones.listar`, `sesiones.guardar` | `GestorSesiones.listar`, `guardar` |
+| `PATCH /api/sesiones/{id}`, `DELETE /api/sesiones/{id}` (204) | `sesiones.renombrar`, `sesiones.borrar` | `GestorSesiones.renombrar`, `borrar` |
+| `GET /api/sesiones/{id}/archivo` | `sesiones.exportar` | `GestorSesiones.exportar`; `Content-Disposition` con `<nombre>.sesion.json` |
+| `POST /api/sesiones/importar` (201) | `sesiones.importar` (`async`) | Lee el cuerpo por partes con tope de 1 MB y valida con `ContenidoSesion`; llama a `GestorSesiones.importar` |
+| `POST /api/sesiones/{id}/abrir` | `sesiones.abrir` | `GestorSesiones.abrir` |
 | `GET /` y `/assets/*` | en `main.py` | `index.html` con el token y archivos estáticos |
 
 Constantes de las rutas: `PASO` (parámetro `paso` con `ge=0` y `le=MAX_PASOS`) y `ID` (id de conexión de 1 a 64 caracteres) en `dataset.py` y `conexiones.py`; `TIPOS_DE_ARCHIVO` en `exportar.py` (documenta los tres tipos de contenido en el OpenAPI). Los helpers `_config`, `_gestor` leen de `request.app.state`.
@@ -937,7 +966,7 @@ Constantes de las rutas: `PASO` (parámetro `paso` con `ge=0` y `le=MAX_PASOS`) 
 
 ## 4. Pruebas
 
-Ubicación: `backend/tests/`. Cantidad recolectada el 2026-12-23: **1195 pruebas**. En Windows sin Docker, `uv run pytest` da 1084 que pasan y 111 que se saltan: las 99 con el marcador `bd` (necesitan las bases de Docker, `scripts/bd_pruebas.py pruebas`) y las que solo corren en otro sistema.
+Ubicación: `backend/tests/`. Cantidad recolectada el 2026-12-23: **1293 pruebas**. En Windows sin Docker, `uv run pytest` da 1182 que pasan y 111 que se saltan: las 99 con el marcador `bd` (necesitan las bases de Docker, `scripts/bd_pruebas.py pruebas`) y las que solo corren en otro sistema.
 
 ### Organización
 

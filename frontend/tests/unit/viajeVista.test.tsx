@@ -46,6 +46,7 @@ function servidor(opciones: { viajeFalla?: boolean; agregarFalla?: boolean; colu
     llamadas.push({ metodo, url, cuerpo })
     if (url === '/api/archivos') return Promise.resolve(json(archivos))
     if (url === '/api/conexiones') return Promise.resolve(json([]))
+    if (url === '/api/sesiones') return Promise.resolve(json([]))
     if (url.startsWith('/api/archivos/columnas')) {
       return Promise.resolve(
         opciones.columnasFalla

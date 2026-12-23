@@ -16,6 +16,8 @@ import type {
   Perfil,
   FormatoExportacion,
   ScriptPython,
+  Sesion,
+  SesionAbierta,
   TablaBD,
   TipoGrafico,
   Viaje,
@@ -70,7 +72,7 @@ async function detalleDeError(respuesta: Response): Promise<string> {
   return MENSAJE_GENERICO
 }
 
-type Opciones = { consulta?: Consulta; cuerpo?: unknown; metodo?: 'DELETE'; senal?: AbortSignal }
+type Opciones = { consulta?: Consulta; cuerpo?: unknown; metodo?: 'DELETE' | 'PATCH' | 'POST'; senal?: AbortSignal }
 
 /** Hace la petición y devuelve la respuesta correcta; los fallos se convierten en ErrorApi. */
 async function pedirRespuesta(ruta: string, opciones: Opciones): Promise<Response> {
@@ -78,7 +80,7 @@ async function pedirRespuesta(ruta: string, opciones: Opciones): Promise<Respons
   const init: RequestInit = { headers: cabeceras, signal: opciones.senal }
   if (opciones.metodo !== undefined) init.method = opciones.metodo
   if (opciones.cuerpo !== undefined) {
-    init.method = 'POST'
+    init.method = opciones.metodo ?? 'POST'
     init.body = JSON.stringify(opciones.cuerpo)
     cabeceras['Content-Type'] = 'application/json'
   }
@@ -149,4 +151,16 @@ export const api = {
   /** Filas del paso `paso` (0 = origen; sin valor, el último) como archivo para guardar. */
   exportar: (formato: FormatoExportacion, paso: number | undefined, nombreAlterno: string, senal?: AbortSignal) =>
     pedirArchivo('/api/exportar', { formato, paso }, nombreAlterno, senal),
+  sesiones: (senal?: AbortSignal) => pedir<Sesion[]>('/api/sesiones', { senal }),
+  /** Guarda lo abierto y sus pasos con ese nombre. */
+  guardarSesion: (nombre: string) => pedir<Sesion>('/api/sesiones', { cuerpo: { nombre } }),
+  renombrarSesion: (id: string, nombre: string) =>
+    pedir<Sesion>(`/api/sesiones/${encodeURIComponent(id)}`, { metodo: 'PATCH', cuerpo: { nombre } }),
+  borrarSesion: (id: string) => pedir<void>(`/api/sesiones/${encodeURIComponent(id)}`, { metodo: 'DELETE' }),
+  /** Archivo de la sesión para guardar en el equipo. */
+  exportarSesion: (id: string, nombreAlterno: string, senal?: AbortSignal) =>
+    pedirArchivo(`/api/sesiones/${encodeURIComponent(id)}/archivo`, {}, nombreAlterno, senal),
+  /** `contenido` es el JSON leído de un archivo ajeno: el servidor lo valida, aquí no se interpreta. */
+  importarSesion: (contenido: unknown) => pedir<Sesion>('/api/sesiones/importar', { cuerpo: contenido }),
+  abrirSesion: (id: string) => pedir<SesionAbierta>(`/api/sesiones/${encodeURIComponent(id)}/abrir`, { metodo: 'POST' }),
 }
