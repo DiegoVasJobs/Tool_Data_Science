@@ -203,12 +203,12 @@ def test_abrir_parte_usa_el_limite_de_la_configuracion_y_avisa(cliente: TestClie
     assert {"nombre": "activo", "tipo": "booleano"} in info["columnas"]
 
 
-def test_la_nota_usa_punto_para_los_miles(tmp_path: Path, config: Config) -> None:
+def test_la_nota_usa_punto_de_miles_desde_cinco_cifras(tmp_path: Path, config: Config) -> None:
     ruta = tmp_path / "grande.sqlite"
     sqlite_con(
         ruta,
         ["CREATE TABLE t (n INTEGER)"],
-        [("INSERT INTO t VALUES (?)", (i,)) for i in range(1500)],
+        [("INSERT INTO t VALUES (?)", (i,)) for i in range(15_000)],
     )
     app = crear_app(config)
     app.state.conexiones.crear_motor = lambda *_: motor_sqlite(ruta)
@@ -216,9 +216,9 @@ def test_la_nota_usa_punto_para_los_miles(tmp_path: Path, config: Config) -> Non
     cabeceras = {"X-TDS-Token": config.token, "Origin": config.origenes[0]}
     with TestClient(app, base_url=base, headers=cabeceras) as c:
         conexion = crear(c)
-        info = abrir(c, conexion["id"], "t", modo="parte", filas=1000).json()
-    assert info["filas"] == 1000
-    assert info["nota"] == "Se cargaron las primeras 1.000 filas; la tabla tiene más."
+        info = abrir(c, conexion["id"], "t", modo="parte", filas=12_000).json()
+    assert info["filas"] == 12_000
+    assert info["nota"] == "Se cargaron las primeras 12.000 filas; la tabla tiene más."
 
 
 def test_abrir_parte_con_filas_explicitas_y_sin_nota_si_cabe_toda(cliente: TestClient) -> None:

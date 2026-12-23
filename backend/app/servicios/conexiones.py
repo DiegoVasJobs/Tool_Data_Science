@@ -24,6 +24,7 @@ from app.conectores import bd
 from app.config import Config
 from app.errores import ArchivoNoEncontrado, ErrorUsuario, ParametroInvalido
 from app.esquemas import AbrirTablaBD, Conexion, Mensaje, NuevaConexion, TablaBD
+from app.servicios.formato import miles
 
 SERVICIO_KEYRING = "tool-data-science"
 MSG_SIN_ALMACEN = (
@@ -35,10 +36,6 @@ MSG_ARCHIVO_DANADO = (
 
 FabricaMotor = Callable[[Conexion, str | None, Config], Engine]
 Carga = Callable[[duckdb.DuckDBPyConnection], tuple[str | None, str | None]]
-
-
-def _miles(n: int) -> str:
-    return f"{n:,}".replace(",", ".")
 
 
 class GestorConexiones:
@@ -195,7 +192,7 @@ class GestorConexiones:
             avisos = []
             if copia.hay_mas and limite is not None:
                 avisos.append(
-                    f"Se cargaron las primeras {_miles(limite)} filas; la tabla tiene más."
+                    f"Se cargaron las primeras {miles(limite)} filas; la tabla tiene más."
                 )
             if copia.binarias:
                 avisos.append(f"No se copiaron las columnas binarias: {', '.join(copia.binarias)}.")
