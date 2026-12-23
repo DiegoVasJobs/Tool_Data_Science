@@ -14,41 +14,29 @@ docs/mapa/
 datos/
 privado/
 CREDENCIALES.md
-*.csv
-*.tsv
-*.xlsx
-*.xlsm
-*.xls
-*.ods
-*.parquet
-*.feather
-*.arrow
-*.db
-*.sqlite
-*.sqlite3
-*.duckdb
-*.duckdb.wal
-*.sav
-*.dta
-*.sas7bdat
-*.pkl
-*.pickle
-*.CSV
-*.TSV
-*.XLSX
-*.XLS
-*.PARQUET
-*.FEATHER
-*.ARROW
-*.DB
-*.SQLITE
-*.SQLITE3
-*.DUCKDB
-# JSON por líneas es casi siempre un archivo de datos (el .json no se ignora: lo usan las configuraciones).
-*.jsonl
-*.ndjson
-*.JSONL
-*.NDJSON
+# Cada letra va como [aA] para que el patrón no dependa de mayúsculas y minúsculas (.CSV, .Csv).
+# El .json no se ignora (lo usan las configuraciones); el hook bloquea los de más de 1 MB.
+*.[cC][sS][vV]
+*.[tT][sS][vV]
+*.[xX][lL][sS][xX]
+*.[xX][lL][sS][mM]
+*.[xX][lL][sS]
+*.[oO][dD][sS]
+*.[pP][aA][rR][qQ][uU][eE][tT]
+*.[fF][eE][aA][tT][hH][eE][rR]
+*.[aA][rR][rR][oO][wW]
+*.[dD][bB]
+*.[sS][qQ][lL][iI][tT][eE]
+*.[sS][qQ][lL][iI][tT][eE]3
+*.[dD][uU][cC][kK][dD][bB]
+*.[dD][uU][cC][kK][dD][bB].[wW][aA][lL]
+*.[sS][aA][vV]
+*.[dD][tT][aA]
+*.[sS][aA][sS]7[bB][dD][aA][tT]
+*.[pP][kK][lL]
+*.[pP][iI][cC][kK][lL][eE]
+*.[jJ][sS][oO][nN][lL]
+*.[nN][dD][jJ][sS][oO][nN]
 !datos_ejemplo/**
 !backend/tests/fixtures/**
 !frontend/tests/fixtures/**
@@ -127,3 +115,4 @@ Thumbs.db
 
 # Carpeta temporal de DuckDB (dentro de la carpeta de datos que se use, incluso datos_ejemplo/)
 .tmp_duckdb/
+.tmp_duckdb_desechable/

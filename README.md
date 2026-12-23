@@ -107,7 +107,7 @@ flowchart LR
 | Capa | Tecnología |
 |---|---|
 | Backend | Python 3.11, FastAPI 0.168.4, uvicorn 0.58.0 |
-| Motor de datos | DuckDB 2.0.0, python-calamine 0.11.0 (Excel), pyarrow 27.0.0 (Feather) |
+| Motor de datos | DuckDB 2.0.0, python-calamine 0.11.0 (Excel), pyarrow 26.0.1 (Feather) |
 | Frontend | React 19.3.1, TypeScript 5.9.3, Vite 8.4.5, TanStack Table 9.3.6, ECharts 6.1.0 |
 | Pruebas | pytest 9.2.0, Vitest 5.1.2, Playwright 1.66.1 |
 | Calidad | ruff 0.17.8, mypy 2.5.0, ESLint 10.17.0 |
@@ -146,7 +146,7 @@ Un servidor local sigue siendo un blanco: cualquier página abierta en el mismo 
 
 ## Calidad
 
-- **Pruebas:** 272 de backend (pytest, `backend/tests/`), 77 unitarias de frontend (Vitest, `frontend/tests/unit/`) y 66 E2E con Playwright (33 en celular de 360 px y 33 en escritorio de 1280 px, `frontend/tests/e2e/`). Cada prueba E2E exige 0 errores de consola, 0 violaciones de CSP y 0 peticiones a otros sitios; también se miden el salto de diseño (CLS menor de 0,02 en la carga) y la estabilidad del gráfico al actualizarse.
+- **Pruebas:** 276 de backend (pytest, `backend/tests/`), 77 unitarias de frontend (Vitest, `frontend/tests/unit/`) y 66 E2E con Playwright (33 en celular de 360 px y 33 en escritorio de 1280 px, `frontend/tests/e2e/`). Cada prueba E2E exige 0 errores de consola, 0 violaciones de CSP y 0 peticiones a otros sitios; también se miden el salto de diseño (CLS menor de 0,02 en la carga) y la estabilidad del gráfico al actualizarse.
 - **Verificaciones estáticas:** ruff (lint y formato) y mypy en el backend; ESLint y `tsc` en el frontend.
 - **CI** (GitHub Actions, `.github/workflows/ci.yml`), 4 jobs: `backend` (instalación con `uv sync --locked`, lint, formato, tipos, pytest y `pip-audit`, instalado con hashes desde `.github/auditoria/pip-audit.txt`), `frontend` (lint, tipos, pruebas, build y `npm audit --audit-level=high`), `e2e` (Playwright con Chromium) y `secretos` (gitleaks sobre todo el historial). Las acciones están fijadas por SHA de commit y el binario de gitleaks se descarga y verifica con su SHA256.
 - **Dependabot** semanal para Python, npm y GitHub Actions, hacia `dev`. DuckDB 2.0.1 está excluida porque Smart App Control de Windows bloquea su binario nativo.

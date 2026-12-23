@@ -140,6 +140,11 @@ class GestorDataset:
             self._cursores.add(cursor)
         try:
             yield cursor, info, generacion
+            with self._estado:
+                cambio = self._generacion != generacion
+            if cambio:
+                # Terminó después de que se cerró o se abrió otro archivo: no se entrega.
+                raise _cortada()
         except duckdb.InterruptException:
             raise _cortada() from None
         finally:

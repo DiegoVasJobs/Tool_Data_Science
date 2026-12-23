@@ -248,3 +248,16 @@ def test_hasta_el_umbral_todo_es_exacto(
     gestor.abrir(ruta, None)
     texto = {c.nombre: c for c in gestor.perfil().columnas}["texto"]
     assert texto.unicos_aproximado is True and texto.frecuentes_aproximado is True
+
+
+def test_una_consulta_que_termina_despues_de_un_cierre_no_entrega_datos(
+    gestor: GestorDataset, config: Config
+) -> None:
+    gestor.abrir(_csv(config, "a.csv"), None)
+    # Simula el caso en que la interrupción llega antes de que la consulta empiece y la consulta
+    # termina igual: la generación cambió mientras corría, así que su resultado no se entrega.
+    with pytest.raises(SinDataset, match="se cerró o se abrió otro"):
+        with gestor._consulta() as (cursor, _info, _generacion):
+            cursor.execute("SELECT count(*) FROM datos").fetchall()
+            with gestor._estado:
+                gestor._generacion += 1

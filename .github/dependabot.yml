@@ -6,6 +6,9 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    # Una versión nueva se propone recién 7 días después de publicada (no aplica a las de seguridad).
+    cooldown:
+      default-days: 7
     groups:
       python-menores-y-parches:
         update-types: ["minor", "patch"]
@@ -21,6 +24,9 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    # Una versión nueva se propone recién 7 días después de publicada (no aplica a las de seguridad).
+    cooldown:
+      default-days: 7
     groups:
       npm-menores-y-parches:
         update-types: ["minor", "patch"]
@@ -31,6 +37,9 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    # Una versión nueva se propone recién 7 días después de publicada (no aplica a las de seguridad).
+    cooldown:
+      default-days: 7
     groups:
       actions-menores-y-parches:
         update-types: ["minor", "patch"]

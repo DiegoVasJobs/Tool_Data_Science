@@ -108,3 +108,9 @@ def test_exige_token_y_origen(cliente: TestClient, config: Config) -> None:
     assert sin_token.status_code == 401
     sin_origen = cliente.post("/api/dataset", json={"archivo_id": "0/d.csv"})
     assert sin_origen.status_code == 403
+
+
+def test_tabla_o_id_demasiado_largos_responden_422(cliente: TestClient, config: Config) -> None:
+    escribir_csv(tabla_ficticia(5), config.carpetas[0] / "d.csv")
+    assert _abrir(cliente, config, "0/d.csv", "t" * 257).status_code == 422
+    assert _abrir(cliente, config, "0/" + "x" * 1100).status_code == 422

@@ -49,9 +49,10 @@ def _comprobar_tamano(ruta: Path, max_descomprimido: int) -> None:
     """Rechaza un .xlsx cuyo contenido descomprimido pasa el tope.
 
     python-calamine lee el libro completo en memoria; esto se mide antes de abrirlo. Primero
-    se suma el tamaño declarado en el zip (rápido) y después se cuentan los bytes realmente
-    descomprimidos, por bloques, cortando apenas se pasa del tope: el tamaño declarado lo
-    escribe quien creó el archivo y puede no ser verdad.
+    se suma el tamaño declarado en el zip (rápido) y después se cuentan los bytes descomprimidos,
+    por bloques, cortando apenas se pasa del tope. Si el tamaño declarado es falso, `zipfile`
+    corta la lectura en ese tamaño y el control de CRC falla, así que el archivo se rechaza como
+    inválido; python-calamine también rechaza una entrada más grande que lo declarado.
     """
     try:
         with zipfile.ZipFile(ruta) as zip_xlsx:

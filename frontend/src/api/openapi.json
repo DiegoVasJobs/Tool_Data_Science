@@ -711,12 +711,15 @@
         "properties": {
           "archivo_id": {
             "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
             "title": "Archivo Id"
           },
           "tabla": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 256
               },
               {
                 "type": "null"

@@ -162,6 +162,16 @@ def test_elegir_tabla_de_otro_esquema_por_su_nombre_completo(
     assert gestor.abrir(ruta, None).tabla == "alfa"  # la primera de la lista
 
 
+def test_la_conexion_aparte_usa_su_propia_carpeta_temporal_y_la_deja_limpia(
+    config: Config, gestor: GestorDataset
+) -> None:
+    ruta = escribir_sqlite(tabla_ficticia(5), config.carpetas[0] / "base.sqlite")
+    carpeta = config.carpeta_temporal.with_name(config.carpeta_temporal.name + "_desechable")
+    assert cargar.tablas(ruta, config) == ["datos"]
+    assert gestor.abrir(ruta, None).filas == 5
+    assert not carpeta.exists()
+
+
 def test_tabla_de_main_con_punto_no_se_confunde_con_la_de_otro_esquema(
     config: Config, gestor: GestorDataset
 ) -> None:

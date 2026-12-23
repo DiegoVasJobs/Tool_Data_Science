@@ -14,6 +14,11 @@ Orden de seguridad (el mismo en `tablas` y en `cargar`):
 # Justificación: el SQL usa solo identificadores que salen de `duckdb_tables()` y se citan con
 # motor.conexion.ident. El texto que escribe la persona usuaria nunca se pega en una sentencia.
 
+import dataclasses
+import shutil
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import duckdb
@@ -30,6 +35,29 @@ _CABECERA_SQLITE = b"SQLite format 3\x00"
 _MSG_SIN_EXTENSION = (
     "Falta la extensión de SQLite de DuckDB. Ejecute una vez `uv run python -m app.preparar`."
 )
+
+
+# Una sola conexión desechable a la vez: cada una tiene su propio tope de memoria, así que sin
+# esto un pedido de tablas y una apertura en paralelo podrían sumar el doble de memoria.
+_DESECHABLES = threading.Semaphore(1)
+
+
+@contextmanager
+def _desechable(config: Config) -> Iterator[duckdb.DuckDBPyConnection]:
+    """Conexión aparte para leer el archivo, con su propia carpeta temporal.
+
+    La carpeta es hermana de la del archivo abierto: cerrar o abrir un archivo vacía aquella y no
+    toca esta, que se vacía al terminar (solo hay una conexión desechable a la vez).
+    """
+    carpeta = config.carpeta_temporal.with_name(config.carpeta_temporal.name + "_desechable")
+    with _DESECHABLES:
+        con = abrir_conexion(dataclasses.replace(config, carpeta_temporal=carpeta))
+        try:
+            yield con
+        finally:
+            con.close()
+            if carpeta not in config.carpetas:
+                shutil.rmtree(carpeta, ignore_errors=True)
 
 
 def _no_se_pudo(ruta: Path, motivo: str) -> ArchivoInvalido:
@@ -96,12 +124,9 @@ def _listar(
 
 def tablas(ruta: Path, formato: Formato, config: Config) -> list[str]:
     """Nombres de las tablas de la base, en orden. Usa su propia conexión."""
-    con = abrir_conexion(config)
-    try:
+    with _desechable(config) as con:
         _adjuntar(con, ruta, formato)
         encontradas = list(_listar(con, ruta, formato))
-    finally:
-        con.close()
     if not encontradas:
         raise _no_se_pudo(ruta, "la base no tiene tablas.")
     return encontradas
@@ -120,29 +145,27 @@ def cargar(
     `con` solo llegan las filas, por lotes de Arrow. Así `con`, ya bloqueada, no tiene el archivo
     en su lista de rutas permitidas y no se puede volver a adjuntar (con escritura, por ejemplo).
     """
-    fuente = abrir_conexion(config)
-    try:
-        _adjuntar(fuente, ruta, formato)
-        encontradas = _listar(fuente, ruta, formato)
-        if not encontradas:
-            raise _no_se_pudo(ruta, "la base no tiene tablas.")
-        if tabla is None:
-            tabla = next(iter(encontradas))
-        elif tabla not in encontradas:
-            raise ParametroInvalido(f"El archivo «{ruta.name}» no tiene la tabla «{tabla}».")
-        esquema, nombre = encontradas[tabla]
-        lector = fuente.sql(
-            f"SELECT * FROM fuente.{ident(esquema)}.{ident(nombre)}"
-        ).to_arrow_reader()
-        con.register("origen_base", lector)
+    with _desechable(config) as fuente:
         try:
-            crear_datos(con, "origen_base", [])
-        finally:
-            con.unregister("origen_base")
-    except duckdb.Error as error:
-        raise _no_se_pudo(ruta, f"no se pudo leer la tabla «{tabla}».") from error
-    finally:
-        fuente.close()
+            _adjuntar(fuente, ruta, formato)
+            encontradas = _listar(fuente, ruta, formato)
+            if not encontradas:
+                raise _no_se_pudo(ruta, "la base no tiene tablas.")
+            if tabla is None:
+                tabla = next(iter(encontradas))
+            elif tabla not in encontradas:
+                raise ParametroInvalido(f"El archivo «{ruta.name}» no tiene la tabla «{tabla}».")
+            esquema, nombre = encontradas[tabla]
+            lector = fuente.sql(
+                f"SELECT * FROM fuente.{ident(esquema)}.{ident(nombre)}"
+            ).to_arrow_reader()
+            con.register("origen_base", lector)
+            try:
+                crear_datos(con, "origen_base", [])
+            finally:
+                con.unregister("origen_base")
+        except duckdb.Error as error:
+            raise _no_se_pudo(ruta, f"no se pudo leer la tabla «{tabla}».") from error
     return tabla
 
 

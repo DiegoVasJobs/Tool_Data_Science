@@ -3,7 +3,8 @@
 #
 # Rechaza el commit si lo que se va a guardar contiene:
 #   1. Archivos de carpetas con datos reales o secretos (datos/, privado/, CREDENCIALES.md, .env).
-#   2. Archivos de datos (CSV, Excel, Parquet, bases) fuera de datos_ejemplo/ y de los fixtures de pruebas.
+#   2. Archivos de datos (CSV, Excel, Parquet, bases, JSON por líneas, JSON de más de 1 MB) fuera de
+#      datos_ejemplo/ y de los fixtures de pruebas.
 #   3. Imágenes o videos fuera de frontend/public/ y docs/capturas/.
 #   4. Claves secretas o cadenas de conexión con contraseña.
 #   5. Nombres reales (clientes, empresas, personas) listados en privado/patrones-nombres.txt
@@ -16,18 +17,26 @@ fallo=0
 archivos=$(git diff --cached --name-only --diff-filter=ACMR)
 [ -z "$archivos" ] && exit 0
 
-# 1, 2 y 3. Rutas prohibidas
+# 1, 2 y 3. Rutas prohibidas. Las extensiones se comparan en minúsculas (.CSV, .Csv y .csv).
+MAX_JSON_BYTES=$((1024 * 1024))
 while IFS= read -r f; do
-  case "$f" in
+  minus="${f,,}"
+  case "$minus" in
     datos/*|privado/*|CREDENCIALES.md|.env|*.env|.env.*)
       case "$f" in *.env.example) continue ;; esac
       echo "BLOQUEADO: $f contiene datos reales o secretos y no se puede versionar."; fallo=1 ;;
     spikes/*/archivos/*|*.bin|*.log)
       echo "BLOQUEADO: $f es un archivo generado (datos de prueba, binario o registro) y no se versiona."; fallo=1 ;;
     datos_ejemplo/*|backend/tests/fixtures/*|frontend/tests/fixtures/*|frontend/public/*|docs/capturas/*) ;;
-    *.csv|*.tsv|*.xlsx|*.xlsm|*.xls|*.ods|*.parquet|*.feather|*.arrow|*.db|*.sqlite|*.sqlite3|*.duckdb|*.sav|*.dta|*.sas7bdat|*.pkl|*.pickle|*.jsonl|*.ndjson|*.CSV|*.TSV|*.XLSX|*.XLS|*.PARQUET|*.FEATHER|*.ARROW|*.DB|*.SQLITE|*.SQLITE3|*.DUCKDB|*.JSONL|*.NDJSON)
+    *.csv|*.tsv|*.xlsx|*.xlsm|*.xls|*.ods|*.parquet|*.feather|*.arrow|*.db|*.sqlite|*.sqlite3|*.duckdb|*.sav|*.dta|*.sas7bdat|*.pkl|*.pickle|*.jsonl|*.ndjson)
       echo "BLOQUEADO: $f es un archivo de datos fuera de datos_ejemplo/ o de los fixtures de pruebas."; fallo=1 ;;
-    *.png|*.jpg|*.jpeg|*.webp|*.gif|*.bmp|*.tif|*.tiff|*.mp4|*.mov|*.PNG|*.JPG|*.JPEG|*.WEBP|*.GIF|*.MP4|*.MOV)
+    *.json)
+      # Los .json de configuración son chicos; uno grande suele ser un archivo de datos.
+      tamano=$(git cat-file -s ":$f")
+      if [ "$tamano" -gt "$MAX_JSON_BYTES" ]; then
+        echo "BLOQUEADO: $f es un JSON de más de 1 MB fuera de datos_ejemplo/ o de los fixtures; parece un archivo de datos."; fallo=1
+      fi ;;
+    *.png|*.jpg|*.jpeg|*.webp|*.gif|*.bmp|*.tif|*.tiff|*.mp4|*.mov)
       echo "BLOQUEADO: $f es una imagen o video fuera de frontend/public/ o docs/capturas/."; fallo=1 ;;
   esac
 done <<< "$archivos"

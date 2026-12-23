@@ -33,9 +33,10 @@ class Archivo(BaseModel):
 
 
 class AbrirDataset(BaseModel):
-    archivo_id: str
+    archivo_id: str = Field(min_length=1, max_length=1024)
     tabla: str | None = Field(
         default=None,
+        max_length=256,
         description="Hoja de un Excel o tabla de SQLite o DuckDB (de /api/archivos/tablas); "
         "por defecto, la primera",
     )
