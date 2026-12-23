@@ -52,12 +52,16 @@ def _puntos(filas: list[tuple[object, object]]) -> list[tuple[Valor, Valor]]:
 
 
 def _barras(
-    con: duckdb.DuckDBPyConnection, x: Columna, y: Columna | None, agregacion: Agregacion
+    con: duckdb.DuckDBPyConnection,
+    x: Columna,
+    y: Columna | None,
+    agregacion: Agregacion,
+    rel: str,
 ) -> Grafico:
     columna = ident(x.nombre)
     valor = _valor_agregado(agregacion, None if y is None else numerico(y.nombre))
     filas = con.execute(
-        f"SELECT {columna} AS k, {valor} AS v FROM datos "
+        f"SELECT {columna} AS k, {valor} AS v FROM {rel} "
         f"WHERE {columna} IS NOT NULL GROUP BY {columna} "
         f"ORDER BY v DESC NULLS LAST, k ASC LIMIT {MAX_CATEGORIAS + 1}"
     ).fetchall()
@@ -74,7 +78,11 @@ def _barras(
 
 
 def _lineas(
-    con: duckdb.DuckDBPyConnection, x: Columna, y: Columna | None, agregacion: Agregacion
+    con: duckdb.DuckDBPyConnection,
+    x: Columna,
+    y: Columna | None,
+    agregacion: Agregacion,
+    rel: str,
 ) -> Grafico:
     if x.tipo not in (*_NUMERICOS, "fecha"):
         raise ParametroInvalido(
@@ -84,7 +92,7 @@ def _lineas(
     clave = numerico(x.nombre) if x.tipo in _NUMERICOS else ident(x.nombre)
     y_sql = None if y is None else numerico(y.nombre)
     distintos, minimo, maximo = con.execute(
-        f"SELECT count(DISTINCT k), min(k), max(k) FROM (SELECT {clave} AS k FROM datos)"
+        f"SELECT count(DISTINCT k), min(k), max(k) FROM (SELECT {clave} AS k FROM {rel})"
     ).fetchall()[0]
     nota = None
     parametros: list[object] = []
@@ -106,7 +114,7 @@ def _lineas(
         )
     filas = con.execute(
         f"SELECT {agrupa} AS g, {_valor_agregado(agregacion, 'y' if y_sql else None)} AS v "
-        f"FROM (SELECT {clave} AS k, {y_sql or 'NULL'} AS y FROM datos) "
+        f"FROM (SELECT {clave} AS k, {y_sql or 'NULL'} AS y FROM {rel}) "
         "WHERE k IS NOT NULL GROUP BY g ORDER BY g",
         parametros,
     ).fetchall()
@@ -122,9 +130,9 @@ def _lineas(
 
 
 def _dispersion(
-    con: duckdb.DuckDBPyConnection, x: Columna, y: Columna, agregacion: Agregacion
+    con: duckdb.DuckDBPyConnection, x: Columna, y: Columna, agregacion: Agregacion, rel: str
 ) -> Grafico:
-    base = f"SELECT {numerico(x.nombre)} AS x, {numerico(y.nombre)} AS y FROM datos"
+    base = f"SELECT {numerico(x.nombre)} AS x, {numerico(y.nombre)} AS y FROM {rel}"
     pares = f"SELECT x, y FROM ({base}) WHERE x IS NOT NULL AND y IS NOT NULL"
     total = con.execute(f"SELECT count(*) FROM ({pares})").fetchall()[0][0]
     muestra = total > MAX_PUNTOS_DISPERSION
@@ -150,12 +158,14 @@ def _dispersion(
     )
 
 
-def _histograma(con: duckdb.DuckDBPyConnection, x: Columna, agregacion: Agregacion) -> Grafico:
+def _histograma(
+    con: duckdb.DuckDBPyConnection, x: Columna, agregacion: Agregacion, relacion: str
+) -> Grafico:
     expresion = numerico(x.nombre)
     minimo, maximo = con.execute(
-        f"SELECT min(v), max(v) FROM (SELECT {expresion} AS v FROM datos)"
+        f"SELECT min(v), max(v) FROM (SELECT {expresion} AS v FROM {ident(relacion)})"
     ).fetchall()[0]
-    h = histograma(con, expresion, minimo, maximo)
+    h = histograma(con, expresion, minimo, maximo, relacion)
     return Grafico(
         tipo="histograma",
         x=x.nombre,
@@ -174,8 +184,14 @@ def graficar(
     x: str,
     y: str | None,
     agregacion: Agregacion,
+    relacion: str = "datos",
 ) -> Grafico:
-    """Valida columnas y combinaciones y arma los puntos del gráfico pedido."""
+    """Valida columnas y combinaciones y arma los puntos del gráfico pedido.
+
+    `relacion` es la tabla o vista que se grafica (`datos` o `paso_N`); `info` describe
+    sus columnas.
+    """
+    rel = ident(relacion)
     cx = _columna(info, x, "x")
     if tipo == "dispersion":
         if y is None:
@@ -188,12 +204,12 @@ def graficar(
                 "El gráfico de dispersión necesita dos columnas numéricas: "
                 f"«{x}» y «{y}» deben ser números."
             )
-        return _dispersion(con, cx, cy, agregacion)
+        return _dispersion(con, cx, cy, agregacion, rel)
     if tipo == "histograma":
         if cx.tipo not in _NUMERICOS:
             raise ParametroInvalido(f"El histograma necesita una columna numérica; «{x}» no lo es.")
-        return _histograma(con, cx, agregacion)
+        return _histograma(con, cx, agregacion, relacion)
     columna_y = None if agregacion == "conteo" else _y_numerica(info, y, agregacion)
     if tipo == "barras":
-        return _barras(con, cx, columna_y, agregacion)
-    return _lineas(con, cx, columna_y, agregacion)
+        return _barras(con, cx, columna_y, agregacion, rel)
+    return _lineas(con, cx, columna_y, agregacion, rel)

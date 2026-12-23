@@ -57,7 +57,7 @@ def bordes(minimo: float | None, maximo: float | None) -> list[float]:
     return [*lista, maximo]
 
 
-def _sql_histograma(expresion: str, p: int = 1) -> str:
+def _sql_histograma(expresion: str, p: int = 1, rel: str = '"datos"') -> str:
     """Consulta (i, n) con los conteos por tramo; usa los parámetros $p (bordes), $p+1 y $p+2.
 
     Los tramos son [borde i, borde i+1) y el último incluye el máximo, como numpy.histogram.
@@ -73,7 +73,7 @@ def _sql_histograma(expresion: str, p: int = 1) -> str:
             FROM (
                 SELECT v, least({TRAMOS - 1},
                     greatest(0, CAST(floor((v - ${p + 1}) / ${p + 2} * {TRAMOS}) AS BIGINT))) AS i0
-                FROM (SELECT {expresion} AS v FROM datos) WHERE v IS NOT NULL
+                FROM (SELECT {expresion} AS v FROM {rel}) WHERE v IS NOT NULL
             )
         ) GROUP BY i"""
 
@@ -93,10 +93,16 @@ def _armar_histograma(
 
 
 def histograma(
-    con: duckdb.DuckDBPyConnection, expresion: str, minimo: float | None, maximo: float | None
+    con: duckdb.DuckDBPyConnection,
+    expresion: str,
+    minimo: float | None,
+    maximo: float | None,
+    relacion: str = "datos",
 ) -> Histograma:
     """Conteos por tramo de una columna con una sola consulta (GROUP BY del índice del tramo)."""
-    filas = con.execute(_sql_histograma(expresion), _parametros_histograma(minimo, maximo))
+    filas = con.execute(
+        _sql_histograma(expresion, 1, ident(relacion)), _parametros_histograma(minimo, maximo)
+    )
     return _armar_histograma(minimo, maximo, filas.fetchall())
 
 
@@ -113,6 +119,7 @@ def _agregados(
     tipos: dict[str, str],
     aproximado: bool,
     pequena: bool,
+    rel: str,
 ) -> tuple[int, dict[str, Agregados]]:
     """Total de filas y, por columna, nulos, únicos, mínimo, máximo y media.
 
@@ -134,7 +141,7 @@ def _agregados(
                 partes += [f"min({valor})", f"max({valor})", f"avg({valor})"]
             elif c.tipo == "fecha":
                 partes += [f"min({col})", f"max({col})"]
-        fila = iter(con.execute(f"SELECT {', '.join(partes)} FROM datos").fetchall()[0])
+        fila = iter(con.execute(f"SELECT {', '.join(partes)} FROM {rel}").fetchall()[0])
         if numero == 0:
             total = int(next(fila))
         else:
@@ -147,7 +154,7 @@ def _agregados(
             if c.tipo in ("entero", "decimal"):
                 media = next(fila)
             resultado[c.nombre] = (nulos, 0, minimo, maximo, media)
-    unicos = _unicos(con, columnas, tipos, aproximado, pequena)
+    unicos = _unicos(con, columnas, tipos, aproximado, pequena, rel)
     for nombre, (nulos, _, minimo, maximo, media) in resultado.items():
         resultado[nombre] = (nulos, unicos[nombre], minimo, maximo, media)
     return total, resultado
@@ -159,6 +166,7 @@ def _unicos(
     tipos: dict[str, str],
     aproximado: bool,
     pequena: bool,
+    rel: str,
 ) -> dict[str, int]:
     """Valores distintos por columna (aproximados si `aproximado`)."""
     resultado: dict[str, int] = {}
@@ -173,7 +181,7 @@ def _unicos(
                 proyeccion = ", ".join(f"{ident(c.nombre)} AS c{k}" for k, c in enumerate(lote))
                 for k, n in con.execute(
                     f"SELECT CAST(substr(n, 2) AS INTEGER), count(DISTINCT v) FROM "
-                    f"(UNPIVOT (SELECT {proyeccion} FROM datos) ON COLUMNS(*) "
+                    f"(UNPIVOT (SELECT {proyeccion} FROM {rel}) ON COLUMNS(*) "
                     "INTO NAME n VALUE v) GROUP BY n"
                 ).fetchall():
                     resultado[lote[k].nombre] = int(n)
@@ -184,7 +192,7 @@ def _unicos(
         for k, c in enumerate(lote):
             col = ident(c.nombre)
             funcion = f"approx_count_distinct({col})" if aproximado else f"count(DISTINCT {col})"
-            ramas.append(f"SELECT {k} AS k, {funcion} AS n FROM datos")
+            ramas.append(f"SELECT {k} AS k, {funcion} AS n FROM {rel}")
         for k, n in con.execute(" UNION ALL ".join(ramas)).fetchall():
             resultado[lote[k].nombre] = int(n)
     return resultado
@@ -195,6 +203,7 @@ def _histogramas(
     columnas: list[Columna],
     agregados: dict[str, Agregados],
     pequena: bool,
+    rel: str,
 ) -> dict[str, Histograma]:
     """Histograma de las columnas numéricas: un UNPIVOT (tablas chicas) o un UNION ALL por lote."""
     resultado: dict[str, Histograma] = {}
@@ -212,7 +221,7 @@ def _histogramas(
             parametros += _parametros_histograma(minimo, maximo)
             if not pequena:  # las ramas solo las usa el UNION ALL de las tablas grandes
                 ramas.append(
-                    f"SELECT {k} AS k, i, n FROM ({_sql_histograma(numerico(c.nombre), p)})"
+                    f"SELECT {k} AS k, i, n FROM ({_sql_histograma(numerico(c.nombre), p, rel)})"
                 )
             valores.append(f"({k}, ${p}::DOUBLE[], ${p + 1}::DOUBLE, ${p + 2}::DOUBLE)")
         if pequena:
@@ -221,7 +230,7 @@ def _histogramas(
                 WITH b(k, l, inferior, ancho) AS (VALUES {", ".join(valores)}),
                 u AS (
                     SELECT CAST(substr(n, 2) AS INTEGER) AS k, v FROM
-                    (UNPIVOT (SELECT {proyeccion} FROM datos) ON COLUMNS(*) INTO NAME n VALUE v)
+                    (UNPIVOT (SELECT {proyeccion} FROM {rel}) ON COLUMNS(*) INTO NAME n VALUE v)
                 ),
                 j AS (
                     SELECT u.k, v, l, least({TRAMOS - 1}, greatest(0,
@@ -249,6 +258,7 @@ def _frecuentes(
     columnas: list[Columna],
     tipos: dict[str, str],
     aproximado: bool,
+    rel: str,
 ) -> dict[str, list[Frecuente]]:
     """Los 10 valores más frecuentes de las columnas de texto y booleanas, por lotes.
 
@@ -269,12 +279,12 @@ def _frecuentes(
                 col = ident(c.nombre)
                 candidatos = (
                     f"AND {col} IN (SELECT unnest(approx_top_k({col}, {TOP_FRECUENTES})) "
-                    "FROM datos) "
+                    f"FROM {rel}) "
                     if aproximado and c.tipo == "texto"
                     else ""
                 )
                 ramas.append(
-                    f"SELECT {k} AS k, {col} AS valor, count(*) AS n FROM datos "
+                    f"SELECT {k} AS k, {col} AS valor, count(*) AS n FROM {rel} "
                     f"WHERE {col} IS NOT NULL {candidatos}GROUP BY {col}"
                 )
             filas = con.execute(
@@ -291,15 +301,18 @@ def _frecuentes(
     return resultado
 
 
-def perfilar(con: duckdb.DuckDBPyConnection, info: InfoDataset) -> Perfil:
+def perfilar(con: duckdb.DuckDBPyConnection, info: InfoDataset, relacion: str = "datos") -> Perfil:
     """Perfil de todas las columnas con unas pocas consultas por lotes de columnas (no una por
-    columna): agregados, histogramas de las numéricas y valores frecuentes de texto y booleanos."""
+    columna): agregados, histogramas de las numéricas y valores frecuentes de texto y booleanos.
+    `relacion` es la tabla o vista que se perfila (`datos` o `paso_N`); `info` describe
+    sus columnas."""
+    rel = ident(relacion)
     aproximado = info.filas > UMBRAL_APROXIMADO
     pequena = info.filas * len(info.columnas) <= CELDAS_UNPIVOT
-    tipos = {str(n): str(t) for n, t, *_ in con.execute("DESCRIBE datos").fetchall()}
-    total, agregados = _agregados(con, info.columnas, tipos, aproximado, pequena)
-    histogramas = _histogramas(con, info.columnas, agregados, pequena)
-    frecuentes = _frecuentes(con, info.columnas, tipos, aproximado)
+    tipos = {str(n): str(t) for n, t, *_ in con.execute(f"DESCRIBE {rel}").fetchall()}
+    total, agregados = _agregados(con, info.columnas, tipos, aproximado, pequena, rel)
+    histogramas = _histogramas(con, info.columnas, agregados, pequena, rel)
+    frecuentes = _frecuentes(con, info.columnas, tipos, aproximado, rel)
     columnas: list[PerfilColumna] = []
     for c in info.columnas:
         nulos, unicos, minimo, maximo, media = agregados[c.nombre]

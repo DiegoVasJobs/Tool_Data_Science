@@ -12,6 +12,7 @@ from typing import Any
 import duckdb
 
 from app.config import Config
+from app.dominio.sql import ident as ident  # se reexporta: lo usan los demás módulos
 from app.esquemas import TipoColumna, Valor
 
 
@@ -51,14 +52,6 @@ def bloquear(con: duckdb.DuckDBPyConnection) -> None:
     """Después de cargar: sin acceso a archivos ni red y sin poder cambiar la configuración."""
     con.execute("SET enable_external_access = false")
     con.execute("SET lock_configuration = true")
-
-
-def ident(nombre: str) -> str:
-    """Cita un nombre de columna como identificador (comillas dobles, duplicando las internas).
-
-    Solo se usa con nombres que ya se validaron contra las columnas de la tabla.
-    """
-    return '"' + nombre.replace('"', '""') + '"'
 
 
 def tipo_contrato(tipo_sql: str) -> TipoColumna:

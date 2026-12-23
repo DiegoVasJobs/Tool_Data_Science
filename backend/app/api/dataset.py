@@ -67,13 +67,13 @@ def filas(
     paso: int | None = PASO,
 ) -> PaginaFilas:
     """Una página de filas, opcionalmente ordenada por una columna."""
-    return _gestor(request).filas(desde, cantidad, orden, direccion)
+    return _gestor(request).filas(desde, cantidad, orden, direccion, paso)
 
 
 @router.get("/perfil", response_model=Perfil, responses=ERRORES)
 def perfil(request: Request, paso: int | None = PASO) -> Perfil:
     """Perfil de todas las columnas."""
-    return _gestor(request).perfil()
+    return _gestor(request).perfil(paso)
 
 
 @router.get("/grafico", response_model=Grafico, responses=ERRORES)
@@ -86,4 +86,4 @@ def grafico(
     paso: int | None = PASO,
 ) -> Grafico:
     """Datos ya agregados para un gráfico."""
-    return _gestor(request).grafico(tipo, x, y, agregacion)
+    return _gestor(request).grafico(tipo, x, y, agregacion, paso)
