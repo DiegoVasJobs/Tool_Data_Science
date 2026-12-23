@@ -1525,7 +1525,7 @@
           "pasos"
         ],
         "summary": "Viaje",
-        "description": "El origen y cada paso, con filas y columnas antes y después.",
+        "description": "El origen y cada paso, con filas y columnas antes y después.\n\nSi se está agregando un paso, espera a que termine o se corte: quien lo canceló pregunta\nenseguida qué quedó y necesita una respuesta definitiva. La espera no ocupa un hilo.",
         "operationId": "viaje_api_pasos_get",
         "responses": {
           "200": {
@@ -1605,7 +1605,7 @@
           "pasos"
         ],
         "summary": "Agregar",
-        "description": "Agrega un paso al final y devuelve el viaje.",
+        "description": "Agrega un paso al final y devuelve el viaje. Si el navegador cancela, el paso se corta.",
         "operationId": "agregar_api_pasos_post",
         "requestBody": {
           "content": {

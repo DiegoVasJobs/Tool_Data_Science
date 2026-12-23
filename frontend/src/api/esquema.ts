@@ -264,12 +264,15 @@ export interface paths {
         /**
          * Viaje
          * @description El origen y cada paso, con filas y columnas antes y después.
+         *
+         *     Si se está agregando un paso, espera a que termine o se corte: quien lo canceló pregunta
+         *     enseguida qué quedó y necesita una respuesta definitiva. La espera no ocupa un hilo.
          */
         get: operations["viaje_api_pasos_get"];
         put?: never;
         /**
          * Agregar
-         * @description Agrega un paso al final y devuelve el viaje.
+         * @description Agrega un paso al final y devuelve el viaje. Si el navegador cancela, el paso se corta.
          */
         post: operations["agregar_api_pasos_post"];
         /**
