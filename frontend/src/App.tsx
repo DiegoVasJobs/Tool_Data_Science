@@ -6,7 +6,7 @@ import { PanelArchivos } from './componentes/PanelArchivos.tsx'
 import { Pestanas } from './componentes/Pestanas.tsx'
 import { AnunciosContexto } from './hooks/useAnunciar.ts'
 import { useCarga } from './hooks/useCarga.ts'
-import { formatearEntero } from './lib/formato.ts'
+import { etiquetaTabla, formatearEntero } from './lib/formato.ts'
 
 /** Espera antes de anunciar el fin de una carga de las vistas; agrupa cambios seguidos. */
 const RETARDO_ANUNCIO_MS = 400
@@ -15,6 +15,7 @@ interface Abierto {
   /** Cambia con cada apertura, para reiniciar las vistas aunque se abra el mismo archivo. */
   numero: number
   archivoId: string
+  formato: Archivo['formato']
   info: InfoArchivo
 }
 
@@ -57,7 +58,7 @@ function App() {
     setAnuncio(`Abriendo ${archivo.nombre}…`)
     try {
       const info = await api.abrir({ archivo_id: archivo.id, tabla })
-      setAbierto((previo) => ({ numero: (previo?.numero ?? 0) + 1, archivoId: archivo.id, info }))
+      setAbierto((previo) => ({ numero: (previo?.numero ?? 0) + 1, archivoId: archivo.id, formato: archivo.formato, info }))
       setApertura({ estado: 'libre' })
       setAnuncio(`Se abrió ${info.nombre}: ${formatearEntero(info.filas)} filas`)
       setPlegado(true)
@@ -106,7 +107,7 @@ function App() {
             <section aria-labelledby="titulo-abierto" aria-busy={abriendo}>
               <h2 id="titulo-abierto" ref={titulo} tabIndex={-1} className="titulo-abierto">
                 {abierto.info.nombre}
-                {abierto.info.tabla !== null && <span className="hoja"> · Hoja {abierto.info.tabla}</span>}
+                {abierto.info.tabla !== null && <span className="hoja"> · {etiquetaTabla(abierto.formato) ?? 'Hoja'} {abierto.info.tabla}</span>}
               </h2>
               <p className="resumen">
                 {formatearEntero(abierto.info.filas)} filas · {formatearEntero(abierto.info.columnas.length)} columnas

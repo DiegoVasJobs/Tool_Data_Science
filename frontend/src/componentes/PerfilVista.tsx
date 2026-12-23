@@ -8,6 +8,7 @@ import {
   formatearDecimal,
   formatearEntero,
   formatearPorcentaje,
+  formatearUnicos,
 } from '../lib/formato.ts'
 import { Cargando, MensajeError } from './Estado.tsx'
 import { MiniHistograma } from './MiniHistograma.tsx'
@@ -47,7 +48,10 @@ function TarjetaColumna({ columna, filas }: { columna: PerfilColumna; filas: num
         </div>
         <div>
           <dt>Valores distintos</dt>
-          <dd>{formatearEntero(columna.unicos)}</dd>
+          <dd>
+            {formatearUnicos(columna.unicos, columna.unicos_aproximado)}
+            {columna.unicos_aproximado && <span className="solo-lectores"> (aproximado)</span>}
+          </dd>
         </div>
         {conRango && (
           <>
@@ -80,6 +84,9 @@ function Frecuentes({ columna }: { columna: PerfilColumna }) {
   return (
     <div>
       <h4 className="subtitulo">Valores más frecuentes</h4>
+      {columna.frecuentes_aproximado && (
+        <p className="nota">Valores elegidos de forma aproximada; los conteos son exactos.</p>
+      )}
       <ul className="frecuentes">
         {lista.map((f, i) => {
           const texto = formatearCelda(f.valor, columna.tipo) ?? '(vacío)'
