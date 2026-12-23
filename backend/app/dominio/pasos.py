@@ -23,7 +23,7 @@ Decisiones de comportamiento:
 
 import re
 
-from app.dominio.sql import ident, literal, mostrar
+from app.dominio.sql import ident, literal, mostrar, mostrar_numero
 from app.errores import ParametroInvalido
 from app.esquemas import (
     Columna,
@@ -473,6 +473,8 @@ def _valor_texto(valor: object) -> str:
         return "verdadero" if valor else "falso"
     if isinstance(valor, str):
         return f"«{mostrar(valor)}»"
+    if isinstance(valor, int | float):
+        return mostrar_numero(valor)
     return mostrar(valor)
 
 
@@ -494,7 +496,7 @@ def descripcion(paso: Paso) -> str:
         derecha = (
             paso.derecha_columna
             if paso.derecha_columna is not None
-            else mostrar(paso.derecha_numero)
+            else mostrar_numero(paso.derecha_numero or 0.0)
         )
         simbolo = _SIMBOLO_TEXTO[paso.operador]
         return f"Columna nueva {paso.nombre} = {paso.izquierda} {simbolo} {derecha}"

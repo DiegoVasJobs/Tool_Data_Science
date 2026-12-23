@@ -363,7 +363,7 @@ def test_unir_acepta_entero_con_decimal_y_rechaza_columnas_que_no_existen() -> N
             PasoColumnaCalculada(
                 nombre="t", izquierda="a", operador="division", derecha_numero=2.5
             ),
-            "Columna nueva t = a ÷ 2.5",
+            "Columna nueva t = a ÷ 2,5",
         ),
         (
             PasoAgrupar(
@@ -383,3 +383,33 @@ def test_unir_acepta_entero_con_decimal_y_rechaza_columnas_que_no_existen() -> N
 )
 def test_descripcion_en_espanol(paso: object, texto: str) -> None:
     assert descripcion(paso) == texto  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("numero", "texto"),
+    [
+        (2.0, "2"),
+        (2, "2"),
+        (2.5, "2,5"),
+        (2500.0, "2500"),
+        (10_000, "10.000"),
+        (-12_345.75, "-12.345,75"),
+        (0.1, "0,1"),
+        (1e20, "1e+20"),
+    ],
+)
+def test_mostrar_numero_escribe_como_la_interfaz(numero: float, texto: str) -> None:
+    from app.dominio.sql import mostrar_numero
+
+    assert mostrar_numero(numero) == texto
+
+
+def test_la_descripcion_no_muestra_punto_cero() -> None:
+    from app.esquemas import PasoColumnaCalculada, PasoFiltrar
+
+    calculada = PasoColumnaCalculada(
+        nombre="doble", izquierda="monto", operador="multiplicacion", derecha_numero=2.0
+    )
+    assert descripcion(calculada).endswith("monto × 2")
+    filtro = PasoFiltrar(columna="monto", operador="mayor", valor=1500.5)
+    assert descripcion(filtro).endswith("1500,5")

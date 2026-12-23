@@ -19,6 +19,13 @@ Condiciones:
 2. **Los pasos son modelos cerrados** (unión discriminada por `tipo` en `app/esquemas.py`), con columnas validadas contra las columnas del paso anterior. Nunca hay SQL escrito por la persona usuaria.
 3. **Valores como literales con una sola función probada.** Comprobado en DuckDB 2.0.0: una vista no acepta parámetros (`Binder Error: Unexpected prepared parameter`). Los valores de los pasos (por ejemplo, el número de un filtro) se escriben como literales SQL con una única función `literal()`: texto con las comillas simples duplicadas, números validados (sin NaN ni infinito), fechas validadas como ISO y booleanos `TRUE` o `FALSE`. Los nombres de columna siguen con `ident()`. Las pruebas incluyen intentos de inyección en valores y nombres.
 4. **Unir con otro archivo**: el archivo se carga en una conexión desechable (como SQLite y DuckDB en el ADR 0002 y la Fase 3a), pasa por un lector de Arrow a una tabla `aux_N` de la conexión principal, y la vista del paso la une. Comprobado en DuckDB 2.0.0 con la conexión bloqueada: registrar un lector de Arrow y crear una tabla con él funciona; leer o escribir archivos sigue bloqueado.
+   Como quedó implementado (`app/servicios/pasos.py`, `copiar_archivo`): la unión no usa la conexión desechable de `base_archivo._desechable`, porque su semáforo no es reentrante. Abre una conexión propia con `abrir_conexion` y una carpeta temporal hermana de la de trabajo (nombre de la carpeta temporal más `_union`), carga el archivo con `cargar.cargar`, valida las columnas de unión antes de copiar y borra la carpeta al terminar y al iniciar.
+   Detalles de comportamiento del SQL que no estaban en la propuesta original (`app/dominio/pasos.py`):
+   - la división usa `NULLIF(derecha, 0)`: DuckDB 2.0.0 devuelve `inf` o `NaN` al dividir por cero y aquí el resultado queda vacío (un divisor número igual a 0 se rechaza antes);
+   - `cambiar_tipo` valida el texto con una expresión regular antes de `TRY_CAST` al convertir texto a entero o a decimal (E-005: `'1.5'` daría 2 y `'nan'` daría NaN); lo que no cumple el patrón queda vacío y el paso informa cuántos valores quedaron así;
+   - la suma, la resta y la multiplicación entre enteros se calculan como `HUGEINT` para no desbordar `BIGINT`;
+   - `agrupar` termina con `ORDER BY` de las columnas de grupo, para que la paginación sea estable;
+   - un máximo de `MAX_PASOS` = 50 pasos por archivo.
 5. **Diagrama con React Flow** (`@xyflow/react` 13.1.0, licencia MIT), cargado aparte como ECharts. Una lista ordenada de pasos ofrece lo mismo para teclado y lectores de pantalla. El Sankey de filas conservadas y descartadas usa ECharts, que ya es dependencia.
 
 ## Motivo

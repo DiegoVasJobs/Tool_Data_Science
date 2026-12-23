@@ -37,6 +37,21 @@ def ident(nombre: str) -> str:
     return '"' + nombre.replace('"', '""') + '"'
 
 
+def mostrar_numero(numero: float) -> str:
+    """Número para un texto en español, como la interfaz: 2 (no 2.0), 2,5, 2500, 10.000."""
+    if isinstance(numero, float) and numero.is_integer() and abs(numero) < 1e15:
+        numero = int(numero)
+    texto = str(numero) if isinstance(numero, int) else f"{numero:.15g}"
+    if "e" in texto or "n" in texto:  # notación científica, inf o nan: tal cual, con coma
+        return texto.replace(".", ",")
+    entero, _, decimales = texto.partition(".")
+    signo = "-" if entero.startswith("-") else ""
+    digitos = entero.lstrip("-")
+    if len(digitos) >= 5:  # la norma del español no separa los números de cuatro cifras
+        digitos = f"{int(digitos):,}".replace(",", ".")
+    return signo + digitos + ("," + decimales if decimales else "")
+
+
 def mostrar(valor: object) -> str:
     """Valor acortado y sin saltos de línea, para citarlo en un mensaje."""
     texto = " ".join(str(valor).split())

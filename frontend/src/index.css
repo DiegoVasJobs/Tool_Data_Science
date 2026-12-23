@@ -909,6 +909,7 @@ button.orden {
 }
 
 .subtitulo {
+  margin-top: var(--espacio-3);
   margin-bottom: var(--espacio-2);
   color: var(--texto-secundario);
   font-size: 0.85rem;
@@ -1035,6 +1036,8 @@ button.orden {
 
 .viaje {
   display: grid;
+  /* Sin minmax(0, 1fr) la columna crece con la tabla del Sankey y la página se desplaza a 360 px (E-021). */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--espacio-4);
   min-width: 0;
 }
