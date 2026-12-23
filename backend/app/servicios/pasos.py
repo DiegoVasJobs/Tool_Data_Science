@@ -46,6 +46,7 @@ MSG_SIN_AISLAMIENTO = (
     "herramienta."
 )
 _MENSAJES_DEL_PROCESO = {
+    "ArbolEnorme": "La consulta es demasiado compleja. Repártala en varios pasos.",
     "CeldaEnorme": "La consulta arma un texto de más de 1.000.000 de caracteres en una celda. "
     "Acórtelo con substr() o junte menos filas en cada texto.",
     "SalidaEnorme": "El resultado de la consulta ocupa demasiado espacio en disco. Filtre o "

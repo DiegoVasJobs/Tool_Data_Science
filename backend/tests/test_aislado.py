@@ -465,6 +465,16 @@ def test_una_pagina_con_celdas_grandes_se_recorta(g: GestorDataset) -> None:
     assert g.filas(0, 1, None, "asc").filas == [{"n": 2**18}]  # el dato sigue entero
 
 
+def test_un_arbol_enorme_se_rechaza_con_su_frase(g: GestorDataset, procesos: list[Any]) -> None:
+    ventanas = ", ".join(["max(id) over w"] * 480)
+    particion = ", ".join(["id"] * 500)
+    consulta = f"select {ventanas} from anterior window w as (partition by {particion})"
+    assert len(consulta) <= 10_000
+    with pytest.raises(ParametroInvalido, match="demasiado compleja"):
+        g.agregar_paso(sql(consulta))
+    sin_restos(g, procesos)
+
+
 def test_sin_tope_de_memoria_en_el_sistema_no_se_ejecuta(
     g: GestorDataset, procesos: list[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -46,6 +46,7 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
   const [formulario, setFormulario] = useState(false)
   const [confirmando, setConfirmando] = useState(false)
   const [errorAccion, setErrorAccion] = useState<ErrorApi | null>(null)
+  const [cancelando, setCancelando] = useState(false)
   const botonesPaso = useRef<(HTMLButtonElement | null)[]>([])
   const botonAgregar = useRef<HTMLButtonElement>(null)
   const botonCancelar = useRef<HTMLButtonElement>(null)
@@ -89,6 +90,7 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
   async function agregar(paso: Paso): Promise<ErrorApi | null> {
     pendiente.current = { foco: 'ultimo', anuncio: 'agregado' }
     const fallo = await alAgregar(paso)
+    setCancelando(false)
     if (fallo && 'cancelado' in fallo) {
       // El formulario ya se cerró al cancelar: aquí solo se dice cómo quedó.
       if (fallo.error) setErrorAccion(fallo.error)
@@ -239,6 +241,7 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
         </div>
       )}
 
+      {cancelando && <Cargando texto="Cancelando el paso…" />}
       {errorAccion && <MensajeError error={errorAccion} />}
 
       {formulario && (
@@ -249,7 +252,11 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
           alGuardar={agregar}
           alCancelar={() => {
             // Al cortar un envío, el foco no debe irse después al paso nuevo.
-            if (alCancelarAgregar()) pendiente.current = null
+            if (alCancelarAgregar()) {
+              pendiente.current = null
+              setCancelando(true)
+              anunciar('Cancelando el paso…')
+            }
             setFormulario(false)
             botonAgregar.current?.focus()
           }}

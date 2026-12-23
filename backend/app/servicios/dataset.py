@@ -48,7 +48,7 @@ from app.motor.conexion import (
     MAX_CARACTERES_VISTA,
     abrir_conexion,
     bloquear,
-    normalizar,
+    para_mostrar,
     tipo_contrato,
     vaciar_temporal,
 )
@@ -129,7 +129,8 @@ class _Cortada(SinDataset):
 
 def _columnas_recortadas(cursor: duckdb.DuckDBPyConnection, relacion: str, cantidad: int) -> str:
     """Las columnas de una página de `cantidad` filas, con los textos muy largos recortados. Solo
-    cambia lo que se muestra: exportar, los pasos y el perfil usan el texto completo."""
+    cambia lo que se muestra: exportar y los pasos usan el texto completo. Las columnas que no son
+    VARCHAR (listas, binarios) las recorta `para_mostrar`, para no cambiar cómo se escriben."""
     columnas = [
         (ident(str(f[0])), f[1] == "VARCHAR")
         for f in cursor.execute(f"DESCRIBE {ident(relacion)}").fetchall()
@@ -470,7 +471,7 @@ class GestorDataset:
             )
             nombres = [str(d[0]) for d in resultado.description]
             filas = [
-                {n: normalizar(v) for n, v in zip(nombres, fila, strict=True)}
+                {n: para_mostrar(v) for n, v in zip(nombres, fila, strict=True)}
                 for fila in resultado.fetchall()
             ]
             return PaginaFilas(total=info.filas, filas=filas)

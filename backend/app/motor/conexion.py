@@ -101,9 +101,10 @@ def tipo_contrato(tipo_sql: str) -> TipoColumna:
 
 
 def para_mostrar(valor: Any) -> Valor:
-    """Como `normalizar`, con los textos muy largos recortados (perfil y gráficos)."""
+    """Como `normalizar`, con los textos muy largos recortados, sea cual sea su tipo original (una
+    lista o un binario también llegan como texto). Uno que ya viene recortado queda igual."""
     normal = normalizar(valor)
-    if isinstance(normal, str) and len(normal) > MAX_CARACTERES_VISTA:
+    if isinstance(normal, str) and len(normal) > MAX_CARACTERES_VISTA + len(AVISO_RECORTE):
         return normal[:MAX_CARACTERES_VISTA] + AVISO_RECORTE
     return normal
 

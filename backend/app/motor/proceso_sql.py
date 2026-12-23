@@ -22,6 +22,7 @@ MAX_NOMBRE = 300  # el proceso principal corta los nombres a 256
 MAX_TIPO = 1000
 FILAS_POR_LOTE = 10_000
 BYTES_POR_LOTE = 64 * 1024**2
+MAX_ARBOLES = 8 * 1024**2  # caracteres; con consultas comunes de 10.000 son menos de 3 millones
 
 
 class Rechazo(Exception):
@@ -64,6 +65,8 @@ def analizar(con: Any, consulta: str, envuelta: str) -> dict[str, Any]:
         for texto in (consulta, envuelta):
             fila = con.execute("SELECT json_serialize_sql(?::VARCHAR)", [texto]).fetchall()[0]
             arboles.append(str(fila[0]))
+        if sum(map(len, arboles)) > MAX_ARBOLES:
+            raise Rechazo("ArbolEnorme")
     return {"sentencias": sentencias, "arboles": arboles}
 
 
