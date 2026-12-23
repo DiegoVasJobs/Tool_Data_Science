@@ -43,8 +43,14 @@ export interface ArcoDiagrama {
 /** Agrupar no descarta filas: las combina en grupos. */
 const esAgrupacion = (p: InfoPaso) => p.paso.tipo === 'agrupar'
 
+/**
+ * Agrupar y la consulta SQL arman un resultado a partir de las filas que entran: de una consulta no se
+ * puede saber si descartó filas o las resumió, así que no se cuentan como descartadas.
+ */
+const rearmaFilas = (p: InfoPaso) => esAgrupacion(p) || p.paso.tipo === 'sql'
+
 /** Filas que el paso quitó (0 en una agrupación, que las combina en grupos). */
-export const descartadas = (p: InfoPaso): number => (esAgrupacion(p) ? 0 : Math.max(0, p.filas_antes - p.filas_despues))
+export const descartadas = (p: InfoPaso): number => (rearmaFilas(p) ? 0 : Math.max(0, p.filas_antes - p.filas_despues))
 
 /** Qué pasó con las filas, en una frase corta: «3 filas descartadas» o «10 filas combinadas en 2 grupos». */
 export function cambioDeFilas(p: InfoPaso): string | null {
@@ -119,6 +125,7 @@ export interface FilaFlujo {
 /** Qué pasó con las filas del paso, en una frase. */
 export function queSucedio(p: InfoPaso): string {
   if (esAgrupacion(p)) return `Se combinaron en ${formatearEntero(p.filas_despues)} ${p.filas_despues === 1 ? 'grupo' : 'grupos'}`
+  if (p.paso.tipo === 'sql') return `La consulta devolvió ${textoFilas(p.filas_despues)}`
   if (p.paso.tipo === 'unir' && p.filas_despues > p.filas_antes) return 'La unión repite filas que coinciden'
   const quitadas = descartadas(p)
   if (quitadas > 0) return `${quitadas === 1 ? 'Se descartó' : 'Se descartaron'} ${textoFilas(quitadas)}`
@@ -152,8 +159,8 @@ export function datosSankey(viaje: Viaje): DatosSankey {
   viaje.pasos.forEach((p, i) => {
     const etapa = nombreEtapa(p.indice)
     nodos.push(etapa)
-    // En una agrupación todas las filas siguen (combinadas en grupos); en los demás pasos, las que quedan.
-    const conservadas = esAgrupacion(p) ? p.filas_antes : Math.min(p.filas_antes, p.filas_despues)
+    // En una agrupación o una consulta entran todas las filas; en los demás pasos siguen las que quedan.
+    const conservadas = rearmaFilas(p) ? p.filas_antes : Math.min(p.filas_antes, p.filas_despues)
     if (conservadas > 0) enlaces.push({ source: nombreEtapa(i), target: etapa, value: conservadas })
     const fuera = descartadas(p)
     if (fuera > 0) {

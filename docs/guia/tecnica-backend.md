@@ -73,7 +73,7 @@ Reglas que sostienen la estructura (de las reglas del proyecto y del código):
 
 1. `api` no contiene lógica; `servicios` no conoce HTTP; `conectores` no conoce la interfaz. El frontend no calcula estadísticas.
 2. **Nada sale de la computadora**: servidor solo en `127.0.0.1` (`config.HOST`); sin CORS; CSP con `connect-src 'self'`.
-3. **Sin SQL libre**: los pasos son modelos cerrados (`esquemas.Paso`); los nombres de columna se validan contra la relación anterior y se citan con `ident()`; los valores pasan por `literal()`; las rutas y valores de lecturas van como parámetros preparados.
+3. **SQL escrito a mano solo en el paso `sql`, y validado** (ADR 0007, ver 2.6b): los demás pasos son modelos cerrados (`esquemas.Paso`); los nombres de columna se validan contra la relación anterior y se citan con `ident()`; los valores pasan por `literal()`; las rutas y valores de lecturas van como parámetros preparados.
 4. **Conexión bloqueada**: después de cargar, `bloquear()` apaga el acceso externo y congela la configuración. Ningún SQL posterior lee o escribe archivos.
 5. **Errores sin datos internos**: las excepciones de DuckDB, de los drivers y de Pydantic no llegan a la respuesta; se traducen a frases fijas.
 6. **Todo trabajo largo tiene tiempo máximo y se puede cortar** (`motor/corte.py`).
@@ -205,6 +205,20 @@ Cancelación (P-1b): las rutas `GET /api/dataset/filas`, `/perfil` y `/grafico` 
 2. `_quitar_desde`: marca `_quitando = primero`, interrumpe solo los cursores de los pasos a quitar (`_cortar_cursores(primero)`, hasta 30 s). Mientras tanto los pedidos que usan esos pasos reciben 409.
 3. Si alguna consulta no terminó, no se borra nada y responde 409 `MSG_QUITAR_FALLO`.
 4. Si terminaron: se quitan los registros y los perfiles, y se borran las vistas (y tablas `aux_n`) en orden inverso.
+
+### 2.6b Paso SQL (ADR 0007)
+
+`_crear_paso` con `PasoSQL` llama a `servicios.pasos.crear_sql` (con el cursor registrado en el `Corte`):
+
+1. `sql_libre.limpiar` (quita el `;` final; rechaza caracteres de control y consultas vacías).
+2. `extract_statements`: un solo `SELECT` (no ejecuta nada).
+3. `json_serialize_sql` y `sql_libre.validar`: recorre todo el árbol sin recursión. Tablas: solo `anterior`, `origen`, `paso_k` o un `WITH` visible en ese punto. Tipos de nodo y clases de expresión: solo los conocidos. Funciones y operadores: solo los de `funciones_sql.py`; `lpad` y `rpad` con largo escrito como número de 0 a 10.000. Sin esquema ni catálogo, sin parámetros, sin `SHOW`. Las palabras sin paréntesis que DuckDB resuelve como función de sesión (`current_user`, `user`, `current_schema`…) se rechazan salvo que exista una columna con ese nombre.
+4. `envolver` y `misma_consulta`: el árbol de la subconsulta del texto final tiene que ser el validado.
+5. `DESCRIBE`, `sql_del_resultado` (nombres por posición y conversión de tipos), `CREATE TABLE aux_n AS … LIMIT max_filas_union + 1` y `CREATE VIEW paso_n`.
+
+Los errores de DuckDB se traducen con `sql_libre.traducir_error`, que solo cita nombres que están en la consulta. En el orden por defecto (tabla y exportación), un paso SQL anula el orden total que exige una unión anterior: su tabla ya tiene un orden fijo.
+
+Lo que la validación no cubre: el coste de calcular. Un texto que crece al concatenarse o reemplazarse muchas veces (`replace` anidados) puede no responder al corte durante mucho tiempo. La conexión bloqueada impide en cualquier caso leer o escribir archivos.
 
 ### 2.7 Unir con otro archivo
 
@@ -542,9 +556,23 @@ Convierte cada paso en un `SELECT` sobre la relación anterior. Funciones puras.
 | `_agrupar` | Nombres `conteo`, `suma_<col>`, `promedio_<col>`, `minimo_<col>`, `maximo_<col>` (con `_2`, `_3` si se repiten). Suma y promedio exigen columna numérica. Con columnas de grupo termina con `GROUP BY` por posición y `ORDER BY ... ASC NULLS LAST` (orden estable para paginar); sin ellas, una sola fila |
 | `columnas_de_union(p, izquierda, derecha)` | Valida la unión y devuelve las columnas del otro lado que se agregan, `(columna, nombre final)`. Los tipos deben ser iguales o ambos numéricos. Una columna de unión con el mismo nombre en los dos lados no se repite; las demás repetidas llevan `_2`, `_3` |
 | `_unir` | `SELECT i.cols, d.cols AS final FROM <origen> AS i INNER JOIN|LEFT JOIN <aux> AS d ON i.col = d.col` |
-| `sql_de(paso, origen, columnas, derecha=None)` | API del módulo: despacha por tipo de paso. Lanza `ParametroInvalido` |
+| `sql_de(paso, origen, columnas, derecha=None)` | API del módulo: despacha por tipo de paso. Lanza `ParametroInvalido`. Un paso `sql` solo se envuelve (`sql_libre.envolver`): se valida al agregarlo |
 | `_valor_texto(valor)` | Valor para una descripción (`verdadero`, `«texto»`, número en español) |
 | `descripcion(paso)` | Frase en español del paso (por ejemplo «Filtrar: edad mayor que 30») |
+
+### 3.12b `app/dominio/sql_libre.py` y `funciones_sql.py` (ADR 0007)
+
+Funciones puras sobre el texto y el árbol de una consulta escrita a mano.
+
+| Elemento | Qué hace |
+|---|---|
+| `FUNCIONES`, `OPERADORES`, `VENTANA` (`funciones_sql.py`) | Lo único que se puede llamar, por grupos |
+| `limpiar`, `nombres_permitidos`, `envolver` | Texto de la consulta y texto final |
+| `comprobar_sentencias` | Un solo `SELECT`; frase propia para `PIVOT` sin `IN` |
+| `validar(nodo, permitidos, columnas)` | Recorre el árbol con una pila; cada nodo lleva los `WITH` visibles |
+| `misma_consulta` | Lo ejecutado contiene exactamente lo validado |
+| `sql_del_resultado` | `SELECT` que guarda el resultado, con nombres sin repetir (`_1`, `_2`) y tipos que la herramienta maneja |
+| `traducir_error` | Frase para un error de DuckDB |
 
 ### 3.13 `app/dominio/script.py`
 
@@ -583,7 +611,7 @@ Arma el texto del script de Python que repite el viaje. Función pura: no lee ar
 | `_carga_de_bd(destino, fuente, constantes)` | Línea `leer_tabla_de_bd(...)` con `ESQUEMA`, `TABLA`, `LIMITE_FILAS` como constantes |
 | `_nombre_del_script(origen)` | `viaje_<nombre saneado>.py` |
 | `_fuentes(origen_fuente, pasos)` | Origen más los archivos de las uniones |
-| `generar(origen, fuente, pasos, hasta)` | Arma el script: encabezado, constantes, ayudas, origen, un `CREATE VIEW` por paso con `pasos.sql_de` (el mismo SQL de la herramienta) y la escritura del resultado en `resultado_paso_N.csv` (o `resultado_origen.csv`). Lanza `ParametroInvalido` si un paso no se puede escribir; `ValueError` si falta el archivo de una unión |
+| `generar(origen, fuente, pasos, hasta)` | Arma el script: encabezado, constantes, ayudas, origen, un `CREATE VIEW` por paso con `pasos.sql_de` (el mismo SQL de la herramienta; un paso SQL es un `CREATE TABLE` con el `SELECT` que se ejecutó, campo `PasoDeScript.sql`) y la escritura del resultado en `resultado_paso_N.csv` (o `resultado_origen.csv`). Lanza `ParametroInvalido` si un paso no se puede escribir; `ValueError` si falta el archivo de una unión |
 | `_requisitos(formatos, fuente)` | Texto de requisitos extra (`pyarrow`, `sqlalchemy`, acceso a internet para las extensiones de DuckDB) |
 
 Por qué existe la conexión del script a la base solo por variable de entorno: la URL puede llevar la contraseña y el script se comparte. La URL de ejemplo del encabezado se escribe partida para no activar el hook de pre-commit (E-001).
@@ -759,6 +787,7 @@ Apoyo de los pasos (ADR 0005).
 | Elemento | Qué hace |
 |---|---|
 | `MSG_UNION_MULTIPLICA` | «La unión multiplica las filas: revise las columnas de unión.» |
+| `crear_sql(...)`, `_validar_sql`, `_arbol`, `MAX_COLUMNAS_SQL` = 1000 | Paso SQL (ver 2.6b) |
 | `describir(cursor, relacion)` | `DESCRIBE` de una tabla o vista como `list[Columna]` |
 | `contar(cursor, relacion)` | `SELECT count(*)` |
 | `comprobar_union(cursor, sql, maximo)` | Cuenta con `LIMIT maximo + 1` sin calcular la unión entera; si pasa de `maximo`, `ParametroInvalido(MSG_UNION_MULTIPLICA)` |
@@ -1062,7 +1091,7 @@ Resumen con referencias a los archivos.
 | Trazas y rutas en errores | 500 genérico; el log solo guarda el nombre del tipo de error; 422 con frase fija que nunca repite valores | `middleware.py`, `main.py::mensaje_de_validacion` |
 | Leer o escribir archivos del equipo con SQL | `bloquear()` (`enable_external_access = false`, `lock_configuration = true`) después de cargar; el archivo de la persona nunca se adjunta a la conexión de trabajo (E-012); la conexión que escribe una exportación solo accede a su carpeta (`allowed_directories`) | `motor/conexion.py`, `conectores/base_archivo.py`, `servicios/exportar.py::abrir_escritor` |
 | Autodescarga de extensiones | `autoinstall_known_extensions` y `autoload_known_extensions` en `False`; nunca `allow_unsigned_extensions`; la única descarga es `app.preparar` | `motor/conexion.py::abrir_conexion`, `preparar.py` |
-| SQL libre e inyección | Pasos como modelos cerrados; `ident()` para nombres validados contra la relación; `literal()` como única forma de escribir un valor; `_origen` limita las relaciones a `datos`, `paso_N` y `aux_N`; rutas y valores de lecturas como parámetros; nombres de tablas de bases tomados de listas generadas (`duckdb_tables()`, inspector de SQLAlchemy) | `dominio/sql.py`, `dominio/pasos.py`, `conectores/*`, `servicios/conexiones.py::preparar_carga` |
+| SQL libre e inyección | El paso `sql` se valida sobre su árbol con listas de lo permitido y se ejecuta en la conexión bloqueada (`dominio/sql_libre.py`); los demás pasos son modelos cerrados; `ident()` para nombres validados contra la relación; `literal()` como única forma de escribir un valor; `_origen` limita las relaciones a `datos`, `paso_N` y `aux_N`; rutas y valores de lecturas como parámetros; nombres de tablas de bases tomados de listas generadas (`duckdb_tables()`, inspector de SQLAlchemy) | `dominio/sql.py`, `dominio/pasos.py`, `conectores/*`, `servicios/conexiones.py::preparar_carga` |
 | Rutas fuera de las carpetas permitidas | `resolver`: rechaza absolutas, byte nulo, comodines, `:`, nombres que terminan en punto o espacio, ocultos y temporales; `resolve()` con `is_relative_to`; el listado no sigue enlaces que salgan. Queda un riesgo menor sin cubrir (TOCTOU, ADR 0003) | `conectores/archivos.py` |
 | Contraseñas de bases | Solo en keyring (servicio `tool-data-science`, cuenta = id); el JSON no las guarda; `SecretStr` en el contrato; la API devuelve `tiene_contrasena`; los errores del driver se reemplazan por frases fijas lanzadas fuera del `except` (E-017); el servidor real ignora `PYTHON_KEYRING_BACKEND` salvo `TDS_PERMITIR_KEYRING_PRUEBAS=1` (S-8) | `servicios/conexiones.py`, `conectores/bd.py::_sin_filtrar`, `__main__.py` |
 | Escrituras en la base de origen | Solo lectura por motor (PostgreSQL `default_transaction_read_only`, MySQL `SET SESSION TRANSACTION READ ONLY`; SQL Server solo `SELECT` propios, `ROLLBACK` y aviso si el usuario puede escribir) | `conectores/bd.py::parametros_motor`, `_puede_escribir` |

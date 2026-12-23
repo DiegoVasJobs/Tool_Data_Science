@@ -31,6 +31,7 @@ from app.esquemas import (
     PasoFiltrar,
     PasoLimpiarNulos,
     PasoRenombrar,
+    PasoSQL,
     PasoUnir,
     ScriptPython,
 )
@@ -219,6 +220,34 @@ def test_el_paso_del_script_se_elige_y_se_valida(
     with pytest.raises(ParametroInvalido) as error:
         g.script(2)
     assert "No existe el paso 2" in error.value.detalle
+
+
+def test_el_script_de_un_paso_sql_da_lo_mismo_que_la_herramienta(
+    config: Config, hacer_gestor: Callable[..., GestorDataset], tmp_path: Path
+) -> None:
+    g = hacer_gestor(config)
+    g.abrir(_archivos_de_la_cadena(config), None)
+    pasos: list[Paso] = [
+        PasoFiltrar(columna="precio", operador="mayor", valor=3.6),
+        PasoSQL(
+            consulta=(
+                '-- comentario inicial: "comillas" y \\ barras, año\n'
+                'select id, coalesce(nota, \'sin «nota» \\ ñ\') as "col ""rara""", '
+                'cantidad * precio as total, [id, cantidad] as lista, \'"""\' as comillas,\n'
+                "  sum(cantidad) over (order by id) as suma\n"
+                "from anterior order by total desc; "
+            )
+        ),
+        PasoSQL(consulta="select count(*) as n, max(suma) m from paso_2 -- fin )"),
+        PasoSQL(consulta="select *, (select count(*) from origen) filas from anterior"),
+    ]
+    for paso in pasos:
+        g.agregar_paso(paso)
+    for numero in range(2, len(pasos) + 1):
+        comparar(g, numero, tmp_path / f"salida_{numero}")
+    texto = g.script(None).contenido
+    assert 'CREATE TABLE "paso_2" AS ' in texto.replace("'\n    '", "")
+    assert "# Paso 2: Consulta SQL: -- comentario inicial" in texto
 
 
 # --- cada formato de origen ------------------------------------------------------------------

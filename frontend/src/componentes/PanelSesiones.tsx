@@ -8,6 +8,7 @@ import {
   errorTamanoSesion,
   fechaSesion,
   MENSAJE_SESION_ILEGIBLE,
+  textoConsultasSQL,
   textoPasos,
   validarNombreSesion,
 } from '../lib/sesiones.ts'
@@ -328,7 +329,7 @@ export function PanelSesiones({ sesiones, abriendo, plegado, alAbrir, alPlegar }
                     }}
                   >
                     <p id={`confirmar-${s.id}`}>
-                      {`Esta sesión viene de un archivo importado. Se abrirá ${s.origen} y ${frasePasos(s.pasos)}. ¿Abrirla?`}
+                      {`Esta sesión viene de un archivo importado. Se abrirá ${s.origen} y ${frasePasos(s.pasos)}.${textoConsultasSQL(s.consultas_sql)} ¿Abrirla?`}
                     </p>
                     <div className="acciones-conexion">
                       <button type="button" className="boton" aria-disabled={abriendo} onClick={() => confirmarAbrir(s)}>

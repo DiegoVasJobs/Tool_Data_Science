@@ -92,7 +92,7 @@ frontend/
     hooks/                 Hooks de React
     componentes/           Vistas
   tests/
-    unit/                  Vitest (15 archivos, 278 pruebas)
+    unit/                  Vitest (16 archivos, 298 pruebas)
     e2e/                   Playwright (13 archivos, 85 pruebas × 2 tamaños) + ayudas, global-setup y global-teardown
     fixtures/              Datos ficticios para E2E (los genera scripts/generar_ejemplos.py)
   dist/, node_modules/, playwright-report/, test-results/   Generados e ignorados por git
@@ -200,7 +200,7 @@ Agregar un paso:
 1. «Agregar paso» muestra `FormularioPaso` con las columnas del **último** paso (`columnasUltimo`) y la frase «después del origen» o «después del paso N». Si ya está abierto, el botón lleva el foco a su encabezado.
 2. `FormularioPaso` guarda un `Borrador` (`lib/pasos.ts`) con los campos de todos los tipos. Al cambiar «Qué quiere hacer» se reinicia el borrador (`borradorInicial(columnas, tipo)`) y se anuncia «Campos para: <etiqueta>» sin mover el foco.
 3. Al enviar, `armarPaso(borrador, columnas)` valida y devuelve `{paso}` o `{error: {campo, mensaje}}`. Con error, el foco va al campo (el mensaje se lee por `aria-describedby`); si el campo no está en pantalla, se muestra como alerta aparte (`errorSinCampo`); si el foco ya estaba en ese campo, se anuncia el mensaje (enfocarlo de nuevo no diría nada).
-4. Sin error, `alGuardar(paso)` (= `ViajeVista.agregar` -> `App` -> `useViaje.agregar` -> `api.agregarPaso` = `POST /api/pasos`). El servidor responde el viaje completo. Si el servidor rechaza el paso (por ejemplo, una unión con una columna que no existe), la frase del servidor se muestra en el formulario, que sigue abierto.
+4. Sin error, `alGuardar(paso)` (= `ViajeVista.agregar` -> `App` -> `useViaje.agregar` -> `api.agregarPaso` = `POST /api/pasos`). El servidor responde el viaje completo. Si el servidor rechaza el paso (por ejemplo, una unión con una columna que no existe), la frase del servidor se muestra en el formulario, que sigue abierto. En la consulta SQL, un rechazo (400 o 422) se muestra junto al campo «Consulta» (`aria-invalid`), recibe el foco y conserva lo escrito.
 5. Antes de llamar, `ViajeVista` deja un `pendiente = {foco: 'ultimo', anuncio: 'agregado'}` (un `useRef`). Cuando llega el viaje nuevo cambia `total` y un efecto ejecuta el pendiente: mueve el foco al botón del último paso de la lista y anuncia «Paso N agregado: <descripción>. M filas.». Si falla, el pendiente se borra.
 6. Deshacer (`DELETE /api/pasos/ultimo`): foco en el mismo botón mientras queden pasos y en el origen si no queda ninguno; anuncia «Se quitó el paso N+1. Se muestra el paso N: …» o «… Se muestra el origen.».
 7. Quitar todos (`DELETE /api/pasos`): pide confirmación (`role="group"`, foco en «Cancelar», Escape cancela y devuelve el foco a «Quitar todos los pasos»); anuncia «Se quitaron todos los pasos. Se muestra el origen.».
@@ -216,7 +216,7 @@ Diagrama (`DiagramaViaje`, cargado bajo demanda):
 
 Lista de pasos y detalle: `ItemPaso` por cada paso, y `DetallePaso` del paso elegido (filas antes y después con el cambio, columnas agregadas y quitadas, la nota del servidor y la lista de columnas con su tipo).
 
-Sankey (`SankeyFilas`, solo si hay al menos un paso): `datosSankey(viaje)` -> `opcionesSankey(datos, paleta, estrecho)` -> `LienzoEcharts`. Filas conservadas en el color de la serie; descartadas en gris oscuro y en un nodo aparte («Descartadas en el paso N»). Agrupar no cuenta como descarte (combina filas en grupos). «Ver como tabla» muestra `filasFlujo(viaje)`: paso, filas antes, filas después, descartadas y «qué pasó». El gráfico también se descarga en PNG y SVG (`BotonesImagen` con tipo `filas_por_paso`).
+Sankey (`SankeyFilas`, solo si hay al menos un paso): `datosSankey(viaje)` -> `opcionesSankey(datos, paleta, estrecho)` -> `LienzoEcharts`. Filas conservadas en el color de la serie; descartadas en gris oscuro y en un nodo aparte («Descartadas en el paso N»). Agrupar y la consulta SQL no cuentan como descarte (arman un resultado a partir de las filas que entran). «Ver como tabla» muestra `filasFlujo(viaje)`: paso, filas antes, filas después, descartadas y «qué pasó». El gráfico también se descarga en PNG y SVG (`BotonesImagen` con tipo `filas_por_paso`).
 
 ### 2.8 Descargas
 
@@ -527,14 +527,14 @@ Una prueba (`opcionesGrafico.test.ts`, «paleta y index.css») comprueba que las
 | Función | Qué hace |
 |---|---|
 | `altoDiagrama(nodos)` | `nodos × ALTO_NODO + (nodos-1) × SEPARACION_NODOS + 2 × MARGEN_DIAGRAMA` |
-| `descartadas(p)` | Filas que el paso quitó: 0 en una agrupación (que las combina en grupos); nunca negativo (una unión puede sumar filas) |
+| `descartadas(p)` | Filas que el paso quitó: 0 en una agrupación (que las combina en grupos) y en una consulta SQL; nunca negativo (una unión puede sumar filas) |
 | `cambioDeFilas(p)` | Frase corta: «3 filas descartadas», «10 filas combinadas en 2 grupos» o `null` |
 | `encabezadoPaso(viaje, indice)` | «Origen» o «Paso 2 de 3: <descripción>» |
 | `formaDelPaso(viaje, info, indice)` | Filas y columnas tras ese paso (0 = origen) |
 | `construirDiagrama(viaje, elegido)` | Nodos (`paso-0` y `paso-N`) y arcos; cada nodo trae `titulo`, `detalle`, `descartadas` y `elegido`; el título empieza por «Paso N:» para que el corte con «…» no lo oculte (U-2). Los nodos son `draggable/selectable/connectable/focusable: false` |
-| `queSucedio(p)` | «Se combinaron en N grupos», «La unión repite filas que coinciden», «Se descartaron N filas» o «Las filas no cambian» |
+| `queSucedio(p)` | «Se combinaron en N grupos», «La unión repite filas que coinciden», «Se descartaron N filas», «La consulta devolvió N filas» o «Las filas no cambian» |
 | `filasFlujo(viaje)` | Una fila por paso para la tabla alternativa del Sankey |
-| `datosSankey(viaje)` | Nodos y enlaces: cada etapa pasa a la siguiente las filas conservadas (`min(antes, después)`; en agrupar, todas) y manda las descartadas a un nodo «Descartadas en el paso N». No crea enlaces de valor 0 |
+| `datosSankey(viaje)` | Nodos y enlaces: cada etapa pasa a la siguiente las filas conservadas (`min(antes, después)`; en agrupar y en la consulta SQL, todas) y manda las descartadas a un nodo «Descartadas en el paso N». No crea enlaces de valor 0 |
 | `etiquetaCorta(nombre)` | «Paso 2: Filtrar…» -> «Paso 2»; «Descartadas en el paso 2» -> «Descartadas 2» |
 | `descripcionSankey(viaje)` | `aria-label` del lienzo |
 | `opcionesSankey(datos, paleta, estrecho)` | Opciones de ECharts: etiquetas con halo del color del fondo (`textBorderWidth: 3`) para llegar a 4,5:1 en modo oscuro; `right` 88 px (estrecho) o 160 px; ancho de etiqueta 80 o 150 px; las descartadas también se distinguen por su nombre (el color no es la única señal) |
@@ -543,12 +543,12 @@ Una prueba (`opcionesGrafico.test.ts`, «paleta y index.css») comprueba que las
 
 | Exportación | Qué hace |
 |---|---|
-| `TIPOS_PASO`, `ETIQUETA_PASO` | Los siete tipos: filtrar, cambiar_tipo, limpiar_nulos, renombrar, columna_calculada, agrupar, unir, con su etiqueta |
+| `TIPOS_PASO`, `ETIQUETA_PASO` | Los ocho tipos: filtrar, cambiar_tipo, limpiar_nulos, renombrar, columna_calculada, agrupar, unir, sql, con su etiqueta |
 | `ETIQUETA_OPERADOR_FILTRO`, `ETIQUETA_OPERADOR_CALCULO`, `ETIQUETA_FUNCION`, `ETIQUETA_UNION` | Textos de los selectores (operadores de filtro, operaciones de cálculo, funciones de agrupación, tipo de unión) |
 | `TIPOS_DESTINO`, `esNumerica(tipo)` | Tipos de destino de «cambiar tipo» y si un tipo es numérico |
 | `operadoresFiltro(tipo)` | Operadores con sentido por tipo: texto sin comparaciones de orden pero con «contiene»; booleano solo igual, distinto y vacíos; el resto sin «contiene» |
 | `necesitaValor(operador)` | `false` para `vacio` y `no_vacio` |
-| `Borrador` | Estado del formulario con los campos de todos los tipos (`tipo`, `columna`, `operador`, `valor`, `nuevoTipo`, `columnasNulos`, `accion`, `nuevoNombre`, `nombre`, `izquierda`, `operadorCalculo`, `derechaModo`, `derechaColumna`, `derechaNumero`, `por`, `agregaciones`, `archivoId`, `tabla`, `columnaIzquierda`, `columnaDerecha`, `tipoUnion`) |
+| `Borrador` | Estado del formulario con los campos de todos los tipos (`tipo`, `columna`, `operador`, `valor`, `nuevoTipo`, `columnasNulos`, `accion`, `nuevoNombre`, `nombre`, `izquierda`, `operadorCalculo`, `derechaModo`, `derechaColumna`, `derechaNumero`, `por`, `agregaciones`, `archivoId`, `tabla`, `columnaIzquierda`, `columnaDerecha`, `tipoUnion`, `consulta`) |
 | `tipoDestinoPorDefecto(actual)` | Primer tipo de destino distinto del actual (cambiar al mismo tipo no sirve) |
 | `borradorInicial(columnas, tipo = 'filtrar')` | Borrador con valores por defecto: primera columna, primera numérica para los cálculos, conteo para agrupar |
 | `convertirValor(texto, tipo)` | Texto -> valor del tipo o `null` si no sirve. Números con coma o punto (los enteros rechazan decimales); booleanos `sí/si/verdadero/true` y `no/falso/false`; fechas solo `AAAA-MM-DD` y válidas (rechaza 2025-02-31) |
@@ -556,7 +556,10 @@ Una prueba (`opcionesGrafico.test.ts`, «paleta y index.css») comprueba que las
 | `ErrorFormulario` | `{campo, mensaje}`; `campo` es el id del elemento que recibirá el foco |
 | `CAMPOS_PASO` | Ids de los campos (`paso-columna`, `paso-valor`, `paso-nuevo-nombre`, ...); el formulario y las pruebas los usan |
 | `armarPaso(b, columnas)` | `{paso}` con el cuerpo que espera el servidor, o `{error}` con una frase. Reglas: «contiene» siempre compara texto aunque la columna sea numérica; rellenar vacíos acepta número si todas las columnas elegidas son numéricas y Sí/No si todas son booleanas, si no texto; renombrar rechaza un nombre existente; columna calculada rechaza nombre repetido y división entre cero; agrupar permite cero columnas de grupo (resume toda la tabla) pero exige al menos un cálculo y columna en todos menos en el conteo; unir exige archivo, columna propia y columna del otro archivo, y envía `tabla` solo si hay |
-| internas | `tipoDe`, `tiposObjetivo`, `valorRelleno` |
+| `citar(nombre)` | Nombre de columna como se escribe en SQL: entre comillas dobles (duplicando las internas) si no es un identificador simple o es una palabra reservada de DuckDB |
+| `ejemploSQL(columnas)` | Cuenta filas por la primera columna de texto; sin columnas de texto, las primeras 100 filas |
+| `nombresConsulta(pasos)` | Frase con los nombres que puede leer una consulta (`anterior`, `origen`, `paso_1`…) |
+| internas | `tipoDe`, `tiposObjetivo`, `valorRelleno`, `RESERVADAS` |
 
 ### 3.7 `src/componentes/`
 
@@ -588,15 +591,15 @@ Una prueba (`opcionesGrafico.test.ts`, «paleta y index.css») comprueba que las
 
 **`GuardarSesion.tsx`** — «Guardar sesión» (junto a «Descargar datos», con `key={abierto.numero}`). Props: `nombreSugerido` (nombre del archivo abierto) y `alGuardar` (recarga la lista). El botón abre un formulario en línea con foco en el campo; al guardar muestra «Se guardó la sesión «X».» y devuelve el foco al botón; Escape cancela.
 
-**`lib/sesiones.ts`** — lógica pura: `Origen`, `MAX_BYTES_SESION` (1 000 000), `validarNombreSesion`, `errorTamanoSesion`, `textoPasos`, `fechaSesion`, `resumenPasosAplicados` y `origenDeSesion` (receta del servidor a `Abierto.origen`).
+**`lib/sesiones.ts`** — lógica pura: `Origen`, `MAX_BYTES_SESION` (1 000 000), `validarNombreSesion`, `errorTamanoSesion`, `textoPasos`, `textoConsultasSQL` (la confirmación de una sesión importada dice cuántas consultas SQL trae), `fechaSesion`, `resumenPasosAplicados` y `origenDeSesion` (receta del servidor a `Abierto.origen`).
 
 **`BotonesImagen.tsx`** — «Descargar PNG» y «Descargar SVG». Props: `exportador` (ref), `nombreBase`, `tipo`. Si el gráfico aún no está listo lanza `ErrorDescarga('El gráfico todavía no está listo. Espere un momento e intente de nuevo.')`. Los botones usan `aria-disabled={ocupado}`.
 
 **`DescargarDatos.tsx`** — formato (selector CSV, Parquet, Excel; por defecto CSV) y «Descargar datos». Props: `paso`, `nombreArchivo` y `filas` (del paso mostrado). Constantes `FORMATOS`, `FILAS_EXCEL_LENTO` (200 000) y `NOTA_EXCEL`. El nombre alterno usa el sufijo `paso_N` o `datos` (sin paso). Con Excel y más de `FILAS_EXCEL_LENTO` filas muestra la nota «Excel con muchas filas puede tardar varios segundos. CSV o Parquet son más rápidos.», enlazada al botón con `aria-describedby`; con Excel elegido el espacio de la nota queda reservado (`.nota-descarga`: dos líneas en celular, una desde 640 px). Mientras prepara muestra «Preparando la descarga…» con «Cancelar» (el foco vuelve a «Descargar datos»), y el error si falla. Si la descarga termina sola con el foco en «Cancelar» (que desaparece), un efecto devuelve el foco a «Descargar datos» en vez de dejarlo en el cuerpo de la página.
 
-**`ViajeVista.tsx`** — 2.7. Constante `cargarDiagrama` (precarga). Props: ver `PropsViaje`. Estado: `formulario`, `confirmando`, `errorAccion`; referencias de botones y `pendiente` (`{foco: 'ultimo' | 'origen' | null, anuncio: 'agregado' | 'quitado' | 'todos'}`). `useDescarga` propio para el script. Funciones: `agregar`, `deshacer`, `quitarTodos`, `descargarScript`, `cancelarConfirmacion`, `elegir(indice)` (ignora el paso ya elegido, lo elige y anuncia «Se muestra el paso N: …» u «Origen»). El efecto con `[total]` ejecuta el `pendiente` y lleva un `eslint-disable` de `exhaustive-deps` justificado: solo cambia `total` cuando llega el viaje actualizado y `pasos`/`anunciar` son los de ese mismo render. Subcomponentes `ItemPaso` y `DetallePaso`. Si los pasos no se pueden cargar muestra el error con «Intentar de nuevo» y las demás pestañas siguen funcionando.
+**`ViajeVista.tsx`** — 2.7. Constante `cargarDiagrama` (precarga). Props: ver `PropsViaje`. Estado: `formulario`, `confirmando`, `errorAccion`; referencias de botones y `pendiente` (`{foco: 'ultimo' | 'origen' | null, anuncio: 'agregado' | 'quitado' | 'todos'}`). `useDescarga` propio para el script. Funciones: `agregar`, `deshacer`, `quitarTodos`, `descargarScript`, `cancelarConfirmacion`, `elegir(indice)` (ignora el paso ya elegido, lo elige y anuncia «Se muestra el paso N: …» u «Origen»). El efecto con `[total]` ejecuta el `pendiente` y lleva un `eslint-disable` de `exhaustive-deps` justificado: solo cambia `total` cuando llega el viaje actualizado y `pasos`/`anunciar` son los de ese mismo render. Subcomponentes `ItemPaso` y `DetallePaso` (en un paso SQL muestra la consulta completa en un `<pre>` enfocable, `role="region"`, «Consulta SQL del paso N»). Si los pasos no se pueden cargar muestra el error con «Intentar de nuevo» y las demás pestañas siguen funcionando.
 
-**`FormularioPaso.tsx`** — formulario de un paso. Props: `columnas`, `posicion`, `alGuardar(paso) => Promise<ErrorApi | null>`, `alCancelar`. Estado: `b` (`Borrador`), `error` (`ErrorFormulario`), `errorApi`, `guardando`, `errorSinCampo`. Al montarse enfoca el encabezado. `Campo({id, etiqueta, ayuda?, error?, opcional?, children})` dibuja etiqueta, control, ayuda y error, y marca `aria-required` en el control salvo que sea opcional. `marca(campo)` y `mensaje(campo)` asocian el error al campo (`aria-invalid`, `aria-describedby`). `CamposUnir` (2.7) usa tres `useCarga` encadenados y varios efectos: elige por defecto la primera hoja o tabla, anuncia «Columnas del otro archivo listas: N.» y elige por defecto la columna del otro archivo que se llama igual a la elegida. Los campos por tipo: filtrar (columna, condición, valor con ayuda según el tipo), cambiar tipo (columna y nuevo tipo; avisa que los valores que no se puedan convertir quedan vacíos), limpiar vacíos (casillas de columnas, acción y valor de relleno), renombrar, columna calculada (nombre, primera columna, operación, «Con» columna o número) y agrupar (casillas «Agrupar por», cálculos con «Agregar otro cálculo» y «Quitar cálculo N»).
+**`FormularioPaso.tsx`** — formulario de un paso. Props: `columnas`, `posicion`, `alGuardar(paso) => Promise<ErrorApi | null>`, `alCancelar`. Estado: `b` (`Borrador`), `error` (`ErrorFormulario`), `errorApi`, `guardando`, `errorSinCampo`. Al montarse enfoca el encabezado. `Campo({id, etiqueta, ayuda?, error?, opcional?, children})` dibuja etiqueta, control, ayuda y error, y marca `aria-required` en el control salvo que sea opcional. `marca(campo)` y `mensaje(campo)` asocian el error al campo (`aria-invalid`, `aria-describedby`). `CamposUnir` (2.7) usa tres `useCarga` encadenados y varios efectos: elige por defecto la primera hoja o tabla, anuncia «Columnas del otro archivo listas: N.» y elige por defecto la columna del otro archivo que se llama igual a la elegida. Los campos por tipo: filtrar (columna, condición, valor con ayuda según el tipo), cambiar tipo (columna y nuevo tipo; avisa que los valores que no se puedan convertir quedan vacíos), limpiar vacíos (casillas de columnas, acción y valor de relleno), renombrar, columna calculada (nombre, primera columna, operación, «Con» columna o número) y agrupar (casillas «Agrupar por», cálculos con «Agregar otro cálculo» y «Quitar cálculo N»). Consulta SQL (`CamposSQL`): `<textarea>` monoespaciado de 6 líneas, hasta 10.000 caracteres, sin corrector; Ctrl+Enter envía; la ayuda está asociada al campo; `<details>` «Columnas y ejemplo» con las columnas de `anterior`, un ejemplo y «Usar este ejemplo» (`aria-disabled` si el campo no está vacío). Recibe además `pasosPrevios`.
 
 **`SankeyFilas.tsx`** — 2.7. Estado `comoTabla`; `useMemo` de las opciones; `flujo = filasFlujo(viaje)`; la tabla alternativa usa `<th scope="row">` para el paso (B-6).
 
@@ -625,7 +628,7 @@ Un solo archivo, `src/index.css` (unas 1.390 líneas), sin preprocesador ni mód
 | Tabla | `.tabla-contenedor`, `.tabla`, `.orden`, `.orden-flecha`, `.celda-vacia`, `.paginacion*` |
 | Perfil | `.rejilla-perfil`, `.tarjeta*`, `.etiqueta`, `.datos`, `.mini-histograma`, `.subtitulo`, `.frecuente*`, `.barra*` |
 | Gráficos | `.controles-grafico`, `.campo`, `.figura-*`, `.nota`, `.nota-apilada`, `.lienzo-grafico`, `.tabla-puntos` |
-| Viaje de los datos | `.viaje*`, `.paso-mostrado`, `.formulario-paso`, `.lista-casillas`, `.fila-agregacion`, `.lista-pasos`, `.item-paso*`, `.detalle-descripcion`, `.lista-columnas*` |
+| Viaje de los datos | `.viaje*`, `.paso-mostrado`, `.formulario-paso`, `.lista-casillas`, `.fila-agregacion`, `.lista-pasos`, `.item-paso*`, `.detalle-descripcion`, `.lista-columnas*`, `.campo-consulta`, `.bloque-consulta`, `.ayuda-consulta*`, `.detalle-consulta` |
 | Diagrama | `.diagrama-viaje`, `.nodo-paso*`, `.lienzo-sankey` (sobrescribe variables de React Flow: `--xy-edge-stroke-default`, `--xy-background-color-default`, `--xy-node-border-radius-default`) |
 | Descargas | `.descarga-datos*`, `.acciones-figura`, `.acciones-imagen` |
 
@@ -672,7 +675,7 @@ Definidas en `:root` (claro) y redefinidas dentro de `@media (prefers-color-sche
 
 | Tipo | Comando | Resultado |
 |---|---|---|
-| Unitarias y de componentes | `npm test` (en `frontend/`) | 15 archivos, **278 pruebas** pasan |
+| Unitarias y de componentes | `npm test` (en `frontend/`) | 16 archivos, **298 pruebas** pasan |
 | E2E | `npm run e2e` | **85 pruebas** en 13 archivos, cada una en 2 proyectos (celular 360 × 740 y escritorio 1280 × 800) = 170 ejecuciones. Las 6 pruebas de `bases-datos.spec.ts` se saltan si no hay PostgreSQL de pruebas (en el CI nunca se saltan) |
 
 
@@ -689,6 +692,7 @@ Corren con Vitest 5.1.2; las que necesitan DOM declaran `// @vitest-environment 
 | `opcionesGrafico.test.ts` | Para modo claro y oscuro: grosor de barra, punta, líneas, puntos con anillo, histograma pegado con separación de 2 px, cuadrícula; tooltip sin HTML y sin el color de la serie; ejes compactos; eje de tiempo en líneas; tooltips; títulos y descripciones; mini histograma; coincidencia de `PALETA_CLARA` y `PALETA_OSCURA` con `index.css`; etiquetas de barras inclinadas bajo 500 px |
 | `useCarga.test.ts` | Datos al llegar, la respuesta vieja no pisa a la nueva, cancela al cambiar la clave, clave `null` no carga, `recargar`, tras un error no quedan los datos de la clave anterior, error ajeno a la API -> sin conexión |
 | `viaje.test.ts` | Diagrama (un nodo por paso más el origen, textos, paso elegido, sin pasos); encabezados y forma del paso; filas descartadas nunca negativas; Sankey (enlaces, sin valor 0, tabla alternativa, paleta); contraste 3:1 de nodo y enlace de descartadas; alto del diagrama (M-2); títulos de nodos (U-2); `armarPaso` por tipo de paso (conversión de valores, validaciones, agrupar sin columnas de grupo, unir); agrupar no descarta filas; frases de «qué pasó» (M-3); etiquetas cortas con más de 3 pasos; destino distinto del tipo actual; API de pasos (GET, POST, DELETE, columnas, `paso` en filas, perfil y gráfico) |
+| `consultaSQL.test.tsx` | Consulta SQL: cuerpo y validación, nombres citados, ejemplo, nombres legibles según los pasos, filas sin descarte, campo y ayuda, Ctrl+Enter, error del servidor junto al campo, «Usar este ejemplo» |
 | `viajeVista.test.tsx` | Componente `ViajeVista` y `App` con `fetch` simulado: sin pasos; agregar un paso (envío, lista, foco, pestañas piden ese paso); elegir origen o paso; deshacer; quitar todos con confirmación (foco en Cancelar, Escape); un valor inválido muestra una frase y no envía; error del servidor con el formulario abierto; pasos sin cargar; formularios de agrupar y unir; accesibilidad (obligatorios, un error se lee una sola vez, anuncios, foco); pestañas ocultas no piden al cambiar de paso (P-2); tabla del Sankey con `th scope="row"`; si no se leen las columnas del otro archivo vuelve el campo de texto (U-1); `useViaje` con respuesta de una apertura anterior (S-5); descarga del script con el nombre del servidor y limpieza del nombre |
 | `basesDatos.test.tsx` | `FormularioConexion` (puerto por motor, campo de contraseña, validación, probar con éxito y con error, guardar sin dejar la contraseña, selector y notas de cifrado, advertencia sin cifrar, regiones de estado, cancelar vacía la contraseña); `TablasConexion` (foco, búsqueda, conteo con retardo, modos de carga, error); `PanelBasesDatos` (lista vacía, motor legible sin contraseña, aviso, borrar con confirmación y foco, Escape); `App` (cada botón pliega solo su panel) |
 | `anuncios.test.tsx` | `anunciar` espera el retardo y solo dice el último texto; repetir el mismo texto vacía la región y lo vuelve a escribir; `RegionViva` muestra el texto y se vacía al desmontar |

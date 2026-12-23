@@ -1,0 +1,213 @@
+"""Funciones puras de las consultas SQL (ADR 0007): texto, árbol, lista de funciones y errores.
+
+Los árboles se leen con `json_serialize_sql` de DuckDB, que no ejecuta la consulta.
+"""
+
+import json
+from typing import Any
+
+import duckdb
+import pytest
+
+from app.dominio import sql_libre
+from app.dominio.funciones_sql import FUNCIONES, OPERADORES, VENTANA
+from app.errores import ParametroInvalido
+
+# Lo que el ADR 0007 deja fuera (muestra explícita).
+PROHIBIDAS = """
+current_setting getvariable getenv version current_database current_schema current_schemas
+current_catalog current_query current_user current_role session_user user in_search_path
+txid_current current_connection_id current_query_id current_transaction_id has_table_privilege
+has_schema_privilege inet_client_addr inet_server_addr obj_description col_description
+shobj_description pg_get_viewdef pg_get_expr pg_sleep pg_conf_load_time pg_postmaster_start_time
+map_to_pg_oid format_type format_pg_type get_block_size nextval currval setval setseed
+json_serialize_sql json_deserialize_sql json_serialize_plan from_json from_json_strict
+json_transform json_transform_strict write_log parse_duckdb_log_message sleep_ms combine finalize
+to_aggregate_state create_sort_key cast_to_type replace_type remap_struct make_type error
+list_aggregate list_aggr array_aggregate array_aggr aggregate range generate_series repeat
+list_resize array_resize bitstring bitstring_agg levenshtein damerau_levenshtein editdist3
+jaro_similarity jaro_winkler_similarity jaccard format printf bar factorial to_base approx_top_k
+reservoir_quantile equi_width_bins combine_aggr enum_range query query_table
+json_execute_serialized_sql read_csv read_text read_blob glob
+""".split()
+# No aparecen en `duckdb_functions()`: se escriben con OVER o son sintaxis.
+SIN_FICHA = VENTANA | {"unnest"}
+
+
+def arbol(consulta: str) -> dict[str, Any]:
+    with duckdb.connect(":memory:") as con:
+        texto = con.execute("SELECT json_serialize_sql(?::VARCHAR)", [consulta]).fetchall()[0][0]
+    leido = json.loads(texto)
+    assert not leido["error"], leido
+    nodo: dict[str, Any] = leido["statements"][0]["node"]
+    return nodo
+
+
+def test_cada_funcion_de_la_lista_existe_en_la_version_instalada() -> None:
+    with duckdb.connect(":memory:") as con:
+        existentes = {
+            str(f[0]).lower()
+            for f in con.execute("SELECT function_name FROM duckdb_functions()").fetchall()
+        }
+    assert sorted((FUNCIONES | OPERADORES) - existentes - SIN_FICHA) == []
+
+
+def test_ninguna_funcion_prohibida_esta_en_la_lista() -> None:
+    assert sorted(set(PROHIBIDAS) & (FUNCIONES | OPERADORES)) == []
+    assert all(f == f.lower() for f in FUNCIONES)
+    assert not [f for f in FUNCIONES if f.startswith(("__", "pg_get", "duckdb_", "variant_"))]
+
+
+@pytest.mark.parametrize(
+    ("consulta", "esperada"),
+    [
+        ("select 1", "select 1"),
+        ("select 1  \n\t ", "select 1"),
+        ("select 1 ;  ", "select 1"),
+        ("select 1;;", "select 1;"),
+        ("select 'a;' -- fin", "select 'a;' -- fin"),
+        ("\tselect\r\n1", "\tselect\r\n1"),
+    ],
+)
+def test_limpiar(consulta: str, esperada: str) -> None:
+    assert sql_libre.limpiar(consulta) == esperada
+
+
+@pytest.mark.parametrize(
+    "consulta", ["   ", ";", "-- nada", "/* nada */", "  -- a\n/* b\n c */ ;", "\n\n"]
+)
+def test_limpiar_rechaza_una_consulta_vacia(consulta: str) -> None:
+    with pytest.raises(ParametroInvalido) as error:
+        sql_libre.limpiar(consulta)
+    assert error.value.detalle == sql_libre.MSG_VACIA
+
+
+@pytest.mark.parametrize("caracter", ["\x00", "\x01", "\x08", "\x0b", "\x1b", "\x7f", "\ud800"])
+def test_limpiar_rechaza_los_caracteres_de_control(caracter: str) -> None:
+    with pytest.raises(ParametroInvalido) as error:
+        sql_libre.limpiar(f"select '{caracter}'")
+    assert error.value.detalle == sql_libre.MSG_CARACTERES
+
+
+def test_nombres_permitidos_y_envoltura() -> None:
+    assert sql_libre.nombres_permitidos(1) == ["anterior", "origen"]
+    assert sql_libre.nombres_permitidos(3) == ["anterior", "origen", "paso_1", "paso_2"]
+    assert sql_libre.envolver("select 1 -- x", "paso_2") == (
+        'WITH anterior AS (SELECT * FROM "paso_2"), origen AS (SELECT * FROM "datos") '
+        "SELECT * FROM (\nselect 1 -- x\n)"
+    )
+    with pytest.raises(ValueError, match="no válida"):
+        sql_libre.envolver("select 1", "duckdb_views")
+
+
+@pytest.mark.parametrize(
+    "consulta",
+    [
+        "with x as (select * from anterior) select * from x",
+        "with x as (select 1), y as (select * from x) select * from y",
+        "with x as (select 1) select * from (select * from x)",
+        "with x as (select 1) select (select count(*) from X)",
+        "select * from (with x as (select 1) select * from x)",
+        "with recursive r as (select 1 n union all select n + 1 from r where n < 3) "
+        "select * from r",
+        'select user from "ANTERIOR"',
+    ],
+)
+def test_validar_respeta_el_alcance_de_with(consulta: str) -> None:
+    sql_libre.validar(arbol(consulta), ["anterior", "origen"], frozenset({"User"}))
+
+
+@pytest.mark.parametrize(
+    "consulta",
+    [
+        "select * from x, (with x as (select 1) select * from x)",
+        "select * from (with x as (select 1) select * from x), x",
+        "with a as (select * from b), b as (select 1) select * from a",
+        "with x as (select * from x) select * from x",
+        "with recursive r as (select n from r union all select 1) select * from r",
+        "select (with x as (select 1) select * from x), (select count(*) from x)",
+        "(with x as (select 1) select * from x) union select * from x",
+        "with x as (with y as (select 1) select * from y) select * from y",
+    ],
+)
+def test_validar_un_with_no_autoriza_su_nombre_fuera_de_su_alcance(consulta: str) -> None:
+    with pytest.raises(ParametroInvalido, match="No existe la tabla"):
+        sql_libre.validar(arbol(consulta), ["anterior", "origen"])
+
+
+def test_validar_rechaza_un_nodo_que_no_conoce() -> None:
+    for cambio in (
+        {"type": "OTRO_NODO"},
+        {"from_table": {"type": "COLUMN_DATA"}},
+        {"select_list": [{"class": "DEFAULT"}]},
+        {"modifiers": [{"type": "OTRO_MODIFICADOR"}]},
+        {"oculto": {"type": "SELECT_NODE"}},
+    ):
+        with pytest.raises(ParametroInvalido):
+            sql_libre.validar(arbol("select 1") | cambio, ["anterior"])
+
+
+def test_misma_consulta_exige_que_el_texto_final_sea_lo_validado() -> None:
+    validado = arbol("select 1")
+    sql_libre.misma_consulta(validado, arbol("select * from (\nselect 1\n)"))
+    for distinta in (
+        "select * from (select 2)",
+        "select * from (select 1) union select 2",
+        "select * from (select 1) where 1 = 0",
+        "select * from (select 1) limit 1",
+        "select * from (select 1), (select 2)",
+        "select 1",
+    ):
+        with pytest.raises(ParametroInvalido) as error:
+            sql_libre.misma_consulta(validado, arbol(distinta))
+        assert error.value.detalle == sql_libre.MSG_DISTINTA
+
+
+def test_los_nombres_del_resultado_no_se_repiten_ni_pasan_del_maximo() -> None:
+    largo = "a" * 300
+    sql = sql_libre.sql_del_resultado(
+        "SELECT 1",
+        [("id", "INTEGER"), ("ID", "INTEGER"), ("id_1", "INTEGER"), (largo, "VARCHAR")],
+    )
+    assert '"id", c1 AS "ID_1", c2 AS "id_1_1", c3 AS "' + "a" * 256 + '" FROM' in sql
+
+
+@pytest.mark.parametrize(
+    ("clase", "mensaje", "consulta", "frase"),
+    [
+        (
+            "ParserException",
+            'Parser Error: syntax error at or near "FORM"\n\nLINE 1: x',
+            "select * FORM t",
+            "Error de sintaxis cerca de «FORM».",
+        ),
+        (
+            "ParserException",
+            'Parser Error: syntax error at or near "datos"',
+            "select (",
+            "Error de sintaxis en la consulta.",
+        ),
+        (
+            "BinderException",
+            'Binder Error: Referenced column "nope" not found in FROM!\nCandidate: "secreta"',
+            "select nope from anterior",
+            "No existe la columna «nope».",
+        ),
+        (
+            "CatalogException",
+            "Catalog Error: Table with name aux_1 does not exist!",
+            "select 1",
+            sql_libre.MSG_GENERAL,
+        ),
+        (
+            "ConversionException",
+            "Conversion Error: Could not convert string 'secreto' to INT32",
+            "select 1",
+            sql_libre.MSG_CONVERSION,
+        ),
+        ("OutOfRangeException", "Out of Range Error: Overflow", "x", sql_libre.MSG_DESBORDE),
+        ("Otra", "Algo en C:/ruta/interna", "x", sql_libre.MSG_GENERAL),
+    ],
+)
+def test_traducir_error(clase: str, mensaje: str, consulta: str, frase: str) -> None:
+    assert sql_libre.traducir_error(clase, mensaje, consulta) == frase

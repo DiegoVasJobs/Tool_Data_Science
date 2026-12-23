@@ -22,6 +22,10 @@ Esto cambia una regla de los ADR 0004 y 0005 («sin SQL escrito por la persona u
 - `CREATE TABLE … AS SELECT * FROM (<consulta con ORDER BY>) LIMIT n` conserva el orden (2 millones de filas, 0 inversiones).
 - **Hay funciones que no se pueden interrumpir** mientras arman un solo valor enorme: `range` y `generate_series` como listas, `list_resize`, `repeat`, `lpad` con largos enormes, `levenshtein` con textos largos y otras siguieron más de 20 s después de pedir el corte. `FROM range(…)` como tabla sí se corta.
 - Una consulta con cientos de subconsultas anidadas supera el límite de recursión de Python al leer el árbol.
+- Las palabras sin paréntesis `current_user`, `user`, `session_user`, `current_role`, `current_schema` y `current_catalog` aparecen en el árbol como columnas y DuckDB las resuelve como funciones de la sesión: se rechazan salvo que exista una columna con ese nombre.
+- `columna.upper()` aparece como una función con esquema `columna`: se rechaza.
+- `approx_top_k` con un `k` grande y varios grupos no se puede interrumpir; `list_aggregate` ejecuta una agregación por su nombre; `from_json` y `CAST` a listas de tamaño fijo (`INTEGER[100000]`) reservan memoria según un número escrito. Ninguno se permite.
+- Leer una fecha con zona horaria desde Python exige `pytz`, que no es dependencia: el resultado se guarda sin zona.
 
 ## Decisión
 

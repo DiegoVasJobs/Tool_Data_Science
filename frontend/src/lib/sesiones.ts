@@ -30,6 +30,12 @@ export function textoPasos(cantidad: number): string {
   return cantidad === 1 ? '1 paso' : `${cantidad} pasos`
 }
 
+/** Frase de la confirmación con las consultas SQL que trae una sesión; vacía si no trae. */
+export function textoConsultasSQL(cantidad: number): string {
+  if (cantidad === 0) return ''
+  return cantidad === 1 ? ' Incluye 1 consulta SQL escrita a mano.' : ` Incluye ${cantidad} consultas SQL escritas a mano.`
+}
+
 const fechaHora = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 /** Fecha y hora locales de una marca ISO; si no es válida, el mismo texto. */

@@ -9,6 +9,8 @@ import {
   ayudaValor,
   borradorInicial,
   CAMPOS_PASO,
+  citar,
+  ejemploSQL,
   ETIQUETA_FUNCION,
   ETIQUETA_OPERADOR_CALCULO,
   ETIQUETA_OPERADOR_FILTRO,
@@ -16,6 +18,7 @@ import {
   ETIQUETA_UNION,
   esNumerica,
   necesitaValor,
+  nombresConsulta,
   operadoresFiltro,
   TIPOS_DESTINO,
   tipoDestinoPorDefecto,
@@ -30,6 +33,8 @@ interface Props {
   columnas: Columna[]
   /** Frase que dice después de qué paso se agrega, por ejemplo "después del paso 2". */
   posicion: string
+  /** Cuántos pasos hay ya: una consulta SQL puede leerlos por su número. */
+  pasosPrevios: number
   alGuardar: (paso: Paso) => Promise<ErrorApi | null>
   alCancelar: () => void
 }
@@ -68,7 +73,7 @@ function Campo({
   )
 }
 
-export function FormularioPaso({ columnas, posicion, alGuardar, alCancelar }: Props) {
+export function FormularioPaso({ columnas, posicion, pasosPrevios, alGuardar, alCancelar }: Props) {
   const [b, setB] = useState<Borrador>(() => borradorInicial(columnas))
   const [error, setError] = useState<ErrorFormulario | null>(null)
   const [errorApi, setErrorApi] = useState<ErrorApi | null>(null)
@@ -78,10 +83,21 @@ export function FormularioPaso({ columnas, posicion, alGuardar, alCancelar }: Pr
   const anunciar = useAnunciar()
   const titulo = useRef<HTMLHeadingElement>(null)
   const idTitulo = useId()
+  // El error de la consulta llega del servidor: el foco se mueve cuando el campo ya tiene el mensaje.
+  const enfocarConsulta = useRef(false)
 
   useEffect(() => {
     titulo.current?.focus()
   }, [])
+
+  useEffect(() => {
+    if (!enfocarConsulta.current || error === null) return
+    enfocarConsulta.current = false
+    const campo = document.getElementById(error.campo)
+    // Con el foco ya en el campo (Ctrl+Enter), enfocarlo no dice nada: se anuncia el error.
+    if (document.activeElement === campo) anunciar(error.mensaje)
+    else campo?.focus()
+  }, [error, anunciar])
 
   const cambiar = (cambio: Partial<Borrador>) => {
     setB((actual) => ({ ...actual, ...cambio }))
@@ -124,7 +140,14 @@ export function FormularioPaso({ columnas, posicion, alGuardar, alCancelar }: Pr
     setErrorApi(null)
     const fallo = await alGuardar(resultado.paso)
     setGuardando(false)
-    if (fallo) setErrorApi(fallo)
+    if (!fallo) return
+    // Una consulta rechazada (400 o 422) se corrige en el campo; los demás errores van como alerta.
+    if (resultado.paso.tipo === 'sql' && (fallo.estado === 400 || fallo.estado === 422)) {
+      enfocarConsulta.current = true
+      setError({ campo: CAMPOS_PASO.consulta, mensaje: fallo.detalle })
+    } else {
+      setErrorApi(fallo)
+    }
   }
 
   /** Atributos que asocian el mensaje de error al campo. */
@@ -424,6 +447,16 @@ export function FormularioPaso({ columnas, posicion, alGuardar, alCancelar }: Pr
 
       {b.tipo === 'unir' && <CamposUnir b={b} columnas={columnas} cambiar={cambiar} marca={marca} mensaje={mensaje} />}
 
+      {b.tipo === 'sql' && (
+        <CamposSQL
+          consulta={b.consulta}
+          columnas={columnas}
+          pasosPrevios={pasosPrevios}
+          error={mensaje(CAMPOS_PASO.consulta)}
+          alCambiar={(consulta) => cambiar({ consulta })}
+        />
+      )}
+
       {errorSinCampo && (
         <p className="error-campo" role="alert">
           {errorSinCampo}
@@ -439,6 +472,89 @@ export function FormularioPaso({ columnas, posicion, alGuardar, alCancelar }: Pr
         </button>
       </div>
     </form>
+  )
+}
+
+function CamposSQL({
+  consulta,
+  columnas,
+  pasosPrevios,
+  error,
+  alCambiar,
+}: {
+  consulta: string
+  columnas: Columna[]
+  pasosPrevios: number
+  error: string | undefined
+  alCambiar: (consulta: string) => void
+}) {
+  const id = CAMPOS_PASO.consulta
+  const idAviso = useId()
+  const campo = useRef<HTMLTextAreaElement>(null)
+  const ejemplo = ejemploSQL(columnas)
+  const vacio = consulta.trim() === ''
+
+  return (
+    <>
+      <Campo
+        id={id}
+        etiqueta="Consulta"
+        ayuda={`Escriba un SELECT. El resultado será el paso ${pasosPrevios + 1}. Puede leer: ${nombresConsulta(pasosPrevios)}. Enter agrega una línea y Ctrl+Enter agrega el paso. Máximo 10.000 caracteres.`}
+        error={error}
+      >
+        <textarea
+          id={id}
+          ref={campo}
+          className="campo-consulta"
+          rows={6}
+          maxLength={10000}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoComplete="off"
+          value={consulta}
+          onChange={(e) => alCambiar(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey)) return
+            e.preventDefault()
+            e.currentTarget.form?.requestSubmit()
+          }}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-ayuda ${id}-error` : `${id}-ayuda`}
+        />
+      </Campo>
+      <details className="ayuda-consulta">
+        <summary>Columnas y ejemplo</summary>
+        <div className="ayuda-consulta-cuerpo">
+          <p className="subtitulo">Columnas de anterior</p>
+          <ul className="lista-columnas lista-columnas-consulta" aria-label="Columnas de anterior" tabIndex={0}>
+            {columnas.map((c) => (
+              <li key={c.nombre}>
+                <code className="lista-columnas-nombre">{citar(c.nombre)}</code>
+                <span className="etiqueta">{ETIQUETA_TIPO[c.tipo]}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="subtitulo">Ejemplo</p>
+          <pre className="bloque-consulta">{ejemplo}</pre>
+          <p className="nota" id={idAviso}>
+            El ejemplo solo se copia si el campo «Consulta» está vacío.
+          </p>
+          <button
+            type="button"
+            className="boton boton-secundario"
+            aria-disabled={!vacio}
+            aria-describedby={idAviso}
+            onClick={() => {
+              if (!vacio) return
+              alCambiar(ejemplo)
+              campo.current?.focus()
+            }}
+          >
+            Usar este ejemplo
+          </button>
+        </div>
+      </details>
+    </>
   )
 }
 

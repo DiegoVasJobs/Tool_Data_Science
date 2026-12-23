@@ -10,6 +10,7 @@ export const TIPOS_PASO: TipoPaso[] = [
   'columna_calculada',
   'agrupar',
   'unir',
+  'sql',
 ]
 
 export const ETIQUETA_PASO: Record<TipoPaso, string> = {
@@ -20,6 +21,7 @@ export const ETIQUETA_PASO: Record<TipoPaso, string> = {
   columna_calculada: 'Calcular una columna nueva',
   agrupar: 'Agrupar y resumir',
   unir: 'Unir con otro archivo',
+  sql: 'Consulta SQL',
 }
 
 type OperadorFiltro = Extract<Paso, { tipo: 'filtrar' }>['operador']
@@ -95,6 +97,7 @@ export interface Borrador {
   columnaIzquierda: string
   columnaDerecha: string
   tipoUnion: TipoUnion
+  consulta: string
 }
 
 /** Primer tipo de destino distinto del tipo actual de la columna (cambiar al mismo tipo no sirve). */
@@ -127,6 +130,7 @@ export function borradorInicial(columnas: Columna[], tipo: TipoPaso = 'filtrar')
     columnaIzquierda: primera,
     columnaDerecha: '',
     tipoUnion: 'interna',
+    consulta: '',
   }
 }
 
@@ -206,6 +210,7 @@ const CAMPO = {
   archivo: 'paso-archivo',
   columnaIzquierda: 'paso-columna-izquierda',
   columnaDerecha: 'paso-columna-derecha',
+  consulta: 'paso-consulta',
 } as const
 
 export const CAMPOS_PASO = CAMPO
@@ -289,5 +294,44 @@ export function armarPaso(b: Borrador, columnas: Columna[]): { paso: Paso } | { 
         },
       }
     }
+    case 'sql':
+      // Se envía tal como se escribió: el servidor la valida.
+      if (b.consulta.trim() === '') return falla(CAMPO.consulta, 'Escriba la consulta antes de agregar el paso.')
+      return { paso: { tipo: 'sql', consulta: b.consulta } }
   }
+}
+
+/** Palabras reservadas de DuckDB 2.0.0 (`duckdb_keywords()`): como nombre de columna necesitan comillas. */
+const RESERVADAS = new Set(
+  `all analyse analyze and anti any array as asc asof asymmetric at authorization binary both by case cast check collate
+  collation column columns concurrently constraint create cross default deferrable desc describe distinct do else end except
+  false fetch for foreign freeze from full generated glob group having ilike in initially inner intersect into is isnull join
+  lambda lateral leading left like limit map natural not notnull null offset on only or order outer overlaps pivot pivot_longer
+  pivot_wider placing positional primary qualify references returning right select semi show similar some struct summarize
+  symmetric table tablesample then to trailing true try_cast tuple union unique unpack unpivot using variadic verbose when
+  where window with`.split(/\s+/),
+)
+
+/** Nombre de columna como se escribe en la consulta: entre comillas dobles si no es un identificador simple. */
+export function citar(nombre: string): string {
+  const simple = /^[a-z_][a-z0-9_]*$/i.test(nombre) && !RESERVADAS.has(nombre.toLowerCase())
+  return simple ? nombre : `"${nombre.replaceAll('"', '""')}"`
+}
+
+/** Ejemplo con las columnas reales: cuenta las filas por la primera columna de texto, si hay. */
+export function ejemploSQL(columnas: Columna[]): string {
+  const texto = columnas.find((c) => c.tipo === 'texto')
+  if (!texto) return 'SELECT *\nFROM anterior\nLIMIT 100'
+  const columna = citar(texto.nombre)
+  const conteo = texto.nombre.toLowerCase() === 'filas' ? 'total_filas' : 'filas'
+  return `SELECT ${columna}, COUNT(*) AS ${conteo}\nFROM anterior\nGROUP BY ${columna}\nORDER BY ${conteo} DESC`
+}
+
+/** Los nombres que puede leer una consulta cuando ya hay `pasos` pasos. */
+export function nombresConsulta(pasos: number): string {
+  const anterior = 'anterior (el paso anterior)'
+  const origen = 'origen (lo que se abrió)'
+  if (pasos === 0) return `${anterior} y ${origen}`
+  const previos = pasos === 1 ? 'paso_1 (el paso 1)' : `de paso_1 a paso_${pasos} (los pasos ya agregados)`
+  return `${anterior}, ${origen} y ${previos}`
 }

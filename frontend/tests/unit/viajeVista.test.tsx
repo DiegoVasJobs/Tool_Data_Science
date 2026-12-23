@@ -123,6 +123,21 @@ async function agregarFiltro(valor = '100') {
 }
 
 describe('Viaje', () => {
+  it('el detalle de un paso SQL muestra la consulta completa como texto', async () => {
+    servidor()
+    await abrirYIrAViaje()
+    const consulta = 'SELECT *\nFROM anterior\nWHERE region <> \'<b>x</b>\''
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar paso' }))
+    await screen.findByRole('form', { name: 'Agregar paso' })
+    escribir('Qué quiere hacer', 'sql')
+    escribir('Consulta', consulta)
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar este paso' }))
+    const bloque = await screen.findByRole('region', { name: 'Consulta SQL del paso 1' })
+    expect(bloque.textContent).toBe(consulta)
+    expect(bloque.querySelector('b')).toBeNull()
+    expect(bloque.tabIndex).toBe(0)
+  })
+
   it('sin pasos muestra el origen, el aviso de vacío y deja a Tabla pedir sin paso', async () => {
     const { llamadas } = servidor()
     await abrirYIrAViaje()

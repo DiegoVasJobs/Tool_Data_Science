@@ -1,27 +1,43 @@
-"""Apoyo de los pasos del viaje: describir vistas y cargar el archivo de una unión (ADR 0005).
+"""Apoyo de los pasos del viaje: describir vistas, cargar el archivo de una unión (ADR 0005) y
+crear un paso SQL (ADR 0007).
 
 El archivo que se une nunca se adjunta ni se lee con la conexión de trabajo (E-012): se carga en
 una conexión desechable propia y sus filas pasan por un lector de Arrow a la tabla `aux_N`.
 """
 
 import dataclasses
+import json
 import shutil
 from pathlib import Path
+from typing import Any
 
 import duckdb
 import pyarrow
 
 from app.conectores import cargar
 from app.config import Config
+from app.dominio import sql_libre
 from app.dominio.pasos import columnas_de_union
 from app.dominio.sql import ident
 from app.errores import ArchivoInvalido, ParametroInvalido
-from app.esquemas import Columna, PasoUnir
+from app.esquemas import Columna, PasoSQL, PasoUnir
 from app.motor.conexion import abrir_conexion, tipo_contrato
 from app.motor.corte import Corte
 from app.servicios.formato import miles
 
 MSG_UNION_MULTIPLICA = "La unión multiplica las filas: revise las columnas de unión."
+MAX_COLUMNAS_SQL = 1000  # columnas del resultado de una consulta SQL
+# Errores de DuckDB que se deben a la consulta; el resto (memoria, disco) conserva su mensaje.
+_ERRORES_DE_CONSULTA = (
+    duckdb.BinderException,
+    duckdb.CatalogException,
+    duckdb.ConversionException,
+    duckdb.InvalidInputException,
+    duckdb.NotImplementedException,
+    duckdb.OutOfRangeException,
+    duckdb.ParserException,
+    duckdb.TypeMismatchException,
+)
 
 
 def describir(cursor: duckdb.DuckDBPyConnection, relacion: str) -> list[Columna]:
@@ -115,3 +131,85 @@ def copiar_archivo(
         fuente.close()
         limpiar_union(config)
     return columnas
+
+
+def _traducido(error: duckdb.Error, consulta: str) -> ParametroInvalido:
+    return ParametroInvalido(sql_libre.traducir_error(type(error).__name__, str(error), consulta))
+
+
+def _arbol(cursor: duckdb.DuckDBPyConnection, sql: str, consulta: str) -> dict[str, Any]:
+    """El árbol de la única sentencia de `sql`, sin ejecutarla."""
+    texto = cursor.execute("SELECT json_serialize_sql(?::VARCHAR)", [sql]).fetchall()[0][0]
+    try:
+        arbol = json.loads(str(texto))
+    except RecursionError:
+        raise ParametroInvalido(sql_libre.MSG_ANIDADA) from None
+    if arbol.get("error"):
+        raise ParametroInvalido(
+            sql_libre.traducir_error(
+                "ParserException", str(arbol.get("error_message", "")), consulta
+            )
+        )
+    if len(arbol["statements"]) != 1:
+        raise ParametroInvalido(sql_libre.MSG_UNA_SENTENCIA)
+    nodo: dict[str, Any] = arbol["statements"][0]["node"]
+    return nodo
+
+
+def _validar_sql(
+    cursor: duckdb.DuckDBPyConnection,
+    consulta: str,
+    n: int,
+    relacion_anterior: str,
+    columnas: frozenset[str],
+) -> str:
+    """Valida la consulta del paso `n` y devuelve el texto que se puede ejecutar."""
+    try:
+        sentencias = cursor.extract_statements(consulta)
+    except duckdb.Error as error:
+        raise _traducido(error, consulta) from None
+    sql_libre.comprobar_sentencias([s.type.name for s in sentencias], consulta)
+    nodo = _arbol(cursor, consulta, consulta)
+    sql_libre.validar(nodo, sql_libre.nombres_permitidos(n), columnas)
+    envuelta = sql_libre.envolver(consulta, relacion_anterior)
+    sql_libre.misma_consulta(nodo, _arbol(cursor, envuelta, consulta))
+    return envuelta
+
+
+def crear_sql(
+    cursor: duckdb.DuckDBPyConnection,
+    paso: PasoSQL,
+    n: int,
+    relacion_anterior: str,
+    columnas: frozenset[str],
+    aux: str,
+    vista: str,
+    max_filas: int,
+) -> str:
+    """Valida la consulta, guarda su resultado en la tabla `aux` y crea `vista` sobre ella.
+
+    Devuelve el SELECT que se ejecutó (lo usa el script). Con una tabla se conserva el ORDER BY,
+    `random()` no cambia al pasar de página y la consulta corre una sola vez.
+    """
+    consulta = sql_libre.limpiar(paso.consulta)
+    envuelta = _validar_sql(cursor, consulta, n, relacion_anterior, columnas)
+    try:
+        envuelto = f"DESCRIBE SELECT * FROM (\n{envuelta}\n)"  # noqa: S608
+        descripcion = cursor.execute(envuelto).fetchall()
+        if not descripcion:
+            raise ParametroInvalido("La consulta no devuelve columnas.")
+        if len(descripcion) > MAX_COLUMNAS_SQL:
+            raise ParametroInvalido(
+                f"La consulta devuelve {miles(len(descripcion))} columnas; el máximo es "
+                f"{miles(MAX_COLUMNAS_SQL)}."
+            )
+        sql = sql_libre.sql_del_resultado(envuelta, [(str(f[0]), str(f[1])) for f in descripcion])
+        cursor.execute(f"CREATE TABLE {ident(aux)} AS {sql} LIMIT {int(max_filas) + 1}")
+    except _ERRORES_DE_CONSULTA as error:
+        raise _traducido(error, consulta) from None
+    if contar(cursor, aux) > max_filas:
+        raise ParametroInvalido(
+            f"La consulta devuelve más de {miles(max_filas)} filas. Filtre o agrupe los datos."
+        )
+    cursor.execute(f"CREATE VIEW {ident(vista)} AS SELECT * FROM {ident(aux)}")  # noqa: S608
+    return sql

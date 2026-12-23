@@ -24,7 +24,15 @@ import re
 from app.dominio import pasos as dominio_pasos
 from app.dominio.nombres import sanear, sin_extension
 from app.dominio.sql import ident
-from app.esquemas import Columna, Formato, InfoDataset, InfoPaso, PasoUnir, ScriptPython
+from app.esquemas import (
+    Columna,
+    Formato,
+    InfoDataset,
+    InfoPaso,
+    PasoSQL,
+    PasoUnir,
+    ScriptPython,
+)
 
 VARIABLE_URL_BD = "TDS_URL_BD"
 _MAX_COMENTARIO = 200
@@ -74,11 +82,13 @@ Fuente = FuenteArchivo | FuenteBD
 
 @dataclasses.dataclass(frozen=True)
 class PasoDeScript:
-    """Un paso aplicado. `union` y `columnas_derecha` solo se usan al unir."""
+    """Un paso aplicado. `union` y `columnas_derecha` solo se usan al unir; `sql`, en un paso
+    SQL: el SELECT que ejecutó la herramienta, con las mismas conversiones de tipos."""
 
     info: InfoPaso
     union: FuenteArchivo | None
     columnas_derecha: list[Columna] | None
+    sql: str | None = None
 
 
 # --- texto del script ------------------------------------------------------------------------
@@ -314,8 +324,10 @@ def generar(
             cuerpo += [f"# El archivo que se une, en la tabla {aux}", *lineas]
             modulos |= usados
             derecha = (aux, paso.columnas_derecha)
-        sql = dominio_pasos.sql_de(paso.info.paso, relacion, anterior, derecha)
-        cuerpo += [_sentencia("con.execute", f"CREATE VIEW {ident(vista)} AS {sql}"), ""]
+        sql = paso.sql or dominio_pasos.sql_de(paso.info.paso, relacion, anterior, derecha)
+        # El resultado de una consulta SQL es una tabla, como en la herramienta (ADR 0007).
+        objeto = "TABLE" if isinstance(paso.info.paso, PasoSQL) else "VIEW"
+        cuerpo += [_sentencia("con.execute", f"CREATE {objeto} {ident(vista)} AS {sql}"), ""]
         anterior = paso.info.columnas
         relacion = vista
 
@@ -356,7 +368,7 @@ def generar(
         f"# Repite con DuckDB los pasos del viaje hasta el paso {hasta}"
         if hasta
         else "# Solo el origen: sin pasos.",
-        "# Cada paso es una vista de DuckDB que lee la anterior y `datos` es el origen.",
+        "# Cada paso lee el anterior (vista o tabla de DuckDB) y `datos` es el origen.",
         "# Ningún paso modifica los archivos de entrada.",
         *(_AVISO_RUTAS if formatos else []),
         "# Requisitos: Python 3.11 o más nuevo y `pip install duckdb`"

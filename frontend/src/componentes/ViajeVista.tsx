@@ -235,6 +235,7 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
       {formulario && (
         <FormularioPaso
           columnas={columnasUltimo}
+          pasosPrevios={total}
           posicion={total === 0 ? 'después del origen' : `después del paso ${total}`}
           alGuardar={agregar}
           alCancelar={() => {
@@ -322,6 +323,11 @@ function DetallePaso({ paso, forma }: { paso: InfoPaso | undefined; forma: Retur
   return (
     <div>
       {paso && <p className="detalle-descripcion">{paso.descripcion}</p>}
+      {paso?.paso.tipo === 'sql' && (
+        <pre className="bloque-consulta detalle-consulta" tabIndex={0} role="region" aria-label={`Consulta SQL del paso ${paso.indice}`}>
+          {paso.paso.consulta}
+        </pre>
+      )}
       <dl className="datos">
         {paso ? (
           <>

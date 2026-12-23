@@ -36,6 +36,7 @@ from app.esquemas import (
     PaginaFilas,
     Paso,
     PasoCambiarTipo,
+    PasoSQL,
     PasoUnir,
     Perfil,
     ScriptPython,
@@ -111,8 +112,9 @@ class _Registro:
     info: InfoPaso
     esquema: InfoDataset  # filas y columnas después del paso (lo que ven filas, perfil y gráfico)
     vista: str  # `paso_N`
-    aux: str | None  # `aux_N`: tabla con el archivo que se unió
-    derecha: list[Columna] | None  # columnas de `aux_N`
+    aux: str | None  # `aux_N`: el archivo que se unió o el resultado de una consulta SQL
+    derecha: list[Columna] | None  # columnas del archivo que se unió
+    sql: str | None = None  # SELECT que creó el resultado de una consulta SQL
 
 
 class _Cortada(SinDataset):
@@ -456,20 +458,26 @@ class GestorDataset:
     def _orden_por_defecto(self, relacion: str, info: InfoDataset) -> str:
         """Cláusula ORDER BY de las filas sin orden elegido (tabla, exportación): el orden de la
         tabla; las agrupaciones llevan su propio ORDER BY y con una unión se ordena por todas las
-        columnas (ver `_hay_union_hasta`)."""
+        columnas (ver `_union_sin_orden`)."""
         if relacion == "datos":
             return "ORDER BY rowid ASC"
-        if self._hay_union_hasta(relacion):
+        if self._union_sin_orden(relacion):
             # Un hash join en paralelo devuelve las filas en un orden distinto cada vez: sin un
             # orden total, dos lecturas de la misma página no coincidirían.
             return f"ORDER BY {self._desempate(relacion, info)}"
         return ""
 
-    def _hay_union_hasta(self, relacion: str) -> bool:
-        """True si el paso `relacion` (`paso_N`) o alguno anterior es una unión."""
+    def _union_sin_orden(self, relacion: str) -> bool:
+        """True si las filas de `relacion` (`paso_N`) vienen de una unión sin un paso SQL después:
+        el paso SQL guarda una tabla, que ya tiene un orden estable (el de su ORDER BY)."""
         hasta = int(relacion.removeprefix("paso_"))
         with self._estado:
-            return any(isinstance(r.info.paso, PasoUnir) for r in self._pasos[:hasta])
+            for registro in reversed(self._pasos[:hasta]):
+                if isinstance(registro.info.paso, PasoSQL):
+                    return False
+                if isinstance(registro.info.paso, PasoUnir):
+                    return True
+        return False
 
     def exportar(
         self,
@@ -683,7 +691,7 @@ class GestorDataset:
             anterior = registros[-1].esquema if registros else origen
             relacion_anterior = registros[-1].vista if registros else "datos"
             vista = f"paso_{n}"
-            aux = f"aux_{n}" if isinstance(paso, PasoUnir) else None
+            aux = f"aux_{n}" if isinstance(paso, PasoUnir | PasoSQL) else None
             construccion = Corte()
             with self._estado:
                 self._corte_del_paso = construccion
@@ -736,6 +744,7 @@ class GestorDataset:
         construccion: Corte,
     ) -> _Registro:
         derecha = None
+        sql = None
         if isinstance(paso, PasoUnir):
             assert aux is not None
             ruta = archivos.resolver(self.config, paso.archivo_id)
@@ -743,14 +752,34 @@ class GestorDataset:
                 self.config, con, ruta, paso, anterior.columnas, aux, construccion
             )
             derecha = (aux, columnas_derecha)
-        sql = dominio_pasos.sql_de(paso, relacion_anterior, anterior.columnas, derecha)
+        if not isinstance(paso, PasoSQL):
+            sql = dominio_pasos.sql_de(paso, relacion_anterior, anterior.columnas, derecha)
+        # Columnas de todo lo que puede leer una consulta SQL: el origen y los pasos anteriores.
+        with self._estado:
+            assert self._info is not None
+            esquemas = [self._info, *(r.esquema for r in self._pasos)]
+        leibles = frozenset(c.nombre for e in esquemas for c in e.columnas)
         with (
             self._consulta(0, limitar=False) as (cursor, _, _, _),
             construccion.registrar(cursor),
         ):
-            if isinstance(paso, PasoUnir):
-                servicio_pasos.comprobar_union(cursor, sql, self.config.max_filas_union)
-            cursor.execute(f"CREATE VIEW {ident(vista)} AS {sql}")
+            if isinstance(paso, PasoSQL):
+                assert aux is not None
+                sql = servicio_pasos.crear_sql(
+                    cursor,
+                    paso,
+                    n,
+                    relacion_anterior,
+                    leibles,
+                    aux,
+                    vista,
+                    self.config.max_filas_union,
+                )
+            else:
+                assert sql is not None
+                if isinstance(paso, PasoUnir):
+                    servicio_pasos.comprobar_union(cursor, sql, self.config.max_filas_union)
+                cursor.execute(f"CREATE VIEW {ident(vista)} AS {sql}")
             columnas = servicio_pasos.describir(cursor, vista)
             filas = servicio_pasos.contar(cursor, vista)
             nota = None
@@ -780,6 +809,7 @@ class GestorDataset:
             vista=vista,
             aux=aux,
             derecha=derecha[1] if derecha is not None else None,
+            sql=sql if isinstance(paso, PasoSQL) else None,
         )
 
     @staticmethod
@@ -832,7 +862,7 @@ class GestorDataset:
                 )
             )
         return dominio_script.PasoDeScript(
-            info=registro.info, union=union, columnas_derecha=registro.derecha
+            info=registro.info, union=union, columnas_derecha=registro.derecha, sql=registro.sql
         )
 
     @staticmethod

@@ -1,6 +1,7 @@
 """Pasos del viaje de los datos como SQL (ADR 0005): funciones puras, sin DuckDB ni archivos.
 
-Cada paso se convierte en un SELECT sobre la relación anterior (`datos` o `paso_N`). Reglas:
+Cada paso se convierte en un SELECT sobre la relación anterior (`datos` o `paso_N`). Reglas
+(salvo el paso SQL, que se valida en `dominio/sql_libre.py`, ADR 0007):
 - no hay SQL escrito por la persona usuaria: el paso es un modelo cerrado y se arma el texto aquí;
 - los nombres de columna se validan contra las columnas de la relación y se citan con `ident()`;
 - los valores se escriben solo con `literal()`;
@@ -25,6 +26,7 @@ Decisiones de comportamiento:
 import re
 
 from app.dominio.sql import ident, literal, mostrar, mostrar_numero
+from app.dominio.sql_libre import envolver, limpiar
 from app.errores import ParametroInvalido
 from app.esquemas import (
     Columna,
@@ -473,7 +475,8 @@ def sql_de(paso: Paso, origen: str, columnas: list[Columna], derecha: Derecha | 
     if isinstance(paso, PasoAgrupar):
         return _agrupar(paso, origen, columnas)
     if isinstance(paso, PasoSQL):
-        raise NotImplementedError  # Fase 7, Tarea 1
+        # La consulta ya se validó al agregar el paso (`servicios.pasos.crear_sql`).
+        return envolver(limpiar(paso.consulta), _origen(origen))
     return _unir(paso, origen, columnas, derecha)
 
 

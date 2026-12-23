@@ -1314,6 +1314,90 @@ button.orden {
   overflow-wrap: anywhere;
 }
 
+/* ---------- Consulta SQL ---------- */
+
+.campo-consulta,
+.bloque-consulta,
+.lista-columnas-consulta code {
+  font-family: ui-monospace, Consolas, 'Cascadia Mono', monospace;
+  font-size: 0.9rem;
+}
+
+.campo-consulta {
+  width: 100%;
+  min-width: 0;
+  padding: var(--espacio-2);
+  border: 1px solid var(--texto-secundario);
+  border-radius: var(--radio);
+  background: var(--superficie);
+  color: var(--texto);
+  line-height: 1.5;
+  tab-size: 2;
+  resize: vertical;
+}
+
+.campo-consulta[aria-invalid='true'] {
+  border-color: var(--error);
+  border-width: 2px;
+}
+
+.ayuda-consulta summary {
+  min-height: 44px;
+  align-content: center;
+  color: var(--acento);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ayuda-consulta-cuerpo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espacio-2);
+  justify-items: start;
+}
+
+.ayuda-consulta-cuerpo > :not(button) {
+  justify-self: stretch;
+}
+
+.ayuda-consulta-cuerpo .subtitulo,
+.ayuda-consulta-cuerpo .nota {
+  margin: 0;
+}
+
+.lista-columnas-consulta {
+  /* Contiene a los hijos con desplazamiento propio (E-007). */
+  position: relative;
+  max-height: 12rem;
+  padding: var(--espacio-2);
+  overflow-y: auto;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+}
+
+.bloque-consulta {
+  position: relative;
+  margin: 0;
+  padding: var(--espacio-2) var(--espacio-3);
+  max-height: 16rem;
+  overflow: auto;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  background: var(--fondo);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.detalle-consulta {
+  margin-bottom: var(--espacio-3);
+}
+
+@media (min-width: 1024px) {
+  .ayuda-consulta summary {
+    min-height: 36px;
+  }
+}
+
 /* Diagrama (React Flow): contenedor con alto propio; el color sale de las variables del tema. */
 .diagrama-viaje {
   position: relative;
