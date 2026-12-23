@@ -2,7 +2,7 @@
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
 # Valor de una celda en JSON. Las fechas van como texto "YYYY-MM-DD".
 Valor = str | int | float | bool | None
@@ -11,6 +11,8 @@ TipoColumna = Literal["entero", "decimal", "texto", "fecha", "booleano"]
 TipoGrafico = Literal["barras", "lineas", "dispersion", "histograma"]
 Agregacion = Literal["conteo", "suma", "promedio"]
 Direccion = Literal["asc", "desc"]
+MotorBD = Literal["postgresql", "mysql", "sqlserver"]  # mysql incluye MariaDB
+ModoCarga = Literal["completa", "parte"]
 
 MAX_CANTIDAD_FILAS = 500
 
@@ -52,6 +54,10 @@ class InfoDataset(BaseModel):
     tabla: str | None = Field(description="Hoja o tabla abierta; None si el formato no tiene")
     filas: int
     columnas: list[Columna]
+    nota: str | None = Field(
+        default=None,
+        description="Aviso sobre lo cargado, por ejemplo que solo se copiaron las primeras filas",
+    )
 
 
 class PaginaFilas(BaseModel):
@@ -101,3 +107,58 @@ class Grafico(BaseModel):
     )
     muestreado: bool = Field(description="True si se muestran solo parte de los datos")
     nota: str | None = Field(description="Explica el recorte, por ejemplo las 50 más frecuentes")
+
+
+# --- Bases de datos en servidores ---------------------------------------------------------------
+
+
+class NuevaConexion(BaseModel):
+    nombre: str = Field(min_length=1, max_length=100, description="Nombre para reconocerla")
+    motor: MotorBD
+    servidor: str = Field(min_length=1, max_length=253)
+    puerto: int = Field(ge=1, le=65535)
+    base: str = Field(min_length=1, max_length=128)
+    usuario: str = Field(min_length=1, max_length=128)
+    contrasena: SecretStr | None = Field(
+        default=None,
+        max_length=1024,
+        description="Se guarda solo en el almacén de credenciales de Windows; nunca se devuelve",
+    )
+
+
+class Conexion(BaseModel):
+    """Conexión guardada. Nunca lleva la contraseña."""
+
+    id: str
+    nombre: str
+    motor: MotorBD
+    servidor: str
+    puerto: int
+    base: str
+    usuario: str
+    tiene_contrasena: bool
+
+
+class TablaBD(BaseModel):
+    esquema: str
+    nombre: str
+
+
+class Mensaje(BaseModel):
+    mensaje: str
+
+
+class AbrirTablaBD(BaseModel):
+    conexion_id: str = Field(min_length=1, max_length=64)
+    esquema: str = Field(min_length=1, max_length=256)
+    tabla: str = Field(min_length=1, max_length=256)
+    modo: ModoCarga = Field(
+        default="parte",
+        description="completa: toda la tabla; parte: las primeras `filas` que entrega la base",
+    )
+    filas: int | None = Field(
+        default=None,
+        ge=1,
+        le=1_000_000_000,
+        description="Solo con modo parte; por defecto TDS_FILAS_BD (1.000.000)",
+    )

@@ -3,9 +3,11 @@
 from fastapi import APIRouter, Query, Request
 
 from app.conectores import archivos
+from app.errores import SinImplementar
 from app.esquemas import (
     MAX_CANTIDAD_FILAS,
     AbrirDataset,
+    AbrirTablaBD,
     Agregacion,
     Direccion,
     Grafico,
@@ -19,6 +21,7 @@ from app.servicios.dataset import GestorDataset
 
 router = APIRouter(prefix="/api/dataset", tags=["dataset"])
 ERRORES = respuestas_error(400, 401, 403, 404, 409, 422)
+ERRORES_BD = respuestas_error(400, 401, 403, 404, 409, 422, 502)
 
 
 def _gestor(request: Request) -> GestorDataset:
@@ -31,6 +34,12 @@ def abrir(request: Request, cuerpo: AbrirDataset) -> InfoDataset:
     """Abre un archivo de la lista (cierra el anterior)."""
     ruta = archivos.resolver(request.app.state.config, cuerpo.archivo_id)
     return _gestor(request).abrir(ruta, cuerpo.tabla)
+
+
+@router.post("/bd", response_model=InfoDataset, responses=ERRORES_BD)
+def abrir_bd(request: Request, cuerpo: AbrirTablaBD) -> InfoDataset:
+    """Copia una tabla de una base de datos (toda o sus primeras filas) y la abre."""
+    raise SinImplementar()
 
 
 @router.get("", response_model=InfoDataset, responses=ERRORES)
