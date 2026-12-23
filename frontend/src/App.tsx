@@ -112,9 +112,12 @@ function App() {
               <p className="resumen">
                 {formatearEntero(abierto.info.filas)} filas · {formatearEntero(abierto.info.columnas.length)} columnas
               </p>
-              <AnunciosContexto.Provider value={anunciar}>
-                <Pestanas key={abierto.numero} info={abierto.info} />
-              </AnunciosContexto.Provider>
+              {/* Al abrir otro archivo, el servidor cierra este: sus vistas se desmontan y cancelan sus pedidos. */}
+              {!abriendo && (
+                <AnunciosContexto.Provider value={anunciar}>
+                  <Pestanas key={abierto.numero} info={abierto.info} />
+                </AnunciosContexto.Provider>
+              )}
             </section>
           )}
         </main>
