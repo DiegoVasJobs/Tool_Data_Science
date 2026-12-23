@@ -1121,6 +1121,13 @@ button.orden {
   border: 1px solid var(--borde);
   border-radius: var(--radio);
   background: var(--superficie);
+  max-width: calc(100% - 2 * var(--espacio-2));
+}
+
+.aviso-tardanza {
+  margin: 0 0 var(--espacio-2);
+  color: var(--texto-secundario);
+  font-size: 0.9rem;
 }
 
 .lienzo-grafico {

@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter, Query, Request
 
+from app.api.cancelable import correr_cancelable
 from app.conectores import archivos
 from app.esquemas import (
     MAX_CANTIDAD_FILAS,
@@ -18,7 +19,7 @@ from app.esquemas import (
     respuestas_error,
 )
 from app.servicios.conexiones import GestorConexiones
-from app.servicios.dataset import GestorDataset
+from app.servicios.dataset import MSG_CONSULTA_CANCELADA, GestorDataset
 
 router = APIRouter(prefix="/api/dataset", tags=["dataset"])
 ERRORES = respuestas_error(400, 401, 403, 404, 409, 422)
@@ -63,7 +64,7 @@ def actual(request: Request) -> InfoDataset:
 
 
 @router.get("/filas", response_model=PaginaFilas, responses=ERRORES)
-def filas(
+async def filas(
     request: Request,
     desde: int = Query(default=0, ge=0),
     cantidad: int = Query(default=100, ge=1, le=MAX_CANTIDAD_FILAS),
@@ -71,18 +72,32 @@ def filas(
     direccion: Direccion = "asc",
     paso: int | None = PASO,
 ) -> PaginaFilas:
-    """Una página de filas, opcionalmente ordenada por una columna."""
-    return _gestor(request).filas(desde, cantidad, orden, direccion, paso)
+    """Una página de filas, opcionalmente ordenada por una columna.
+
+    Si el navegador cancela el pedido, se corta la consulta en curso.
+    """
+    return await correr_cancelable(
+        request,
+        _gestor(request).filas,
+        desde,
+        cantidad,
+        orden,
+        direccion,
+        paso,
+        mensaje=MSG_CONSULTA_CANCELADA,
+    )
 
 
 @router.get("/perfil", response_model=Perfil, responses=ERRORES)
-def perfil(request: Request, paso: int | None = PASO) -> Perfil:
-    """Perfil de todas las columnas."""
-    return _gestor(request).perfil(paso)
+async def perfil(request: Request, paso: int | None = PASO) -> Perfil:
+    """Perfil de todas las columnas. Si el navegador cancela el pedido, se corta el cálculo."""
+    return await correr_cancelable(
+        request, _gestor(request).perfil, paso, mensaje=MSG_CONSULTA_CANCELADA
+    )
 
 
 @router.get("/grafico", response_model=Grafico, responses=ERRORES)
-def grafico(
+async def grafico(
     request: Request,
     tipo: TipoGrafico,
     x: str = Query(min_length=1, max_length=256),
@@ -90,5 +105,14 @@ def grafico(
     agregacion: Agregacion = "conteo",
     paso: int | None = PASO,
 ) -> Grafico:
-    """Datos ya agregados para un gráfico."""
-    return _gestor(request).grafico(tipo, x, y, agregacion, paso)
+    """Datos ya agregados para un gráfico. Si el navegador cancela el pedido, se corta."""
+    return await correr_cancelable(
+        request,
+        _gestor(request).grafico,
+        tipo,
+        x,
+        y,
+        agregacion,
+        paso,
+        mensaje=MSG_CONSULTA_CANCELADA,
+    )

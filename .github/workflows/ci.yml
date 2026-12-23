@@ -43,7 +43,8 @@ jobs:
       - run: uv export --locked --no-hashes --no-emit-project -o "$RUNNER_TEMP/requirements-audit.txt"
       # pip-audit y todas sus dependencias se instalan con hashes verificados (entorno aparte).
       # Para actualizar: editar .github/auditoria/pip-audit.in y regenerar pip-audit.txt con
-      # `uv pip compile .github/auditoria/pip-audit.in --generate-hashes --universal --python-version 3.11 --no-header -o .github/auditoria/pip-audit.txt`
+      # `uv pip compile .github/auditoria/pip-audit.in --generate-hashes --universal --python-version 3.11 --no-header --exclude-newer <fecha de hace 7 días, AAAA-MM-DD> -o .github/auditoria/pip-audit.txt`
+      # (`--exclude-newer` respeta los 7 días de espera de las dependencias, como el cooldown de Dependabot).
       - run: uv venv "$RUNNER_TEMP/venv-audit" --python 3.11
       # Bloques `|`: el texto `:all: ` y un comando que empieza con comillas no son YAML válido en una línea.
       - run: |

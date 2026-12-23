@@ -22,7 +22,7 @@ import {
 import type { ExportadorGrafico } from '../lib/descarga.ts'
 import { construirOpciones, descripcionGrafico, etiquetaY, tituloGrafico } from '../lib/opcionesGrafico.ts'
 import { BotonesImagen } from './BotonesImagen.tsx'
-import { Cargando, MensajeError, Vacio } from './Estado.tsx'
+import { AvisoTardanza, Cargando, MensajeError, Vacio } from './Estado.tsx'
 
 const cargarLienzo = () => import('./LienzoEcharts.tsx')
 const LienzoEcharts = lazy(cargarLienzo)
@@ -182,7 +182,12 @@ export function GraficosVista({ info, paso }: { info: InfoArchivo; paso?: number
 
       {falta !== null && <Vacio>{falta}</Vacio>}
       {falta === null && carga.error && <MensajeError error={carga.error} alReintentar={carga.recargar} />}
-      {falta === null && !carga.error && carga.datos === null && <Cargando texto="Preparando el gráfico…" />}
+      {falta === null && !carga.error && carga.datos === null && (
+        <>
+          <Cargando texto="Preparando el gráfico…" />
+          <AvisoTardanza />
+        </>
+      )}
       {falta === null && carga.datos !== null && (
         <ResultadoGrafico
           grafico={carga.datos}
@@ -238,6 +243,7 @@ function ResultadoGrafico({
         {cargando && (
           <div className="figura-actualizando">
             <Cargando texto="Actualizando el gráfico…" />
+            <AvisoTardanza />
           </div>
         )}
         {comoTabla ? (

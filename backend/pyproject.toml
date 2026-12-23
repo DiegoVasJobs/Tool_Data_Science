@@ -19,7 +19,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest==9.2.0",
-    "httpx==0.29.0",
+    "httpx2==2.18.1",  # cliente de pruebas de Starlette (reemplaza a httpx, ya en desuso para eso)
     "ruff==0.17.8",
     "mypy==2.5.0",
     "numpy==2.4.6",

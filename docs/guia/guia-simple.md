@@ -221,7 +221,7 @@ Para cada archivo: qué hace y por qué existe, y sus funciones y variables impo
 - `ArchivoInvalido` (422): el archivo no se pudo leer o el paso no se pudo calcular.
 - `ConexionFallida` (502): la base de datos no respondió.
 - `Ocupado` (429): demasiadas operaciones iguales a la vez.
-- `Cancelada` (409): la persona cortó la operación, por ejemplo canceló o cerró una descarga.
+- `Cancelada` (409): la persona cortó la operación, por ejemplo canceló una descarga o cambió de vista mientras se cargaban filas, perfil o gráfico. El servidor corta entonces la consulta en curso en vez de terminarla.
 
 **`esquemas.py`**: el contrato de la API. Define con la librería **Pydantic** la forma exacta de cada pedido y cada respuesta. Todo el resto del programa lo importa, y de aquí salen los tipos del frontend.
 - Tipos de valores permitidos: `Formato` (los formatos de archivo), `TipoColumna` (entero, decimal, texto, fecha, booleano), `TipoGrafico`, `Agregacion`, `MotorBD`, `ModoCarga`, `Cifrado`, `OperadorFiltro`, `OperadorCalculo`, `FuncionAgregada`, `FormatoExportacion`.
@@ -447,6 +447,7 @@ Cada archivo define rutas. Una **ruta** es una dirección de la API con la funci
 
 - **`archivos.py`**: `listar` (`GET /api/archivos`), `tablas` (`GET /api/archivos/tablas`), `columnas` (`GET /api/archivos/columnas`).
 - **`dataset.py`**: `abrir` (`POST /api/dataset`), `abrir_bd` (`POST /api/dataset/bd`), `actual`, `filas`, `perfil` y `grafico`. Define `PASO`, el parámetro que elige de qué paso se piden los datos (de 0 a 50).
+- **`cancelable.py`**: `correr_cancelable` corre una función del servicio en un hilo y, si el navegador cancela el pedido, avisa al servicio para que corte la consulta de DuckDB. Lo usan `filas`, `perfil`, `grafico` y `exportar`.
 - **`conexiones.py`**: `listar`, `crear`, `probar`, `borrar` y `tablas`. Define `ID`, el identificador de conexión (de 1 a 64 caracteres).
 - **`pasos.py`**: `viaje`, `agregar`, `deshacer`, `quitar_todos` y `script`.
 - **`exportar.py`**: `exportar` responde con el archivo y, al terminar el envío, borra la carpeta temporal. `TIPOS_DE_ARCHIVO` documenta los tres tipos de contenido.
@@ -552,7 +553,7 @@ Son funciones puras, sin React, con sus propias pruebas.
 - `SERVIDOR_POR_DEFECTO` = `127.0.0.1`.
 
 **`anuncios.ts`**: los mensajes para lectores de pantalla. Guarda el texto de la región viva (una zona oculta de la página que el lector lee en voz alta cuando cambia) fuera de React, para que anunciar algo no obligue a redibujar toda la página.
-- `anunciar()`: escribe el mensaje después de esperar 400 ms (`RETARDO_ANUNCIO_MS`); si llegan varios seguidos, solo se lee el último.
+- `anunciar()`: escribe el mensaje después de esperar 400 ms (`RETARDO_ANUNCIO_MS`); si llegan varios seguidos, solo se lee el último. Un aviso de menor importancia (como «está tardando») se marca `siLibre` y no reemplaza un mensaje que todavía no se leyó.
 - `escribirAnuncio()`: escribe el mensaje de inmediato. Si es igual al anterior, vacía la zona y lo vuelve a escribir 100 ms después (`REPETICION_ANUNCIO_MS`), porque si el texto no cambia el lector no lo repite.
 - `suscribirAnuncios()` y `leerAnuncio()`: permiten que `RegionViva` se entere de cada mensaje nuevo.
 - `reiniciarAnuncios()`: borra lo pendiente y vacía la zona.
@@ -597,7 +598,7 @@ Son funciones puras, sin React, con sus propias pruebas.
 
 Un **componente** es una pieza de pantalla. Los datos que recibe se llaman **props**.
 
-- **`Estado.tsx`**: tres piezas de estado. `Cargando` muestra «Cargando…» con una rueda decorativa. `MensajeError` muestra el error y el botón «Intentar de nuevo» (no si es error 401, porque recargar no ayuda). `Vacio` muestra un texto cuando no hay datos.
+- **`Estado.tsx`**: tres piezas de estado. `Cargando` muestra «Cargando…» con una rueda decorativa. `MensajeError` muestra el error y el botón «Intentar de nuevo» (no si es error 401, porque recargar no ayuda). `Vacio` muestra un texto cuando no hay datos. `AvisoTardanza` aparece solo si una carga pasa de 1 segundo y explica que puede llevar unos segundos.
 - **`PanelArchivos.tsx`**: la lista de archivos del lateral. Cada archivo es un botón que muestra carpeta, formato y tamaño. `SelectorHoja` pide las hojas o tablas de un archivo y las ofrece antes de abrir. `FORMATO` traduce la extensión a un nombre legible.
 - **`PanelBasesDatos.tsx`**: la sección «Bases de datos»: lista de conexiones, botón «Nueva conexión», confirmación de borrado y aviso del resultado. Lleva el foco al lugar correcto después de cada acción.
 - **`FormularioConexion.tsx`**: formulario para crear una conexión. Guarda la contraseña solo en memoria mientras el formulario está abierto y la borra al guardar o cancelar. `validar()` revisa todos los campos, `probar()` y `guardar()` envían al servidor.
@@ -721,7 +722,7 @@ En orden, de lo más cercano al código a lo más lejano:
 9. **Revisores especializados** (cada PR): uno de código siempre; uno de seguridad si se tocan superficies sensibles; uno de accesibilidad y uno de rendimiento si se toca la interfaz.
 10. **Revisión visual.** Las capturas de las pruebas E2E en 360 px y 1280 px se miran a mano después de cada fase.
 
-Cantidades de pruebas en esta rama: backend, 1.173 recolectadas (1.062 pasan en Windows sin Docker; 111 se saltan: las 99 que necesitan las bases de datos de Docker y algunas que solo corren en otro sistema); frontend, 239 unitarias; E2E, 75 pruebas en 2 tamaños.
+Cantidades de pruebas en esta rama: backend, 1.195 recolectadas (1.084 pasan en Windows sin Docker; 111 se saltan: las 99 que necesitan las bases de datos de Docker y algunas que solo corren en otro sistema); frontend, 244 unitarias; E2E, 76 pruebas en 2 tamaños.
 
 Las pruebas de accesibilidad comprueban cosas como: que todo se pueda usar solo con el teclado, que el foco sea visible, que un lector de pantalla anuncie los cambios y que los colores tengan contraste suficiente.
 

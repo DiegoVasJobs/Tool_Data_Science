@@ -24,6 +24,17 @@ describe('anuncios', () => {
     expect(leerAnuncio()).toBe('dos')
   })
 
+  it('un anuncio «si está libre» no reemplaza a otro pendiente, y sí se dice si no hay ninguno (B-1)', () => {
+    anunciar('Se muestra la tabla')
+    act(() => vi.advanceTimersByTime(RETARDO_ANUNCIO_MS - 100))
+    anunciar('Está tardando…', { siLibre: true })
+    act(() => vi.advanceTimersByTime(RETARDO_ANUNCIO_MS * 2))
+    expect(leerAnuncio()).toBe('Se muestra la tabla')
+    anunciar('Está tardando…', { siLibre: true })
+    act(() => vi.advanceTimersByTime(RETARDO_ANUNCIO_MS))
+    expect(leerAnuncio()).toBe('Está tardando…')
+  })
+
   it('repetir el mismo texto vacía la región y lo vuelve a escribir', () => {
     escribirAnuncio('hola')
     expect(leerAnuncio()).toBe('hola')
