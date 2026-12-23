@@ -92,8 +92,8 @@ frontend/
     hooks/                 Hooks de React
     componentes/           Vistas
   tests/
-    unit/                  Vitest (16 archivos, 298 pruebas)
-    e2e/                   Playwright (13 archivos, 85 pruebas × 2 tamaños) + ayudas, global-setup y global-teardown
+    unit/                  Vitest (16 archivos, 307 pruebas)
+    e2e/                   Playwright (14 archivos, 97 pruebas × 2 tamaños) + ayudas, global-setup y global-teardown
     fixtures/              Datos ficticios para E2E (los genera scripts/generar_ejemplos.py)
   dist/, node_modules/, playwright-report/, test-results/   Generados e ignorados por git
 ```
@@ -200,7 +200,7 @@ Agregar un paso:
 1. «Agregar paso» muestra `FormularioPaso` con las columnas del **último** paso (`columnasUltimo`) y la frase «después del origen» o «después del paso N». Si ya está abierto, el botón lleva el foco a su encabezado.
 2. `FormularioPaso` guarda un `Borrador` (`lib/pasos.ts`) con los campos de todos los tipos. Al cambiar «Qué quiere hacer» se reinicia el borrador (`borradorInicial(columnas, tipo)`) y se anuncia «Campos para: <etiqueta>» sin mover el foco.
 3. Al enviar, `armarPaso(borrador, columnas)` valida y devuelve `{paso}` o `{error: {campo, mensaje}}`. Con error, el foco va al campo (el mensaje se lee por `aria-describedby`); si el campo no está en pantalla, se muestra como alerta aparte (`errorSinCampo`); si el foco ya estaba en ese campo, se anuncia el mensaje (enfocarlo de nuevo no diría nada).
-4. Sin error, `alGuardar(paso)` (= `ViajeVista.agregar` -> `App` -> `useViaje.agregar` -> `api.agregarPaso` = `POST /api/pasos`). El servidor responde el viaje completo. Si el servidor rechaza el paso (por ejemplo, una unión con una columna que no existe), la frase del servidor se muestra en el formulario, que sigue abierto. En la consulta SQL, un rechazo (400 o 422) se muestra junto al campo «Consulta» (`aria-invalid`), recibe el foco y conserva lo escrito.
+4. Sin error, `alGuardar(paso)` (= `ViajeVista.agregar` -> `App` -> `useViaje.agregar` -> `api.agregarPaso` = `POST /api/pasos`). El servidor responde el viaje completo. Si el servidor rechaza el paso (por ejemplo, una unión con una columna que no existe), la frase del servidor se muestra en el formulario, que sigue abierto. En la consulta SQL, un rechazo (400 o 422) se muestra junto al campo «Consulta» (`aria-invalid`), recibe el foco y conserva lo escrito. Al enviar cualquier paso se anuncia «Agregando el paso…». «Cancelar» mientras se guarda muestra y anuncia «Cancelando el paso…», aborta el `POST /api/pasos`, vuelve a pedir el viaje y anuncia «Se canceló: no se agregó el paso.» o, si alcanzó a terminar, «El paso N ya se había agregado.»; el foco queda en «Agregar paso». Abrir otro archivo a mitad también aborta.
 5. Antes de llamar, `ViajeVista` deja un `pendiente = {foco: 'ultimo', anuncio: 'agregado'}` (un `useRef`). Cuando llega el viaje nuevo cambia `total` y un efecto ejecuta el pendiente: mueve el foco al botón del último paso de la lista y anuncia «Paso N agregado: <descripción>. M filas.». Si falla, el pendiente se borra.
 6. Deshacer (`DELETE /api/pasos/ultimo`): foco en el mismo botón mientras queden pasos y en el origen si no queda ninguno; anuncia «Se quitó el paso N+1. Se muestra el paso N: …» o «… Se muestra el origen.».
 7. Quitar todos (`DELETE /api/pasos`): pide confirmación (`role="group"`, foco en «Cancelar», Escape cancela y devuelve el foco a «Quitar todos los pasos»); anuncia «Se quitaron todos los pasos. Se muestra el origen.».
@@ -390,7 +390,8 @@ Los pasos del archivo abierto. `numero` es el de la apertura (`Abierto.numero`).
 - `vigente` (`useRef`) guarda el `numero` actual. `ejecutar(accion)`: si la respuesta llega cuando `vigente.current !== numero` (se abrió otro archivo mientras tanto, lección S-5 de la auditoría), no la usa y pide el viaje de la apertura actual (`carga.recargar()`).
 - `ejecutar` devuelve `ErrorApi | null` (no lanza): el llamador decide dónde mostrar el error.
 - `alCambiar` se llama justo después de `setReciente`, en el mismo lote de estado: un solo render.
-- Devuelve `{viaje, error, cargando, recargar, ocupado, agregar, deshacer, quitarTodos}`.
+- `agregar` se puede cortar: `cancelarAgregar()` aborta el `POST` (devuelve si había alguno) y al cambiar `numero` se aborta solo. Tras cortar pide el viaje y devuelve `Cancelado` (`{cancelado, agregado, total, error}`); `alCambiar` solo se llama si cambió la cantidad de pasos.
+- Devuelve `{viaje, error, cargando, recargar, ocupado, agregar, cancelarAgregar, deshacer, quitarTodos}`.
 
 **`useDescarga.ts`** — `useDescarga(): Descarga`
 
@@ -558,6 +559,8 @@ Una prueba (`opcionesGrafico.test.ts`, «paleta y index.css») comprueba que las
 | `armarPaso(b, columnas)` | `{paso}` con el cuerpo que espera el servidor, o `{error}` con una frase. Reglas: «contiene» siempre compara texto aunque la columna sea numérica; rellenar vacíos acepta número si todas las columnas elegidas son numéricas y Sí/No si todas son booleanas, si no texto; renombrar rechaza un nombre existente; columna calculada rechaza nombre repetido y división entre cero; agrupar permite cero columnas de grupo (resume toda la tabla) pero exige al menos un cálculo y columna en todos menos en el conteo; unir exige archivo, columna propia y columna del otro archivo, y envía `tabla` solo si hay |
 | `citar(nombre)` | Nombre de columna como se escribe en SQL: entre comillas dobles (duplicando las internas) si no es un identificador simple o es una palabra reservada de DuckDB |
 | `ejemploSQL(columnas)` | Cuenta filas por la primera columna de texto; sin columnas de texto, las primeras 100 filas |
+| `nombresCortos(pasos)` | Los mismos nombres sin explicación, para la ayuda corta |
+| `MAX_CONSULTA` | 10 000 caracteres |
 | `nombresConsulta(pasos)` | Frase con los nombres que puede leer una consulta (`anterior`, `origen`, `paso_1`…) |
 | internas | `tipoDe`, `tiposObjetivo`, `valorRelleno`, `RESERVADAS` |
 
@@ -599,7 +602,7 @@ Una prueba (`opcionesGrafico.test.ts`, «paleta y index.css») comprueba que las
 
 **`ViajeVista.tsx`** — 2.7. Constante `cargarDiagrama` (precarga). Props: ver `PropsViaje`. Estado: `formulario`, `confirmando`, `errorAccion`; referencias de botones y `pendiente` (`{foco: 'ultimo' | 'origen' | null, anuncio: 'agregado' | 'quitado' | 'todos'}`). `useDescarga` propio para el script. Funciones: `agregar`, `deshacer`, `quitarTodos`, `descargarScript`, `cancelarConfirmacion`, `elegir(indice)` (ignora el paso ya elegido, lo elige y anuncia «Se muestra el paso N: …» u «Origen»). El efecto con `[total]` ejecuta el `pendiente` y lleva un `eslint-disable` de `exhaustive-deps` justificado: solo cambia `total` cuando llega el viaje actualizado y `pasos`/`anunciar` son los de ese mismo render. Subcomponentes `ItemPaso` y `DetallePaso` (en un paso SQL muestra la consulta completa en un `<pre>` enfocable, `role="region"`, «Consulta SQL del paso N»). Si los pasos no se pueden cargar muestra el error con «Intentar de nuevo» y las demás pestañas siguen funcionando.
 
-**`FormularioPaso.tsx`** — formulario de un paso. Props: `columnas`, `posicion`, `alGuardar(paso) => Promise<ErrorApi | null>`, `alCancelar`. Estado: `b` (`Borrador`), `error` (`ErrorFormulario`), `errorApi`, `guardando`, `errorSinCampo`. Al montarse enfoca el encabezado. `Campo({id, etiqueta, ayuda?, error?, opcional?, children})` dibuja etiqueta, control, ayuda y error, y marca `aria-required` en el control salvo que sea opcional. `marca(campo)` y `mensaje(campo)` asocian el error al campo (`aria-invalid`, `aria-describedby`). `CamposUnir` (2.7) usa tres `useCarga` encadenados y varios efectos: elige por defecto la primera hoja o tabla, anuncia «Columnas del otro archivo listas: N.» y elige por defecto la columna del otro archivo que se llama igual a la elegida. Los campos por tipo: filtrar (columna, condición, valor con ayuda según el tipo), cambiar tipo (columna y nuevo tipo; avisa que los valores que no se puedan convertir quedan vacíos), limpiar vacíos (casillas de columnas, acción y valor de relleno), renombrar, columna calculada (nombre, primera columna, operación, «Con» columna o número) y agrupar (casillas «Agrupar por», cálculos con «Agregar otro cálculo» y «Quitar cálculo N»). Consulta SQL (`CamposSQL`): `<textarea>` monoespaciado de 6 líneas, hasta 10.000 caracteres, sin corrector; Ctrl+Enter envía; la ayuda está asociada al campo; `<details>` «Columnas y ejemplo» con las columnas de `anterior`, un ejemplo y «Usar este ejemplo» (`aria-disabled` si el campo no está vacío). Recibe además `pasosPrevios`.
+**`FormularioPaso.tsx`** — formulario de un paso. Props: `columnas`, `posicion`, `alGuardar(paso) => Promise<ErrorApi | null>`, `alCancelar`. Estado: `b` (`Borrador`), `error` (`ErrorFormulario`), `errorApi`, `guardando`, `errorSinCampo`. Al montarse enfoca el encabezado. `Campo({id, etiqueta, ayuda?, error?, opcional?, children})` dibuja etiqueta, control, ayuda y error, y marca `aria-required` en el control salvo que sea opcional. `marca(campo)` y `mensaje(campo)` asocian el error al campo (`aria-invalid`, `aria-describedby`). `CamposUnir` (2.7) usa tres `useCarga` encadenados y varios efectos: elige por defecto la primera hoja o tabla, anuncia «Columnas del otro archivo listas: N.» y elige por defecto la columna del otro archivo que se llama igual a la elegida. Los campos por tipo: filtrar (columna, condición, valor con ayuda según el tipo), cambiar tipo (columna y nuevo tipo; avisa que los valores que no se puedan convertir quedan vacíos), limpiar vacíos (casillas de columnas, acción y valor de relleno), renombrar, columna calculada (nombre, primera columna, operación, «Con» columna o número) y agrupar (casillas «Agrupar por», cálculos con «Agregar otro cálculo» y «Quitar cálculo N»). Consulta SQL (`CamposSQL`): `<textarea>` monoespaciado de 6 líneas, sin corrector y sin `maxlength` (más de 10.000 caracteres es un error del campo, no un recorte); Ctrl+Enter envía; la ayuda corta está asociada al campo y el error va antes que ella; la lista de columnas es enfocable solo si se desplaza; `<details>` «Ayuda, columnas y ejemplo» con las columnas de `anterior`, un ejemplo y «Usar este ejemplo» (`aria-disabled` si el campo no está vacío). Recibe además `pasosPrevios`.
 
 **`SankeyFilas.tsx`** — 2.7. Estado `comoTabla`; `useMemo` de las opciones; `flujo = filasFlujo(viaje)`; la tabla alternativa usa `<th scope="row">` para el paso (B-6).
 
@@ -675,8 +678,8 @@ Definidas en `:root` (claro) y redefinidas dentro de `@media (prefers-color-sche
 
 | Tipo | Comando | Resultado |
 |---|---|---|
-| Unitarias y de componentes | `npm test` (en `frontend/`) | 16 archivos, **298 pruebas** pasan |
-| E2E | `npm run e2e` | **85 pruebas** en 13 archivos, cada una en 2 proyectos (celular 360 × 740 y escritorio 1280 × 800) = 170 ejecuciones. Las 6 pruebas de `bases-datos.spec.ts` se saltan si no hay PostgreSQL de pruebas (en el CI nunca se saltan) |
+| Unitarias y de componentes | `npm test` (en `frontend/`) | 16 archivos, **307 pruebas** pasan |
+| E2E | `npm run e2e` | **97 pruebas** en 14 archivos, cada una en 2 proyectos (celular 360 × 740 y escritorio 1280 × 800) = 194 ejecuciones. Las 6 pruebas de `bases-datos.spec.ts` se saltan si no hay PostgreSQL de pruebas (en el CI nunca se saltan) |
 
 
 ### Pruebas unitarias (`tests/unit/`)

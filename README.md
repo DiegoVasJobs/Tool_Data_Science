@@ -13,7 +13,8 @@ Herramienta local de análisis de datos para abrir un archivo o una tabla de una
 - [Abrir archivos](#formatos-de-archivo): CSV, TSV, JSON, Excel, Parquet, Feather, SQLite y DuckDB, por ruta desde carpetas permitidas.
 - [Conectarse a bases en servidores](#bases-de-datos): PostgreSQL, MySQL o MariaDB y SQL Server, en solo lectura y con la contraseña en el almacén de credenciales de Windows.
 - [Ver la tabla, el perfil y los gráficos](#tabla-perfil-y-gráficos): tabla paginada y ordenable en el servidor, perfil por columna, barras, líneas, dispersión e histograma.
-- [Seguir el viaje de los datos](#el-viaje-de-los-datos): siete tipos de paso, diagrama del recorrido y gráfico de flujo (Sankey) de las filas que pasan por cada paso.
+- [Seguir el viaje de los datos](#el-viaje-de-los-datos): siete tipos de paso con formulario, diagrama del recorrido y gráfico de flujo (Sankey) de las filas que pasan por cada paso.
+- [Escribir consultas SQL](#consultas-sql): un `SELECT` como un paso más, que lee el paso anterior, cualquier paso previo o los datos de origen.
 - [Guardar y reabrir sesiones](#sesiones-guardadas): lo abierto y sus pasos quedan en una lista para retomarlos después; se pueden exportar e importar como archivo.
 - [Exportar](#exportar): los datos de cualquier paso (CSV, Parquet o Excel), los gráficos (PNG o SVG) y el viaje como un script de Python que lo repite sin la herramienta.
 
@@ -56,7 +57,7 @@ Una columna que solo tiene nulos se muestra como texto.
 
 ### Tabla, perfil y gráficos
 
-- **Tabla:** páginas de 100 filas (25 si el archivo tiene más de 100 columnas) y orden por columna, calculados en el servidor (los nulos van al final).
+- **Tabla:** páginas de 100 filas (25 si el archivo tiene más de 100 columnas) y orden por columna, calculados en el servidor (los nulos van al final). Los textos de más de 10.000 caracteres se muestran recortados; las descargas los llevan completos.
 - **Perfil de columnas:** tipo, nulos, valores únicos, mínimo, máximo, media, histograma de 30 tramos (columnas numéricas) y los 10 valores más frecuentes (texto y booleanos). Se calcula aparte: la tabla y los gráficos se pueden usar mientras el perfil carga. **Con más de 1.000.000 de filas** los valores únicos son una estimación (`approx_count_distinct`) y los 10 más frecuentes de las columnas de texto se eligen con un método aproximado (los conteos de esos 10 son exactos); la interfaz lo indica en cada tarjeta. Los demás valores del perfil siguen siendo exactos.
 - **Gráficos:** barras, líneas, dispersión e histograma, con ECharts. Los datos llegan ya agregados; si hay recorte o muestra (por ejemplo, 10 mil puntos en dispersión), la interfaz lo indica.
 - **Viaje de los datos (pestaña «Viaje»):** cada transformación es un paso. Ver [El viaje de los datos](#el-viaje-de-los-datos).
@@ -142,7 +143,21 @@ En la pestaña «Viaje» hay:
 
 **Elegir qué paso se ve:** el paso elegido en la pestaña «Viaje» es el que muestran **Tabla**, **Perfil** y **Gráficos**, y encima de las pestañas dice «Mostrando: Paso N de M: …». Al agregar, deshacer o quitar pasos se vuelve a mostrar el último. Elegir «Origen» muestra el archivo tal como se abrió.
 
-**Seguridad de los pasos:** no hay SQL escrito por la persona usuaria; cada paso es un formulario con campos cerrados. Las columnas se validan contra las del paso anterior y se citan como identificadores. Como una vista de DuckDB no acepta parámetros, los valores se escriben como literales con una sola función (`literal()`, en `backend/app/dominio/sql.py`) que tiene pruebas de inyección. Además, la conexión sigue bloqueada: aunque una inyección pasara, no puede leer ni escribir archivos. Ver [ADR 0005](docs/decisiones/0005-pasos-como-vistas.md).
+**Seguridad de los pasos:** salvo la [consulta SQL](#consultas-sql), que tiene su propia validación, cada paso es un formulario con campos cerrados. Las columnas se validan contra las del paso anterior y se citan como identificadores. Como una vista de DuckDB no acepta parámetros, los valores se escriben como literales con una sola función (`literal()`, en `backend/app/dominio/sql.py`) que tiene pruebas de inyección. Además, la conexión sigue bloqueada: aunque una inyección pasara, no puede leer ni escribir archivos. Ver [ADR 0005](docs/decisiones/0005-pasos-como-vistas.md).
+
+### Consultas SQL
+
+![Viaje en escritorio con un filtro y una consulta SQL que agrupa por región y calcula el puesto con una ventana: diagrama, lista de pasos y detalle con la consulta completa, filas antes y después y columnas](docs/capturas/escritorio-consulta-sql.png)
+
+El tipo de paso **Consulta SQL** acepta un `SELECT` escrito a mano (hasta 10.000 caracteres), con el SQL de DuckDB: ventanas, `WITH`, uniones entre etapas del viaje, condiciones combinadas.
+
+- **Qué puede leer:** `anterior` (el paso anterior), `origen` (los datos abiertos) y `paso_1`, `paso_2`… (los pasos previos). El formulario muestra las columnas disponibles y un ejemplo.
+- **El resultado se guarda como una tabla:** el `ORDER BY` se conserva al pasar de página y la consulta corre una sola vez. Si tarda, se puede cancelar.
+- **Se valida antes de ejecutar.** La consulta puede venir de una sesión importada, así que no se confía en ella: se revisa su árbol y solo se aceptan una sentencia de lectura, las tablas del viaje y las funciones de una lista revisada. No puede leer archivos, la red ni la configuración.
+- **Se analiza y se ejecuta en un proceso aparte**, que recibe solo las columnas que la consulta usa, con tope de memoria puesto por el sistema operativo y tiempo máximo (`TDS_SEGUNDOS_PASO`). Si se pasa, se termina ese proceso y la herramienta sigue funcionando.
+- **Los errores** dicen en una frase qué falló («No existe la columna «x»…»), junto al campo.
+
+Ver [ADR 0007](docs/decisiones/0007-consultas-sql.md).
 
 ### Sesiones guardadas
 
@@ -165,7 +180,7 @@ En la pestaña «Viaje» hay:
 - **CSV y hojas de cálculo:** un texto (o un nombre de columna) que empieza con `=`, `+`, `-`, `@`, tabulación o retorno de carro se exporta con un apóstrofo delante (`'=...`), para que Excel u otra hoja de cálculo no lo ejecute como fórmula si los datos vienen de otra persona. Los números no cambian; Parquet y Excel guardan el texto tal cual (Excel lo marca como texto).
 - **Excel** admite hasta 1.048.575 filas por hoja; con más filas la herramienta lo dice y propone CSV, Parquet o un filtro. Necesita la extensión `excel` de DuckDB (`uv run python -m app.preparar`).
 - **Tiempos y memoria medidos** (una máquina de desarrollo, datos ficticios de 8 columnas): con 1 millón de filas, CSV tarda unos 0,4 s, Parquet 0,2 s y Excel entre 6 y 20 s, porque el escritor de Excel de DuckDB es lento. Con más de 200.000 filas la interfaz avisa que Excel puede tardar. Mientras se prepara, la descarga se puede cancelar: el servidor detecta que el navegador cortó, interrumpe la escritura y libera el lugar de la exportación. Con 10 millones de filas, CSV tarda unos 4 s y Parquet 2 s, y el proceso usa entre 1,1 y 1,4 GB más de memoria mientras escribe (la conexión que escribe usa hasta la mitad de `TDS_MEMORIA_DUCKDB`). Conviene tener ese espacio libre o bajar `TDS_MEMORIA_DUCKDB`.
-- **Límite de la conexión que escribe:** no puede leer ni escribir fuera de la carpeta temporal de esa exportación y no puede cambiar su configuración. El texto del `COPY` lo arma el servidor; la persona usuaria no escribe SQL. La conexión principal sigue bloqueada. Tiempo máximo: `TDS_SEGUNDOS_EXPORTAR`.
+- **Límite de la conexión que escribe:** no puede leer ni escribir fuera de la carpeta temporal de esa exportación y no puede cambiar su configuración. El texto del `COPY` lo arma el servidor. La conexión principal sigue bloqueada. Tiempo máximo: `TDS_SEGUNDOS_EXPORTAR`.
 - **El script de Python** usa `duckdb` y crea las mismas vistas, con el mismo SQL que genera la herramienta (no hay una segunda copia de esa lógica). Una prueba ejecuta el script generado y compara su resultado con el de la herramienta. Rutas y nombres van como literales de Python o parámetros, no dentro del SQL.
   - Un archivo se abre por una ruta relativa a la carpeta de datos (por ejemplo `datos/ventas.csv`), sin la ruta completa del equipo ni el nombre de usuario: el script se ejecuta desde la carpeta que contiene la carpeta de datos, o se cambia la constante del comienzo. Para Excel y SQLite, el script instala la extensión `excel` o `sqlite` de DuckDB con `INSTALL` (usa internet una vez).
   - Una tabla de una base en un servidor se lee con SQLAlchemy desde la URL de la variable de entorno `TDS_URL_BD`. **El script no contiene la contraseña ni la URL**; quien lo ejecute debe definir esa variable.
@@ -237,8 +252,9 @@ El navegador solo habla con el servidor local. Los conectores copian los datos a
 - [ADR 0002: DuckDB con tabla de trabajo](docs/decisiones/0002-motor-de-datos.md): pandas queda fuera porque supera el tope de memoria con archivos grandes (ver el spike).
 - [ADR 0003: abrir archivos por ruta](docs/decisiones/0003-abrir-archivos.md): sin subida: abrir 1 GB por ruta tardó 0,4 s frente a 2,5 a 19 s subiéndolo, y la subida multipart deja una copia de los datos en `%TEMP%`; protección contra páginas web abiertas en el mismo navegador.
 - [ADR 0004: bases de datos en servidores](docs/decisiones/0004-bases-de-datos.md): SQLAlchemy con un driver por motor, copia por lotes a DuckDB (no se carga la tabla entera en memoria), solo lectura por motor y contraseña en el almacén de Windows (nunca en archivos).
-- [ADR 0005: pasos como vistas encadenadas](docs/decisiones/0005-pasos-como-vistas.md) (aceptada): cada transformación es una vista de DuckDB sobre la anterior: no copia datos, deshacer es borrar una vista y no hay SQL libre.
+- [ADR 0005: pasos como vistas encadenadas](docs/decisiones/0005-pasos-como-vistas.md) (aceptada): cada transformación es una vista de DuckDB sobre la anterior: no copia datos, deshacer es borrar una vista.
 - [ADR 0006: sesiones guardadas como recetas](docs/decisiones/0006-sesiones-guardadas.md): se guarda qué se abrió y qué pasos se aplicaron, no los datos; reabrir usa los mismos caminos y validaciones que la interfaz.
+- [ADR 0007: consultas SQL escritas a mano](docs/decisiones/0007-consultas-sql.md): el árbol de la consulta se valida con listas de lo permitido y se ejecuta en un proceso aparte que se puede terminar, porque `memory_limit` y la interrupción de DuckDB no contienen todas las consultas.
 - [Spike 01](spikes/01-motor-datos/README.md): se compararon pandas, pandas con pyarrow, Polars (lazy y en memoria) y DuckDB (vista y tabla) con 100 mil, 1 millón y 10 millones de filas y un tope de 2.000 MB. **Solo DuckDB con tabla de trabajo cumplió todos los criterios**: con 10 millones de filas en CSV calcula el perfil completo en 3,05 s (mediana de 3 repeticiones), mientras que pandas, con o sin pyarrow, superó el tope en las 12 repeticiones.
 
 ## Seguridad
@@ -255,8 +271,9 @@ Un servidor local sigue siendo un blanco: cualquier página abierta en el mismo 
 | Inyección SQL por nombre de columna | El nombre se valida contra las columnas de la tabla y se cita como identificador | `test_dataset.py`, `test_excel.py` |
 | Agotar memoria o disco con un archivo grande | `memory_limit` y `max_temp_directory_size` de DuckDB; tope de tamaño descomprimido para Excel (se cuentan los bytes realmente descomprimidos, no solo el tamaño declarado); perfil aproximado con más de 1.000.000 de filas; carpeta temporal vaciada al iniciar y al cerrar | `test_motor.py`, `test_excel.py`, `test_perfil.py` |
 | Un archivo SQLite o DuckDB con vistas, macros o escritura que toquen otros archivos | Se adjunta en solo lectura a una conexión aparte y desechable, con `enable_external_access = false` antes de leer datos; solo se listan y abren las tablas base (nunca vistas ni macros) y los nombres de tabla salen de esa lista; a la conexión de trabajo solo llegan las filas, nunca se adjunta el archivo | `test_base_archivo.py` |
-| Inyección SQL en los pasos del viaje (valores y nombres) | Sin SQL libre: pasos como modelos cerrados; columnas validadas contra el paso anterior; valores solo con `literal()` (texto con comillas duplicadas, números finitos, fechas ISO, sin NaN ni infinito); conexión bloqueada | `test_pasos_dominio.py`, `test_pasos.py`, `test_api_pasos.py` |
-| Escribir en una base de datos o ejecutar SQL libre | No hay SQL libre: solo el `SELECT` que arma la herramienta, con esquema y tabla tomados de la lista de la base. Conexión de solo lectura por motor (PostgreSQL y MySQL/MariaDB por sesión; SQL Server con `ROLLBACK` y usuario `db_datareader` recomendado) | `test_bd.py`, `test_api_conexiones.py`, `tests/integracion_bd/` |
+| Inyección SQL en los pasos del viaje (valores y nombres) | Pasos como modelos cerrados; columnas validadas contra el paso anterior; valores solo con `literal()` (texto con comillas duplicadas, números finitos, fechas ISO, sin NaN ni infinito); conexión bloqueada | `test_pasos_dominio.py`, `test_pasos.py`, `test_api_pasos.py` |
+| Consulta SQL escrita a mano (o traída por una sesión importada) que lee archivos o la configuración, agota la memoria o no termina | Validación del árbol con listas de lo permitido (tablas, funciones y tipos de nodo); se ejecuta el mismo texto que se validó; proceso aparte con tope de memoria del sistema y tiempo máximo, sin acceso a archivos externos y con la configuración bloqueada; errores sin el texto de DuckDB | `test_sql_libre.py`, `test_paso_sql.py`, `test_aislado.py` |
+| Escribir en una base de datos o ejecutar SQL ajeno en ella | A la base solo llega el `SELECT` que arma la herramienta, con esquema y tabla tomados de la lista de la base. Conexión de solo lectura por motor (PostgreSQL y MySQL/MariaDB por sesión; SQL Server con `ROLLBACK` y usuario `db_datareader` recomendado) | `test_bd.py`, `test_api_conexiones.py`, `tests/integracion_bd/` |
 | Contraseña de una base filtrada | Solo en el almacén de credenciales de Windows; la API devuelve `tiene_contrasena`, nunca la contraseña; los errores del driver se reemplazan por una frase fija | `test_conexiones.py`, `test_bd.py`, `test_api_conexiones.py` |
 | Exportar escribiendo en otras rutas o ejecutando SQL ajeno | La conexión principal sigue bloqueada: los datos del paso pasan a una conexión aparte que solo accede a la carpeta temporal de esa exportación (`allowed_directories`), con la configuración bloqueada. El `COPY` lo arma el servidor con constantes; el nombre del archivo de descarga se sanea. El archivo temporal se borra al enviarlo y la carpeta se vacía al iniciar | `test_exportar.py` |
 | Contraseñas o rutas en el script de Python exportado | El script no contiene contraseñas ni la URL de la base (la lee de la variable `TDS_URL_BD`); todo texto que viene de los datos o de la persona usuaria se escribe como literal de Python (`repr`), con la ruta como parámetro y no dentro del SQL | `test_script.py` |
@@ -273,10 +290,10 @@ Un servidor local sigue siendo un blanco: cualquier página abierta en el mismo 
 ## Calidad
 
 - **Pruebas:**
-  - Backend (pytest, `backend/tests/`): 1293 recolectadas. 1182 corren sin Docker en Windows y 111 se saltan: las del marcador `bd` (99 recolectadas) necesitan Docker y otras se saltan por diseño, por ejemplo IPv6 en SQL Server.
+  - Backend (pytest, `backend/tests/`): 1672 recolectadas. 1561 corren sin Docker en Windows y 111 se saltan: las del marcador `bd` (99 recolectadas) necesitan Docker y otras se saltan por diseño, por ejemplo IPv6 en SQL Server.
   - Integración con bases de datos: PostgreSQL, MariaDB y SQL Server en contenedores con datos ficticios (`uv run python ../scripts/bd_pruebas.py pruebas` desde `backend/`).
-  - Frontend (Vitest, `frontend/tests/unit/`): 278.
-  - E2E (Playwright, `frontend/tests/e2e/`): 170, que son 85 en celular de 360 px y 85 en escritorio de 1280 px. Las 12 de bases de datos (6 por tamaño) necesitan PostgreSQL en Docker: `uv run python ../scripts/bd_pruebas.py e2e` desde `backend/`. Cada prueba exige 0 errores de consola, 0 violaciones de CSP y 0 peticiones a otros sitios; también se miden el salto de diseño (CLS menor de 0,02 en la carga) y la estabilidad del gráfico al actualizarse y al cambiar de tipo. El CI también controla el peso de la página (`npm run presupuesto`: la entrada no puede pasar 150 KB en gzip).
+  - Frontend (Vitest, `frontend/tests/unit/`): 307.
+  - E2E (Playwright, `frontend/tests/e2e/`): 194, que son 97 en celular de 360 px y 97 en escritorio de 1280 px. Las 12 de bases de datos (6 por tamaño) necesitan PostgreSQL en Docker: `uv run python ../scripts/bd_pruebas.py e2e` desde `backend/`. Cada prueba exige 0 errores de consola, 0 violaciones de CSP y 0 peticiones a otros sitios; también se miden el salto de diseño (CLS menor de 0,02 en la carga) y la estabilidad del gráfico al actualizarse y al cambiar de tipo. El CI también controla el peso de la página (`npm run presupuesto`: la entrada no puede pasar 150 KB en gzip).
   - Los datos de todas las pruebas son ficticios.
 - **Verificaciones estáticas:** ruff (lint y formato) y mypy en el backend; ESLint y `tsc` en el frontend.
 - **CI** (GitHub Actions, `.github/workflows/ci.yml`), 5 jobs: `backend` (instalación con `uv sync --locked`, lint, formato, tipos, pytest y `pip-audit`, instalado con hashes desde `.github/auditoria/pip-audit.txt`), `frontend` (lint, tipos, pruebas, build y `npm audit --audit-level=high`), `bases-datos` (pruebas `bd` con PostgreSQL, MariaDB y SQL Server en contenedores de Docker), `e2e` (Playwright con Chromium) y `secretos` (gitleaks sobre todo el historial). Las acciones están fijadas por SHA de commit y el binario de gitleaks se descarga y verifica con su SHA256.
@@ -315,10 +332,10 @@ Versión 1.0.0 publicada en `main` el 2026-12-23.
 | v1.0.0 | PR #8 de `dev` a `main` y etiqueta `v1.0.0` | Publicada |
 | Mejoras | Cortar en el servidor las consultas canceladas; aviso cuando un cálculo tarda; `httpx2` en las pruebas | Unidas en `dev` |
 | 6 | Sesiones guardadas: guardar, reabrir, renombrar, exportar e importar | Unida en `dev` |
-| 7 | Consultas SQL escritas a mano como un paso del viaje | Planificada |
+| 7 | Consultas SQL escritas a mano como un paso del viaje (ADR 0007) | Unida en `dev` |
 | 8 | Uso desde el celular con Tailscale y dispositivos emparejados; subir archivos | Planificada |
 
-Límites conocidos: un solo archivo abierto a la vez; Windows como sistema de uso (el almacén de credenciales es el de Windows); una persona por equipo (ver [Seguridad](#seguridad)). Ideas que no están hechas: ventana propia, guardar y reabrir sesiones y consultas SQL escritas a mano. El plan y el registro de trabajo son archivos locales; el repositorio versiona los README, los ADR y la [guía del proyecto](docs/guia/README.md) (técnica y en lenguaje simple).
+Límites conocidos: un solo archivo abierto a la vez; Windows como sistema de uso (el almacén de credenciales es el de Windows); una persona por equipo (ver [Seguridad](#seguridad)). Idea que no está hecha: ventana propia. El plan y el registro de trabajo son archivos locales; el repositorio versiona los README, los ADR y la [guía del proyecto](docs/guia/README.md) (técnica y en lenguaje simple).
 
 ## Créditos y licencias
 

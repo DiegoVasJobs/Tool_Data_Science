@@ -264,6 +264,7 @@ Para cada archivo: qué hace y por qué existe, y sus funciones y variables impo
 - `_fraccion_de_memoria()`: reduce el límite de memoria a una fracción, para conexiones auxiliares.
 - `tipo_contrato()`: traduce el tipo de DuckDB (por ejemplo `BIGINT`) al tipo simple de la API (por ejemplo `entero`).
 - `normalizar()`: convierte el valor de una celda a algo que JSON pueda llevar: fechas como texto `AAAA-MM-DD`, números infinitos o NaN como vacío.
+- `para_mostrar()`: lo mismo, y además recorta los textos de más de 10.000 caracteres para no mandar páginas enormes al navegador. El dato guardado no cambia.
 - `_UNIDADES_BYTES`: tabla de unidades (B, KiB, MiB, GiB, TiB) para interpretar el límite de memoria.
 
 **`corte.py`**: permite cortar un trabajo largo desde otro hilo (un hilo es una línea de ejecución que corre en paralelo a otras).
@@ -271,7 +272,8 @@ Para cada archivo: qué hace y por qué existe, y sus funciones y variables impo
 - `CorteSolicitado`: el error que avisa «hay que terminar este trabajo».
 
 **`aislado.py`** y **`proceso_sql.py`**: ejecutan una consulta SQL escrita a mano en un programa aparte.
-- El programa principal le pasa copias de las tablas que la consulta lee y recibe el resultado.
+- Ese programa lee primero el texto de la consulta y le devuelve su estructura al programa principal, que decide si está permitida.
+- Si lo está, el programa principal le pasa copias de las tablas que la consulta lee (solo las columnas que usa) y recibe el resultado.
 - Ese programa aparte tiene un máximo de memoria puesto por el sistema operativo. Si la consulta pide más o tarda demasiado, se cierra ese programa y la herramienta sigue funcionando.
 
 ### 4.4 Backend: reglas puras (`backend/app/dominio/`)
@@ -739,7 +741,7 @@ En orden, de lo más cercano al código a lo más lejano:
 9. **Revisores especializados** (cada PR): uno de código siempre; uno de seguridad si se tocan superficies sensibles; uno de accesibilidad y uno de rendimiento si se toca la interfaz.
 10. **Revisión visual.** Las capturas de las pruebas E2E en 360 px y 1280 px se miran a mano después de cada fase.
 
-Cantidades de pruebas en esta rama: backend, 1.293 recolectadas (1.182 pasan en Windows sin Docker; 111 se saltan: las 99 que necesitan las bases de datos de Docker y algunas que solo corren en otro sistema); frontend, 298 unitarias; E2E, 85 pruebas en 2 tamaños.
+Cantidades de pruebas en esta rama: backend, 1.672 recolectadas (1.561 pasan en Windows sin Docker; 111 se saltan: las 99 que necesitan las bases de datos de Docker y algunas que solo corren en otro sistema); frontend, 307 unitarias; E2E, 97 pruebas en 2 tamaños.
 
 Las pruebas de accesibilidad comprueban cosas como: que todo se pueda usar solo con el teclado, que el foco sea visible, que un lector de pantalla anuncie los cambios y que los colores tengan contraste suficiente.
 

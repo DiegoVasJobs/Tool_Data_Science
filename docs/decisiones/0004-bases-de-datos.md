@@ -1,7 +1,7 @@
 # ADR 0004 — Conexión a bases de datos en servidores
 
 - Fecha: 2026-12-22
-- Estado: aceptada (2026-12-23, con el PR de la Fase 3b)
+- Estado: aceptada (2026-12-23, con el PR de la Fase 3b). Sigue vigente: el SQL escrito a mano del [ADR 0007](0007-consultas-sql.md) lee solo los datos ya copiados, nunca la base
 
 ## Contexto
 
