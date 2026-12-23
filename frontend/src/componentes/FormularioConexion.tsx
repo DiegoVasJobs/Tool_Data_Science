@@ -235,7 +235,9 @@ export function FormularioConexion({ alGuardar, alCancelar, refTitulo }: Props) 
         <select
           id={`${id}-cifrado`}
           aria-describedby={`${id}-cifrado-ayuda`}
-          value={cifradoEfectivo} onChange={(e) => setCifrado(e.target.value as Cifrado)}>
+          value={cifradoEfectivo}
+          onChange={(e) => setCifrado(e.target.value as Cifrado)}
+        >
           {opcionesCifrado(motor, servidor).map((o) => (
             <option key={o.valor} value={o.valor}>
               {o.texto}
@@ -278,23 +280,23 @@ export function FormularioConexion({ alGuardar, alCancelar, refTitulo }: Props) 
       </div>
       {/* Región permanente: el resultado correcto se anuncia al cambiar su texto; el error tiene su propio role="alert". */}
       <div ref={zonaResultado}>
-      <div role="status">
-        {ocupado === 'probando' && <Cargando texto="Probando la conexión…" />}
-        {ocupado === 'guardando' && <Cargando texto="Guardando…" />}
-        {resultado?.tipo === 'ok' && <p className="resultado-ok">{resultado.texto}</p>}
-        {resultado?.tipo === 'ok' && resultado.aviso !== null && (
-          <p className="resultado-aviso">
-            <strong>Advertencia:</strong> {resultado.aviso}
-          </p>
-        )}
-      </div>
-      {resultado?.tipo === 'error' && (
-        <div className="estado estado-error" role="alert">
-          <p>
-            <strong>Error:</strong> {resultado.texto}
-          </p>
+        <div role="status">
+          {ocupado === 'probando' && <Cargando texto="Probando la conexión…" />}
+          {ocupado === 'guardando' && <Cargando texto="Guardando…" />}
+          {resultado?.tipo === 'ok' && <p className="resultado-ok">{resultado.texto}</p>}
+          {resultado?.tipo === 'ok' && resultado.aviso !== null && (
+            <p className="resultado-aviso">
+              <strong>Advertencia:</strong> {resultado.aviso}
+            </p>
+          )}
         </div>
-      )}
+        {resultado?.tipo === 'error' && (
+          <div className="estado estado-error" role="alert">
+            <p>
+              <strong>Error:</strong> {resultado.texto}
+            </p>
+          </div>
+        )}
       </div>
     </form>
   )

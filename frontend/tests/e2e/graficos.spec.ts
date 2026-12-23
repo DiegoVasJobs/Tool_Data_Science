@@ -50,6 +50,29 @@ test.describe('gráficos', () => {
     await sinDesplazamientoHorizontal(page)
   })
 
+  test('cambiar de tipo no mueve el gráfico en escritorio y los huecos de los selectores que no aplican no se ven', async ({ page }, testInfo) => {
+    await abrirArchivo(page, 'ventas_mini.csv')
+    await page.getByRole('tab', { name: 'Gráficos' }).click()
+    const figura = page.locator('figure.figura-grafico')
+    const posiciones: number[] = []
+    for (const tipo of ['barras', 'lineas', 'dispersion', 'histograma']) {
+      await page.getByLabel('Tipo de gráfico').selectOption(tipo)
+      await expect(figura.getByRole('img')).toBeVisible()
+      posiciones.push(await figura.evaluate((f) => Math.round(f.getBoundingClientRect().top + window.scrollY)))
+    }
+    // En celular los selectores van apilados y los huecos no ocupan lugar (no dejan un espacio vacío grande).
+    if (testInfo.project.name === 'escritorio') expect(new Set(posiciones).size).toBe(1)
+    // En histograma no hay eje vertical ni cálculo: sus lugares están reservados, ocultos y fuera del teclado.
+    const huecos = page.locator('.campo-reservado')
+    await expect(huecos).toHaveCount(2)
+    for (const hueco of await huecos.all()) {
+      await expect(hueco).toBeHidden()
+      expect(await hueco.evaluate((h) => getComputedStyle(h).visibility)).toBe('hidden')
+      // En celular no dejan un espacio vacío entre los selectores y el gráfico.
+      if (testInfo.project.name === 'celular') expect(await hueco.evaluate((h) => getComputedStyle(h).display)).toBe('none')
+    }
+  })
+
   test('si el archivo no tiene dos columnas numéricas, Dispersión muestra el aviso y no un error', async ({ page }) => {
     await page.goto('/')
     await page.getByRole('button', { name: /^libro_dos_hojas\.xlsx/ }).click()

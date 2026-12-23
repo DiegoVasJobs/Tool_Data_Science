@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { api, type ErrorApi } from '../api/cliente.ts'
 import type { Archivo } from '../api/tipos.ts'
 import { useAnunciarCuando } from '../hooks/useAnunciar.ts'
@@ -47,6 +47,9 @@ export function PanelArchivos({
 }: Props) {
   const [elegido, setElegido] = useState<string | null>(null)
 
+  const idTitulo = useId()
+  const idCuerpo = useId()
+
   function alElegir(archivo: Archivo) {
     if (abriendo) return
     if (etiquetaTabla(archivo.formato) !== null) setElegido((actual) => (actual === archivo.id ? null : archivo.id))
@@ -57,9 +60,9 @@ export function PanelArchivos({
   }
 
   return (
-    <section className="panel" aria-labelledby="titulo-archivos">
+    <section className="panel" aria-labelledby={idTitulo}>
       <div className="panel-cabecera">
-        <h2 id="titulo-archivos">Archivos</h2>
+        <h2 id={idTitulo}>Archivos</h2>
         <button
           type="button"
           className="boton boton-secundario"
@@ -72,13 +75,13 @@ export function PanelArchivos({
           type="button"
           className="boton boton-secundario solo-celular"
           aria-expanded={!plegado}
-          aria-controls="cuerpo-archivos"
+          aria-controls={idCuerpo}
           onClick={alPlegar}
         >
           {plegado ? 'Mostrar lista' : 'Ocultar lista'}
         </button>
       </div>
-      <div id="cuerpo-archivos" className="panel-cuerpo" data-plegado={plegado}>
+      <div id={idCuerpo} className="panel-cuerpo" data-plegado={plegado}>
         {cargando && archivos === null && <Cargando texto="Cargando archivos…" />}
         {error && <MensajeError error={error} />}
         {archivos !== null && archivos.length === 0 && (

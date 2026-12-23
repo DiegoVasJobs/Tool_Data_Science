@@ -14,6 +14,8 @@ export interface Descarga {
    * Ignora llamadas mientras hay una en curso. Al desmontar se cancela y no guarda nada.
    */
   descargar: (preparar: (senal: AbortSignal) => Promise<{ blob: Blob; nombre: string }>) => Promise<void>
+  /** Cancela la descarga en curso: no guarda nada, no cuenta como error y anuncia que se canceló. */
+  cancelar: () => void
 }
 
 /** Estado, anuncios y guardado de una descarga. Los textos son los que oyen los lectores de pantalla. */
@@ -49,12 +51,23 @@ export function useDescarga(): Descarga {
         setError(fallo)
         anunciar('')
       } finally {
-        enCurso.current = false
-        if (!actual.signal.aborted) setOcupado(false)
+        // Una descarga cancelada ya liberó el cupo y puede haber empezado otra: no se pisa.
+        if (control.current === actual && !actual.signal.aborted) {
+          enCurso.current = false
+          setOcupado(false)
+        }
       }
     },
     [anunciar],
   )
 
-  return { ocupado, error, descargar }
+  const cancelar = useCallback(() => {
+    if (!enCurso.current) return
+    control.current?.abort()
+    enCurso.current = false
+    setOcupado(false)
+    anunciar('Se canceló la descarga.')
+  }, [anunciar])
+
+  return { ocupado, error, descargar, cancelar }
 }

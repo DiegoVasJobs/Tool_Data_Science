@@ -29,16 +29,6 @@ export function nombreDescarga(archivo: string, sufijo: string, extension: strin
   return limpiarNombre(`${base}_${sufijo}.${extension}`)
 }
 
-/** Convierte una URL `data:` en base64 (la que da ECharts) en un Blob, sin usar `fetch` (la CSP no lo permite). */
-export function blobDeDataUrl(url: string): Blob {
-  const coincide = /^data:([^;,]+);base64,(.*)$/s.exec(url)
-  if (!coincide) throw new ErrorDescarga('Formato de imagen no válido.')
-  const binario = atob(coincide[2])
-  const bytes = new Uint8Array(binario.length)
-  for (let i = 0; i < binario.length; i++) bytes[i] = binario.charCodeAt(i)
-  return new Blob([bytes], { type: coincide[1] })
-}
-
 /** Error con un mensaje propio, pensado para mostrarse tal cual a la persona usuaria. */
 export class ErrorDescarga extends Error {
   constructor(mensaje: string) {
@@ -66,8 +56,8 @@ export function guardarArchivo(blob: Blob, nombre: string): void {
 
 /** Lo que un gráfico sabe entregar para guardarse; `fondo` es el color de la superficie. */
 export interface ExportadorGrafico {
-  /** Imagen PNG como URL `data:` (doble resolución). */
-  png: (fondo: string) => string
+  /** Imagen PNG de doble resolución; se codifica de forma asíncrona, sin bloquear la página. */
+  png: (fondo: string) => Promise<Blob>
   /** Imagen SVG como texto. */
-  svg: (fondo: string) => string
+  svg: (fondo: string) => Promise<string>
 }

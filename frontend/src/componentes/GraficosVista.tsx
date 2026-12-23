@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../api/cliente.ts'
 import type { Grafico, InfoArchivo, TipoColumna } from '../api/tipos.ts'
 import { useAnunciar, useAnunciarCuando } from '../hooks/useAnunciar.ts'
@@ -37,6 +37,18 @@ const EXPLICACION_TIPO: Record<Controles['tipo'], string> = {
   histograma: 'Cuenta cuántas filas caen en cada tramo de valores de una columna numérica.',
 }
 
+/** Hueco con el alto de un selector, oculto y fuera del teclado: el gráfico no se mueve al cambiar de tipo (E-016). */
+function CampoReservado() {
+  return (
+    <div className="campo campo-reservado" aria-hidden="true" inert>
+      <label>&nbsp;</label>
+      <select disabled tabIndex={-1}>
+        <option />
+      </select>
+    </div>
+  )
+}
+
 /** `info` describe el paso mostrado (sus columnas); `paso` es el que se pide al servidor (sin valor, el último). */
 export function GraficosVista({ info, paso }: { info: InfoArchivo; paso?: number }) {
   const [controles, setControles] = useState<Controles>(() =>
@@ -60,6 +72,11 @@ export function GraficosVista({ info, paso }: { info: InfoArchivo; paso?: number
   }, [])
 
   const falta = explicarFalta(controles.tipo, info.columnas)
+  const idTipo = useId()
+  const idNota = useId()
+  const idX = useId()
+  const idY = useId()
+  const idAgregacion = useId()
   const valido = falta === null && esValido(controles, info.columnas)
   const usaAgregacion = usaYOpcional(controles.tipo)
 
@@ -96,8 +113,8 @@ export function GraficosVista({ info, paso }: { info: InfoArchivo; paso?: number
     <div>
       <form className="controles-grafico" onSubmit={(e) => e.preventDefault()} aria-label="Opciones del gráfico">
         <div className="campo">
-          <label htmlFor="g-tipo">Tipo de gráfico</label>
-          <select id="g-tipo" aria-describedby="g-tipo-nota" value={controles.tipo} onChange={(e) => cambiar({ tipo: e.target.value as Controles['tipo'] })}>
+          <label htmlFor={idTipo}>Tipo de gráfico</label>
+          <select id={idTipo} aria-describedby={idNota} value={controles.tipo} onChange={(e) => cambiar({ tipo: e.target.value as Controles['tipo'] })}>
             {TIPOS_GRAFICO.map((t) => (
               <option key={t} value={t}>
                 {ETIQUETA_GRAFICO[t]}
@@ -105,7 +122,7 @@ export function GraficosVista({ info, paso }: { info: InfoArchivo; paso?: number
             ))}
           </select>
           {/* Las cuatro frases ocupan el mismo lugar (la más larga fija el alto): al cambiar de tipo, el gráfico no se mueve. */}
-          <p id="g-tipo-nota" className="nota nota-apilada">
+          <p id={idNota} className="nota nota-apilada">
             {TIPOS_GRAFICO.map((t) => (
               <span key={t} data-activa={t === controles.tipo}>
                 {EXPLICACION_TIPO[t]}
@@ -116,8 +133,8 @@ export function GraficosVista({ info, paso }: { info: InfoArchivo; paso?: number
         {falta === null && (
           <>
             <div className="campo">
-              <label htmlFor="g-x">Columna del eje horizontal</label>
-              <select id="g-x" value={controles.x} onChange={(e) => cambiar({ x: e.target.value })}>
+              <label htmlFor={idX}>Columna del eje horizontal</label>
+              <select id={idX} value={controles.x} onChange={(e) => cambiar({ x: e.target.value })}>
                 {xs.map((c) => (
                   <option key={c.nombre} value={c.nombre}>
                     {c.nombre}
@@ -125,10 +142,12 @@ export function GraficosVista({ info, paso }: { info: InfoArchivo; paso?: number
                 ))}
               </select>
             </div>
-            {controles.tipo !== 'histograma' && (
+            {controles.tipo === 'histograma' ? (
+              <CampoReservado />
+            ) : (
               <div className="campo">
-                <label htmlFor="g-y">Columna del eje vertical</label>
-                <select id="g-y" value={controles.y} onChange={(e) => cambiar({ y: e.target.value })}>
+                <label htmlFor={idY}>Columna del eje vertical</label>
+                <select id={idY} value={controles.y} onChange={(e) => cambiar({ y: e.target.value })}>
                   {usaYOpcional(controles.tipo) && <option value="">(Contar filas)</option>}
                   {ys.map((c) => (
                     <option key={c.nombre} value={c.nombre}>
@@ -138,11 +157,13 @@ export function GraficosVista({ info, paso }: { info: InfoArchivo; paso?: number
                 </select>
               </div>
             )}
-            {usaAgregacion && (
+            {!usaAgregacion ? (
+              <CampoReservado />
+            ) : (
               <div className="campo">
-                <label htmlFor="g-agregacion">Cálculo</label>
+                <label htmlFor={idAgregacion}>Cálculo</label>
                 <select
-                  id="g-agregacion"
+                  id={idAgregacion}
                   value={controles.agregacion}
                   disabled={agregaciones.length <= 1}
                   onChange={(e) => cambiar({ agregacion: e.target.value as Controles['agregacion'] })}

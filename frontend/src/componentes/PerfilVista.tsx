@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../api/cliente.ts'
 import type { PerfilColumna } from '../api/tipos.ts'
 import { useAnunciarCuando } from '../hooks/useAnunciar.ts'
@@ -13,21 +14,49 @@ import {
 import { Cargando, MensajeError } from './Estado.tsx'
 import { MiniHistograma } from './MiniHistograma.tsx'
 
+/** Tarjetas que se dibujan primero y cada vez que se pide más: con cientos de columnas, dibujarlas todas bloqueaba la página. */
+const LOTE_TARJETAS = 50
+
 /** `paso`: paso del viaje que se perfila (sin valor, el último). */
 export function PerfilVista({ paso }: { paso?: number }) {
   const carga = useCarga(`perfil:${paso ?? 0}`, (senal) => api.perfil(paso, senal))
   useAnunciarCuando(carga.datos !== null ? 'Perfil listo' : null)
+  // La vista se remonta al cambiar de archivo o de paso (`key` en `Pestanas`), así que la cantidad vuelve a un lote.
+  const [visibles, setVisibles] = useState(LOTE_TARJETAS)
+  const lista = useRef<HTMLUListElement>(null)
+  const primeraNueva = useRef<number | null>(null)
+  useEffect(() => {
+    // Tras mostrar más columnas, el foco pasa al título de la primera tarjeta nueva.
+    if (primeraNueva.current === null) return
+    lista.current?.children[primeraNueva.current]?.querySelector('h3')?.focus()
+    primeraNueva.current = null
+  }, [visibles])
   if (carga.error) return <MensajeError error={carga.error} alReintentar={carga.recargar} />
   if (carga.datos === null) return <Cargando texto="Calculando el perfil de las columnas…" />
   const { filas, columnas } = carga.datos
+  const quedan = columnas.length - visibles
   return (
-    <ul className="rejilla-perfil" aria-label="Perfil de cada columna">
-      {columnas.map((columna) => (
-        <li key={columna.nombre}>
-          <TarjetaColumna columna={columna} filas={filas} />
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="rejilla-perfil" aria-label="Perfil de cada columna" ref={lista}>
+        {columnas.slice(0, visibles).map((columna) => (
+          <li key={columna.nombre}>
+            <TarjetaColumna columna={columna} filas={filas} />
+          </li>
+        ))}
+      </ul>
+      {quedan > 0 && (
+        <button
+          type="button"
+          className="boton boton-secundario mas-columnas"
+          onClick={() => {
+            primeraNueva.current = visibles
+            setVisibles(visibles + LOTE_TARJETAS)
+          }}
+        >
+          Mostrar {Math.min(LOTE_TARJETAS, quedan)} columnas más (quedan {formatearEntero(quedan)})
+        </button>
+      )}
+    </>
   )
 }
 
@@ -37,7 +66,7 @@ function TarjetaColumna({ columna, filas }: { columna: PerfilColumna; filas: num
   return (
     <article className="tarjeta">
       <header className="tarjeta-cabecera">
-        <h3>{columna.nombre}</h3>
+        <h3 tabIndex={-1}>{columna.nombre}</h3>
         <span className="etiqueta">{ETIQUETA_TIPO[columna.tipo]}</span>
       </header>
       <dl className="datos">

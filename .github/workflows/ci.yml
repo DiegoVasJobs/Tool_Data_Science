@@ -106,6 +106,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Presupuesto de peso
+        run: npm run presupuesto
       - run: npm audit --audit-level=moderate
 
   e2e:

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api, type ErrorApi } from '../api/cliente.ts'
 import type { InfoArchivo, InfoPaso, Paso, Viaje } from '../api/tipos.ts'
 import { useAnunciar } from '../hooks/useAnunciar.ts'
@@ -35,6 +35,9 @@ interface Pendiente {
 }
 
 export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido, alElegir, alAgregar, alDeshacer, alQuitarTodos }: PropsViaje) {
+  const idSinPasos = useId()
+  const idConfirmar = useId()
+  const idTituloDetalle = useId()
   const anunciar = useAnunciar()
   const descargaScript = useDescarga()
   const [formulario, setFormulario] = useState(false)
@@ -79,7 +82,6 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
   }, [confirmando])
 
   const diagrama = useMemo(() => (viaje ? construirDiagrama(viaje, elegido) : null), [viaje, elegido])
-  const elegirDesdeDiagrama = useCallback((indice: number) => alElegir(indice), [alElegir])
 
   async function agregar(paso: Paso): Promise<ErrorApi | null> {
     pendiente.current = { foco: 'ultimo', anuncio: 'agregado' }
@@ -160,7 +162,7 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
           onClick={() => {
             if (ocupado) return
             // Con el formulario ya abierto, el foco va a su encabezado en vez de no hacer nada.
-            if (formulario) document.getElementById('titulo-paso-nuevo')?.focus()
+            if (formulario) document.querySelector<HTMLElement>('.formulario-paso h3')?.focus()
             else setFormulario(true)
           }}
         >
@@ -170,7 +172,7 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
           type="button"
           className="boton boton-secundario"
           aria-disabled={total === 0 || ocupado}
-          aria-describedby={total === 0 ? 'ayuda-sin-pasos' : undefined}
+          aria-describedby={total === 0 ? idSinPasos : undefined}
           onClick={() => void deshacer()}
         >
           Deshacer el último paso
@@ -180,7 +182,7 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
           className="boton boton-secundario"
           ref={botonQuitar}
           aria-disabled={total === 0 || ocupado}
-          aria-describedby={total === 0 ? 'ayuda-sin-pasos' : undefined}
+          aria-describedby={total === 0 ? idSinPasos : undefined}
           onClick={() => {
             if (total > 0 && !ocupado) setConfirmando(true)
           }}
@@ -196,7 +198,7 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
           Descargar script de Python
         </button>
       </div>
-      <span id="ayuda-sin-pasos" className="solo-lectores">
+      <span id={idSinPasos} className="solo-lectores">
         No hay pasos agregados.
       </span>
       {descargaScript.ocupado && <Cargando texto="Preparando la descarga…" />}
@@ -206,7 +208,7 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
         <div
           className="confirmacion"
           role="group"
-          aria-labelledby="confirmar-quitar-pasos"
+          aria-labelledby={idConfirmar}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
               e.stopPropagation()
@@ -214,7 +216,7 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
             }
           }}
         >
-          <p id="confirmar-quitar-pasos">
+          <p id={idConfirmar}>
             ¿Quitar los {total} pasos? Los datos originales no cambian y puede volver a agregar los pasos.
           </p>
           <div className="acciones-conexion">
@@ -248,7 +250,7 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
         <div className="viaje-columna">
           <h3 className="viaje-titulo">Recorrido de los datos</h3>
           <Suspense fallback={<Cargando texto="Preparando el diagrama…" />}>
-            <DiagramaViaje nodos={diagrama.nodos} arcos={diagrama.arcos} alElegir={elegirDesdeDiagrama} />
+            <DiagramaViaje nodos={diagrama.nodos} arcos={diagrama.arcos} alElegir={alElegir} />
           </Suspense>
           <ol className="lista-pasos" aria-label="Pasos del viaje; elija uno para verlo en las demás pestañas">
             <ItemPaso
@@ -278,8 +280,8 @@ export function ViajeVista({ info, viaje, error, alReintentar, ocupado, elegido,
           </ol>
         </div>
 
-        <section className="viaje-columna" aria-labelledby="titulo-detalle-paso">
-          <h3 id="titulo-detalle-paso" className="viaje-titulo">
+        <section className="viaje-columna" aria-labelledby={idTituloDetalle}>
+          <h3 id={idTituloDetalle} className="viaje-titulo">
             {seleccionado ? `Paso ${seleccionado.indice}` : 'Origen'}
           </h3>
           <DetallePaso paso={seleccionado} forma={forma} />

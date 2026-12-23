@@ -176,7 +176,7 @@ describe('Viaje', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Viaje' }))
     fireEvent.click(screen.getByRole('button', { name: /^Origen/ }))
-    expect(screen.getByText('Origen', { selector: '#titulo-detalle-paso' })).toBeTruthy()
+    expect(screen.getByText('Origen', { selector: 'h3.viaje-titulo' })).toBeTruthy()
     // La tabla se cargó con el origen y no cambió de paso mientras estuvo oculta: no repite la petición (P-2).
     fireEvent.click(screen.getByRole('tab', { name: 'Tabla' }))
     await screen.findByRole('table')

@@ -4,8 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../../src/api/cliente.ts'
 import { useDescarga } from '../../src/hooks/useDescarga.ts'
 import { ErrorDescarga } from '../../src/lib/descarga.ts'
+import { AnunciosContexto } from '../../src/hooks/useAnunciar.ts'
+import { anunciar, leerAnuncio, reiniciarAnuncios, RETARDO_ANUNCIO_MS } from '../../src/lib/anuncios.ts'
 import { DescargarDatos } from '../../src/componentes/DescargarDatos.tsx'
-import { blobDeDataUrl, guardarArchivo, limpiarNombre, nombreDeContentDisposition, nombreDescarga, RETRASO_REVOCAR_MS } from '../../src/lib/descarga.ts'
+import { guardarArchivo, limpiarNombre, nombreDeContentDisposition, nombreDescarga, RETRASO_REVOCAR_MS } from '../../src/lib/descarga.ts'
 
 describe('nombreDeContentDisposition', () => {
   it('usa filename* UTF-8 si viene', () => {
@@ -30,12 +32,6 @@ describe('nombres y blobs', () => {
   it('limpia caracteres no permitidos', () => {
     expect(limpiarNombre('a/b\\c:d')).toBe('a_b_c_d')
     expect(limpiarNombre('  ')).toBe('descarga')
-  })
-  it('convierte una URL data: base64 en Blob', async () => {
-    const blob = blobDeDataUrl('data:image/png;base64,iVBORw0=')
-    expect(blob.type).toBe('image/png')
-    expect(blob.size).toBe(5)
-    expect(() => blobDeDataUrl('texto')).toThrow()
   })
 })
 
@@ -85,7 +81,7 @@ describe('DescargarDatos', () => {
   it('descarga en el formato elegido', async () => {
     const f = vi.fn<typeof fetch>().mockResolvedValue(new Response('x', { headers: { 'Content-Disposition': 'attachment; filename="v.parquet"' } }))
     vi.stubGlobal('fetch', f)
-    render(<DescargarDatos paso={1} nombreArchivo="ventas.csv" />)
+    render(<DescargarDatos paso={1} nombreArchivo="ventas.csv" filas={200} />)
     fireEvent.change(screen.getByLabelText('Formato'), { target: { value: 'parquet' } })
     fireEvent.click(screen.getByRole('button', { name: 'Descargar datos' }))
     await waitFor(() => expect(guardados).toEqual(['v.parquet']))
@@ -97,7 +93,7 @@ describe('DescargarDatos', () => {
       'fetch',
       vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ detalle: 'Excel admite hasta 1.048.575 filas.' }), { status: 422 })),
     )
-    render(<DescargarDatos paso={undefined} nombreArchivo="ventas.csv" />)
+    render(<DescargarDatos paso={undefined} nombreArchivo="ventas.csv" filas={200} />)
     fireEvent.change(screen.getByLabelText('Formato'), { target: { value: 'xlsx' } })
     fireEvent.click(screen.getByRole('button', { name: 'Descargar datos' }))
     expect((await screen.findByRole('alert')).textContent).toContain('Excel admite hasta 1.048.575 filas.')
@@ -159,7 +155,7 @@ describe('cancelación y errores de la descarga', () => {
           }),
       ),
     )
-    const { unmount } = render(<DescargarDatos paso={1} nombreArchivo="ventas.csv" />)
+    const { unmount } = render(<DescargarDatos paso={1} nombreArchivo="ventas.csv" filas={200} />)
     fireEvent.click(screen.getByRole('button', { name: 'Descargar datos' }))
     await waitFor(() => expect(senal).toBeDefined())
     unmount()
@@ -208,5 +204,77 @@ describe('cancelación y errores de la descarga', () => {
     render(<Fallo error={new ErrorDescarga('Mensaje propio.')} />)
     fireEvent.click(screen.getByRole('button', { name: 'ir' }))
     expect((await screen.findByRole('alert')).textContent).toBe('Mensaje propio.')
+  })
+})
+
+describe('cancelar la preparación de la descarga', () => {
+  afterEach(() => {
+    cleanup()
+    reiniciarAnuncios()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  function fetchColgado(): { senal: () => AbortSignal | undefined } {
+    let senal: AbortSignal | undefined
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockImplementation(
+        (_url, init) =>
+          new Promise((_resolver, rechazar) => {
+            senal = init?.signal ?? undefined
+            senal?.addEventListener('abort', () => rechazar(new DOMException('cancelado', 'AbortError')))
+          }),
+      ),
+    )
+    return { senal: () => senal }
+  }
+
+  it('el botón Cancelar aborta la petición, anuncia, no muestra error y devuelve el foco', async () => {
+    const { senal } = fetchColgado()
+    render(
+      <AnunciosContexto.Provider value={anunciar}>
+        <DescargarDatos paso={1} nombreArchivo="ventas.csv" filas={200} />
+      </AnunciosContexto.Provider>,
+    )
+    expect(screen.queryByRole('button', { name: 'Cancelar' })).toBeNull()
+    const descargarBoton = screen.getByRole('button', { name: 'Descargar datos' })
+    fireEvent.click(descargarBoton)
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancelar' }))
+    expect(senal()?.aborted).toBe(true)
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancelar' })).toBeNull())
+    expect(screen.queryByText('Preparando la descarga…')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(document.activeElement).toBe(descargarBoton)
+    await waitFor(() => expect(leerAnuncio()).toBe('Se canceló la descarga.'), { timeout: RETARDO_ANUNCIO_MS * 3 })
+  })
+
+  it('después de cancelar se puede descargar de nuevo', async () => {
+    fetchColgado()
+    render(<DescargarDatos paso={1} nombreArchivo="ventas.csv" filas={200} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Descargar datos' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancelar' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancelar' })).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'Descargar datos' }))
+    expect(await screen.findByRole('button', { name: 'Cancelar' })).toBeTruthy()
+  })
+
+  it('avisa que Excel con más de 200.000 filas tarda, enlazado al botón', () => {
+    render(<DescargarDatos paso={1} nombreArchivo="ventas.csv" filas={200_001} />)
+    const boton = screen.getByRole('button', { name: 'Descargar datos' })
+    expect(boton.getAttribute('aria-describedby')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Formato'), { target: { value: 'xlsx' } })
+    const nota = 'Excel con muchas filas puede tardar varios segundos. CSV o Parquet son más rápidos.'
+    expect(screen.getByText(nota)).toBeTruthy()
+    expect(boton.getAttribute('aria-describedby')).toBe(screen.getByText(nota).id)
+    fireEvent.change(screen.getByLabelText('Formato'), { target: { value: 'csv' } })
+    expect(screen.queryByText(nota)).toBeNull()
+  })
+
+  it('con 200.000 filas o menos no muestra la nota', () => {
+    render(<DescargarDatos paso={1} nombreArchivo="ventas.csv" filas={200_000} />)
+    fireEvent.change(screen.getByLabelText('Formato'), { target: { value: 'xlsx' } })
+    expect(screen.queryByText(/puede tardar varios segundos/)).toBeNull()
   })
 })

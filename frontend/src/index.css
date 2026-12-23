@@ -892,6 +892,24 @@ button.orden {
 
 /* ---------- Perfil ---------- */
 
+/* Hueco de un selector que no aplica al tipo de gráfico: ocupa su lugar pero no se ve (ver `CampoReservado`).
+   En pantallas angostas los selectores van apilados y reservar dos enteros dejaría un espacio vacío grande:
+   ahí no ocupa lugar (el gráfico se mueve justo después de la elección, que no cuenta como salto inesperado). */
+.campo-reservado {
+  visibility: hidden;
+}
+
+@media (max-width: 639px) {
+  /* `.campo` (más abajo, misma especificidad) pone `display: grid`: hace falta la clase doble. */
+  .campo.campo-reservado {
+    display: none;
+  }
+}
+
+.mas-columnas {
+  margin-top: var(--espacio-4);
+}
+
 .rejilla-perfil {
   list-style: none;
   margin: 0;
@@ -1359,6 +1377,25 @@ button.orden {
 
 .descarga-datos {
   margin-bottom: var(--espacio-4);
+}
+
+.descarga-preparando {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espacio-3);
+}
+
+/* Una línea reservada con Excel elegido: la nota aparece sin mover el contenido (E-016). */
+.nota-descarga {
+  /* Dos líneas en celular (la frase ocupa dos); una sola desde pantallas medianas. */
+  min-height: 3em;
+}
+
+@media (min-width: 640px) {
+  .nota-descarga {
+    min-height: 1.5em;
+  }
 }
 
 .descarga-datos-controles {

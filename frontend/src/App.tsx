@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { api, ErrorApi, MENSAJE_SIN_CONEXION } from './api/cliente.ts'
 import type { Archivo, Conexion, InfoArchivo, Paso, TablaBD } from './api/tipos.ts'
 import { DescargarDatos } from './componentes/DescargarDatos.tsx'
@@ -6,17 +6,14 @@ import { Cargando, MensajeError, Vacio } from './componentes/Estado.tsx'
 import { PanelArchivos } from './componentes/PanelArchivos.tsx'
 import { PanelBasesDatos } from './componentes/PanelBasesDatos.tsx'
 import { Pestanas } from './componentes/Pestanas.tsx'
+import { RegionViva } from './componentes/RegionViva.tsx'
 import { AnunciosContexto } from './hooks/useAnunciar.ts'
 import { useCarga } from './hooks/useCarga.ts'
 import { useViaje } from './hooks/useViaje.ts'
+import { anunciar, escribirAnuncio } from './lib/anuncios.ts'
 import { cuerpoAbrirBD, type ModoCarga } from './lib/conexion.ts'
 import { etiquetaTabla, formatearEntero } from './lib/formato.ts'
 import { encabezadoPaso, formaDelPaso } from './lib/viaje.ts'
-
-/** Espera antes de anunciar el fin de una carga de las vistas; agrupa cambios seguidos. */
-const RETARDO_ANUNCIO_MS = 400
-/** Pausa entre vaciar la región viva y repetir el mismo texto, para que se vuelva a anunciar. */
-const REPETICION_ANUNCIO_MS = 100
 
 /** De dónde viene lo abierto: un archivo de la carpeta de datos o una tabla de una base en un servidor. */
 type Origen = { tipo: 'archivo'; archivoId: string; formato: Archivo['formato'] } | { tipo: 'bd'; conexionId: string }
@@ -43,9 +40,8 @@ function App() {
   // En celular cada panel se pliega por separado; al abrir algo se pliegan los dos.
   const [archivosPlegado, setArchivosPlegado] = useState(false)
   const [basesPlegado, setBasesPlegado] = useState(false)
-  // Región viva permanente: está montada desde el inicio, así que los lectores anuncian los cambios de su texto.
-  const [anuncio, setAnuncio] = useState('')
   const titulo = useRef<HTMLHeadingElement>(null)
+  const idTitulo = useId()
   const numeroAbierto = abierto?.numero
 
   // Paso elegido de los pasos del archivo abierto. Sin elección (o tras agregar, deshacer o quitar
@@ -73,31 +69,6 @@ function App() {
     },
     [numeroAbierto],
   )
-
-  // Los anuncios de las vistas esperan un momento: si llegan varios seguidos (por ejemplo, al
-  // recorrer una lista de opciones con el teclado), solo se anuncia el último.
-  const temporizador = useRef<number | undefined>(undefined)
-  // Último texto escrito en la región: un texto igual al anterior no cambia el DOM y no se vuelve a leer.
-  const ultimoAnuncio = useRef('')
-  const escribirAnuncio = useCallback((texto: string) => {
-    window.clearTimeout(temporizador.current)
-    if (texto !== '' && texto === ultimoAnuncio.current) {
-      // Se vacía la región y el mismo texto se escribe en el ciclo siguiente.
-      setAnuncio('')
-      temporizador.current = window.setTimeout(() => setAnuncio(texto), REPETICION_ANUNCIO_MS)
-    } else {
-      setAnuncio(texto)
-    }
-    ultimoAnuncio.current = texto
-  }, [])
-  const anunciar = useCallback(
-    (texto: string) => {
-      window.clearTimeout(temporizador.current)
-      temporizador.current = window.setTimeout(() => escribirAnuncio(texto), RETARDO_ANUNCIO_MS)
-    },
-    [escribirAnuncio],
-  )
-  useEffect(() => () => window.clearTimeout(temporizador.current), [])
 
   // Al terminar de abrir, el foco pasa al encabezado del archivo (el botón pulsado ya no es el contexto).
   useEffect(() => {
@@ -169,9 +140,7 @@ function App() {
         <a className="enlace-saltar" href="#contenido" onClick={saltarAlContenido}>
           Ir al contenido
         </a>
-        <div role="status" aria-live="polite" className="solo-lectores">
-          {anuncio}
-        </div>
+        <RegionViva />
         <header className="encabezado">
           <h1>Tool Data Science</h1>
           <p>Todo se procesa en este equipo</p>
@@ -208,8 +177,8 @@ function App() {
               <Vacio>Abra un archivo o una tabla de una base de datos para ver su contenido.</Vacio>
             )}
             {abierto !== null && (
-              <section aria-labelledby="titulo-abierto" aria-busy={abriendo}>
-                <h2 id="titulo-abierto" ref={titulo} tabIndex={-1} className="titulo-abierto">
+              <section aria-labelledby={idTitulo} aria-busy={abriendo}>
+                <h2 id={idTitulo} ref={titulo} tabIndex={-1} className="titulo-abierto">
                   {abierto.info.nombre}
                   {abierto.info.tabla !== null && (
                     <span className="hoja">
@@ -227,7 +196,12 @@ function App() {
                 {/* Al abrir otro archivo, el servidor cierra este: sus vistas se desmontan y cancelan sus pedidos. */}
                 {!abriendo && (
                   <>
-                    <DescargarDatos key={abierto.numero} paso={paso} nombreArchivo={abierto.info.nombre} />
+                    <DescargarDatos
+                      key={abierto.numero}
+                      paso={paso}
+                      nombreArchivo={abierto.info.nombre}
+                      filas={infoPaso?.filas ?? abierto.info.filas}
+                    />
                     <Pestanas
                       key={abierto.numero}
                       info={infoPaso ?? abierto.info}

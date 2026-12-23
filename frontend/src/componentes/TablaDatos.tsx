@@ -1,6 +1,6 @@
 import { rowSortingFeature, tableFeatures, useTable } from '@tanstack/react-table'
 import type { ColumnDef, SortingState } from '@tanstack/react-table'
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { api } from '../api/cliente.ts'
 import type { Fila, InfoArchivo, TipoColumna } from '../api/tipos.ts'
 import { useAnunciarCuando } from '../hooks/useAnunciar.ts'
@@ -33,6 +33,8 @@ function Celda({ valor, tipo }: { valor: Fila[string]; tipo: TipoColumna }) {
 
 /** `info` describe el paso mostrado (sus columnas); `paso` es el que se pide al servidor (sin valor, el último). */
 export function TablaDatos({ info, paso }: { info: InfoArchivo; paso?: number }) {
+  const idAyudaOrden = useId()
+  const idAyudaPagina = useId()
   const filasPorPagina = info.columnas.length > COLUMNAS_TABLA_ANCHA ? FILAS_POR_PAGINA_ANCHA : FILAS_POR_PAGINA_NORMAL
   const [pagina, setPagina] = useState(0)
   const [orden, setOrden] = useState<SortingState>([])
@@ -90,7 +92,7 @@ export function TablaDatos({ info, paso }: { info: InfoArchivo; paso?: number })
     <div>
       {carga.error && <MensajeError error={carga.error} alReintentar={carga.recargar} />}
       <div className="tabla-contenedor" tabIndex={0} role="region" aria-label="Tabla de datos, con desplazamiento">
-        <span id="ayuda-orden" className="solo-lectores">
+        <span id={idAyudaOrden} className="solo-lectores">
           Pulse el encabezado para ordenar por esta columna.
         </span>
         <table className="tabla" aria-busy={carga.cargando}>
@@ -112,7 +114,7 @@ export function TablaDatos({ info, paso }: { info: InfoArchivo; paso?: number })
                         type="button"
                         className="orden"
                         onClick={cabecera.column.getToggleSortingHandler()}
-                        aria-describedby="ayuda-orden"
+                        aria-describedby={idAyudaOrden}
                       >
                         <tabla.FlexRender header={cabecera} />
                         <span className="orden-flecha" data-orden={orden || undefined} aria-hidden="true">
@@ -150,7 +152,7 @@ export function TablaDatos({ info, paso }: { info: InfoArchivo; paso?: number })
             </>
           )}
         </p>
-        <span id="ayuda-pagina" className="solo-lectores">
+        <span id={idAyudaPagina} className="solo-lectores">
           {pagina === 0 && pagina >= ultimaPagina ? 'Hay una sola página.' : pagina === 0 ? 'Ya está en la primera página.' : 'Ya está en la última página.'}
         </span>
         <div className="paginacion-botones">
@@ -158,7 +160,7 @@ export function TablaDatos({ info, paso }: { info: InfoArchivo; paso?: number })
             type="button"
             className="boton boton-secundario"
             aria-disabled={pagina === 0}
-            aria-describedby={pagina === 0 ? 'ayuda-pagina' : undefined}
+            aria-describedby={pagina === 0 ? idAyudaPagina : undefined}
             onClick={() => {
               if (pagina === 0) return
               setPagina(pagina - 1)
@@ -171,7 +173,7 @@ export function TablaDatos({ info, paso }: { info: InfoArchivo; paso?: number })
             type="button"
             className="boton boton-secundario"
             aria-disabled={pagina >= ultimaPagina}
-            aria-describedby={pagina >= ultimaPagina ? 'ayuda-pagina' : undefined}
+            aria-describedby={pagina >= ultimaPagina ? idAyudaPagina : undefined}
             onClick={() => {
               if (pagina >= ultimaPagina) return
               setPagina(pagina + 1)

@@ -9,6 +9,8 @@ import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
 import type { ExportadorGrafico } from '../lib/descarga.ts'
 
 echarts.use([BarChart, LineChart, SankeyChart, ScatterChart, GridComponent, TooltipComponent, CanvasRenderer, SVGRenderer])
+// No se carga el dibujante SVG bajo demanda: `echarts/renderers` es la única entrada permitida por el `exports`
+// de ECharts 6.1.0 y trae canvas y SVG juntos; separarlos no reduce el peso.
 
 interface Props {
   opciones: EChartsCoreOption
@@ -26,7 +28,11 @@ export default function LienzoEcharts({ opciones, etiqueta, className, exportado
   useImperativeHandle(exportador, () => ({
     png: (fondo) => {
       if (!instancia.current) throw new Error('El gráfico no está listo.')
-      return instancia.current.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: fondo })
+      // `renderToCanvas` reemplaza a `getRenderedCanvas` (obsoleto en ECharts 6); `toBlob` codifica sin bloquear.
+      const lienzo = instancia.current.renderToCanvas({ pixelRatio: 2, backgroundColor: fondo })
+      return new Promise<Blob>((resolver, rechazar) => {
+        lienzo.toBlob((blob) => (blob ? resolver(blob) : rechazar(new Error('No se pudo crear la imagen.'))), 'image/png')
+      })
     },
     svg: (fondo) => {
       const actual = instancia.current
@@ -35,7 +41,7 @@ export default function LienzoEcharts({ opciones, etiqueta, className, exportado
       const aparte = echarts.init(null, null, { renderer: 'svg', ssr: true, width: actual.getWidth(), height: actual.getHeight() })
       try {
         aparte.setOption({ ...opciones, animation: false, backgroundColor: fondo })
-        return aparte.renderToSVGString()
+        return Promise.resolve(aparte.renderToSVGString())
       } finally {
         aparte.dispose()
       }
