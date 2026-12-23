@@ -7,10 +7,12 @@ Es el único punto que conoce todos los formatos: `servicios/dataset.py` llama a
 from pathlib import Path
 
 import duckdb
+import pyarrow
+import pyarrow.feather
 
-from app.conectores import excel
+from app.conectores import base_archivo, excel
 from app.config import Config
-from app.errores import ArchivoInvalido, ParametroInvalido, SinImplementar
+from app.errores import ArchivoInvalido, ParametroInvalido
 from app.esquemas import Formato
 
 # Extensión (en minúsculas) → formato del contrato.
@@ -50,7 +52,7 @@ def tablas(ruta: Path, config: Config) -> list[str]:
     if formato == "xlsx":
         return excel.hojas(ruta, config.max_excel_descomprimido)
     if formato in ("sqlite", "duckdb"):
-        raise SinImplementar()  # Tarea 1 de la Fase 3a
+        return base_archivo.tablas(ruta, base_archivo.tipo_de_base(ruta, formato), config)
     raise ParametroInvalido("Este tipo de archivo no tiene hojas ni tablas para elegir.")
 
 
@@ -72,10 +74,35 @@ def cargar(
                 "CREATE TABLE datos AS SELECT * FROM read_csv(?, auto_detect = true)",
                 [str(ruta)],
             )
+        elif formato == "tsv":
+            con.execute(
+                "CREATE TABLE datos AS SELECT * FROM read_csv(?, delim = '\t', auto_detect = true)",
+                [str(ruta)],
+            )
         elif formato == "parquet":
             con.execute("CREATE TABLE datos AS SELECT * FROM read_parquet(?)", [str(ruta)])
-        else:
-            raise SinImplementar()  # Tarea 1 de la Fase 3a
+        elif formato == "json":
+            base_archivo.crear_datos(con, "read_json(?)", [str(ruta)])
+        elif formato == "jsonl":
+            base_archivo.crear_datos(con, "read_json(?, format = 'newline_delimited')", [str(ruta)])
+        elif formato == "feather":
+            _cargar_feather(con, ruta)
+        else:  # sqlite o duckdb
+            return base_archivo.cargar(
+                con, ruta, base_archivo.tipo_de_base(ruta, formato), tabla, config
+            )
     except duckdb.Error as error:
         raise no_se_pudo(ruta, "el formato no es válido o el archivo está dañado.") from error
     return None
+
+
+def _cargar_feather(con: duckdb.DuckDBPyConnection, ruta: Path) -> None:
+    try:
+        origen = pyarrow.feather.read_table(str(ruta), memory_map=True)
+    except (pyarrow.ArrowException, OSError) as error:
+        raise no_se_pudo(ruta, "no es un archivo Feather válido o está dañado.") from error
+    con.register("origen_arrow", origen)
+    try:
+        base_archivo.crear_datos(con, "origen_arrow", [])
+    finally:
+        con.unregister("origen_arrow")
