@@ -2,8 +2,9 @@
 
 from fastapi import APIRouter, Query, Request
 
+from app.api.cancelable import correr_cancelable
 from app.esquemas import MAX_PASOS, Paso, ScriptPython, Viaje, respuestas_error
-from app.servicios.dataset import GestorDataset
+from app.servicios.dataset import MSG_PASO_CANCELADO, GestorDataset
 
 router = APIRouter(prefix="/api/pasos", tags=["pasos"])
 ERRORES = respuestas_error(400, 401, 403, 404, 409, 422)
@@ -21,9 +22,11 @@ def viaje(request: Request) -> Viaje:
 
 
 @router.post("", response_model=Viaje, responses=ERRORES)
-def agregar(request: Request, paso: Paso) -> Viaje:
-    """Agrega un paso al final y devuelve el viaje."""
-    return _gestor(request).agregar_paso(paso)
+async def agregar(request: Request, paso: Paso) -> Viaje:
+    """Agrega un paso al final y devuelve el viaje. Si el navegador cancela, el paso se corta."""
+    return await correr_cancelable(
+        request, _gestor(request).agregar_paso, paso, mensaje=MSG_PASO_CANCELADO
+    )
 
 
 @router.delete("/ultimo", response_model=Viaje, responses=ERRORES)

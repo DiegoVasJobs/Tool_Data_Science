@@ -67,6 +67,7 @@ MSG_OTRA_APERTURA = (
     "Vuelva a abrir la sesión."
 )
 MSG_CONSULTA_CANCELADA = "Se canceló la consulta."
+MSG_PASO_CANCELADO = "Se canceló: el paso no se agregó."
 MSG_PASO_CORTADO = (
     "El archivo se cerró o se abrió otro mientras se creaba el paso. Vuelva a intentarlo."
 )
@@ -678,11 +679,17 @@ class GestorDataset:
         with self._estado:
             return self._generacion, self._origen
 
-    def agregar_paso(self, paso: Paso, generacion: int | None = None) -> Viaje:
+    def agregar_paso(
+        self,
+        paso: Paso,
+        generacion: int | None = None,
+        cancelado: threading.Event | None = None,
+    ) -> Viaje:
         """Agrega un paso al final: crea la vista `paso_N` sobre la anterior y la valida.
 
         Con `generacion` (de `apertura()`), solo lo agrega si lo abierto sigue siendo eso: así
-        reabrir una sesión no aplica sus pasos a otra cosa que se abrió entretanto.
+        reabrir una sesión no aplica sus pasos a otra cosa que se abrió entretanto. Si `cancelado`
+        se activa antes de guardarlo, el paso se corta y no queda.
         """
         with self._lock_abrir:
             with self._estado:
@@ -706,12 +713,18 @@ class GestorDataset:
             with self._estado:
                 self._corte_del_paso = construccion
             try:
-                with construccion.vigilar(self.config.segundos_paso, INTERVALO_INTERRUPCION):
+                with construccion.vigilar(
+                    self.config.segundos_paso, INTERVALO_INTERRUPCION, cancelado
+                ):
                     registro = self._crear_paso(
                         con, paso, n, anterior, relacion_anterior, vista, aux, construccion
                     )
+                if cancelado is not None and cancelado.is_set():
+                    raise Cancelada(MSG_PASO_CANCELADO)
             except BaseException as error:
                 self._borrar_relaciones(con, vista, aux)
+                if cancelado is not None and cancelado.is_set():
+                    raise Cancelada(MSG_PASO_CANCELADO) from None
                 self._traducir_fallo(error, construccion)
                 raise
             finally:

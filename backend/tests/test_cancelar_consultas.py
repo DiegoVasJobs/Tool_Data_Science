@@ -18,8 +18,10 @@ import duckdb
 import pytest
 
 from app.api import dataset as ruta_dataset
+from app.api import pasos as ruta_pasos
 from app.config import Config
 from app.errores import Cancelada, ParametroInvalido
+from app.esquemas import PasoFiltrar, PasoSQL
 from app.servicios import dataset as modulo_dataset
 from app.servicios.dataset import GestorDataset
 from tests.datos import escribir_csv, hacer_config
@@ -369,3 +371,45 @@ def test_esperar_un_perfil_cuyo_calculo_fallo_con_timeouterror_no_queda_en_bucle
     hilo.join(timeout=5)
     assert not hilo.is_alive(), "quien espera quedó en un bucle"
     assert len(errores) == 1 and isinstance(errores[0], TimeoutError)
+
+
+# --- cancelar mientras se agrega un paso (auditoría de accesibilidad de la Fase 7) ---------------
+
+SQL_LENTO = PasoSQL(
+    consulta="SELECT sum(a.range * b.range) s FROM range(10000000) a, range(9999999) b"
+)
+
+
+def test_cancelar_mientras_se_agrega_un_paso_lo_corta_y_no_lo_deja(
+    config: Config, hacer_gestor: Callable[..., GestorDataset]
+) -> None:
+    g = _abrir(config, hacer_gestor)
+    cortar = threading.Event()
+
+    async def correr() -> None:
+        pedido = _PedidoFalso(g, cortar)
+        tarea = asyncio.ensure_future(ruta_pasos.agregar(pedido, SQL_LENTO))  # type: ignore[arg-type]
+        limite = time.monotonic() + LIMITE
+        while g._corte_del_paso is None:  # el paso empezó
+            assert time.monotonic() < limite
+            await asyncio.sleep(0.01)
+        cortar.set()  # la persona pulsó «Cancelar»
+        with pytest.raises(Cancelada):
+            await asyncio.wait_for(tarea, 15)
+
+    asyncio.run(correr())
+    assert g.viaje().pasos == [] and g._cursores == {} and _sin_vigilantes()
+    g.agregar_paso(PasoFiltrar(columna="id", operador="mayor", valor=1))  # se puede seguir
+    assert len(g.viaje().pasos) == 1
+
+
+def test_un_paso_cancelado_antes_de_guardarse_no_queda(
+    config: Config, hacer_gestor: Callable[..., GestorDataset]
+) -> None:
+    g = _abrir(config, hacer_gestor)
+    cancelado = threading.Event()
+    cancelado.set()
+    with pytest.raises(Cancelada):
+        g.agregar_paso(PasoFiltrar(columna="id", operador="mayor", valor=1), cancelado=cancelado)
+    assert g.viaje().pasos == []
+    g.agregar_paso(PasoFiltrar(columna="id", operador="mayor", valor=1))
