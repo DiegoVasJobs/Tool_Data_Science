@@ -1,7 +1,7 @@
 # ADR 0004 — Conexión a bases de datos en servidores
 
 - Fecha: 2026-12-22
-- Estado: propuesta (se acepta con el PR de la Fase 3b)
+- Estado: aceptada (2026-12-23, con el PR de la Fase 3b)
 
 ## Contexto
 

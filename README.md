@@ -18,8 +18,8 @@ Todas con los datos ficticios de `datos_ejemplo/`.
 | Gráfico de barras | Gráfico de líneas |
 | ![Gráfico en celular con tema oscuro](docs/capturas/celular-oscuro-grafico.png) | ![Archivo Excel abierto en celular con tema oscuro](docs/capturas/celular-oscuro-excel.png) |
 | Gráfico en celular, tema oscuro | Excel en celular, tema oscuro |
-| ![Base SQLite abierta en escritorio: selector de tabla con «pedidos» elegida y sus 3000 filas](docs/capturas/escritorio-sqlite.png) | |
-| SQLite con elección de tabla | |
+| ![Base SQLite abierta en escritorio: selector de tabla con «pedidos» elegida y sus 3000 filas](docs/capturas/escritorio-sqlite.png) | ![Tabla de PostgreSQL abierta en escritorio: conexión guardada, lista de tablas, opción «Una parte: las primeras 1000 filas» y la nota de que la tabla tiene más filas](docs/capturas/escritorio-bases-datos.png) |
+| SQLite con elección de tabla | PostgreSQL: las primeras 1000 filas de una tabla |
 
 ## Qué hace hoy
 
