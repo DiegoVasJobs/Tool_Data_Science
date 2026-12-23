@@ -38,13 +38,17 @@ def _puerto_abierto(puerto: int) -> bool:
 
 @pytest.fixture(scope="session", params=list(DESTINOS))
 def entorno(request: pytest.FixtureRequest) -> Entorno:
-    """Un motor con sus datos ficticios sembrados; se salta si no hay contenedores."""
+    """Un motor con sus datos ficticios sembrados; se salta si no hay contenedores.
+
+    Si la contraseña está definida pero el motor no responde, falla en vez de saltarse: así el
+    job `bases-datos` del CI no queda en verde sin haber probado nada.
+    """
     destino = DESTINOS[request.param]
     contrasena = os.environ.get(VARIABLE)
     if not contrasena:
         pytest.skip(f"{AVISO} (falta {VARIABLE})")
     if not _puerto_abierto(destino.puerto):
-        pytest.skip(f"{AVISO} (no responde {destino.motor} en el puerto {destino.puerto})")
+        pytest.fail(f"No responde {destino.motor} en el puerto {destino.puerto}: {AVISO}.")
     datos = Entorno(destino, contrasena)
     sembrar(datos)
     return datos

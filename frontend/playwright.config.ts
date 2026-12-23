@@ -38,6 +38,7 @@ const navegador = usarChromeDelSistema ? { channel: 'chrome' as const } : {}
 export default defineConfig({
   testDir: './tests/e2e',
   outputDir: './test-results',
+  globalSetup: './tests/e2e/global-setup.ts',
   globalTeardown: './tests/e2e/global-teardown.ts',
   workers: 1,
   fullyParallel: false,
@@ -71,6 +72,8 @@ export default defineConfig({
     url: `${URL_BASE}/`,
     timeout: 120_000,
     reuseExistingServer: !process.env.CI,
+    // Almacén de credenciales en memoria solo para este servidor (ver backend/tests/keyring_e2e.py).
+    env: { PYTHON_KEYRING_BACKEND: 'tests.keyring_e2e.KeyringMemoria' },
     stdout: 'pipe',
     stderr: 'pipe',
   },

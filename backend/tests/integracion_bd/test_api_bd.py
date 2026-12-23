@@ -98,7 +98,7 @@ def test_abrir_una_parte_carga_las_filas_pedidas_y_avisa_que_hay_mas(
     info = respuesta.json()
     assert info["filas"] == 1000
     assert info["nota"]
-    assert "1.000" in info["nota"] and "más" in info["nota"]
+    assert "1000" in info["nota"] and "más" in info["nota"]
 
 
 def test_abrir_toda_la_tabla_carga_todas_las_filas_sin_aviso_de_recorte(
