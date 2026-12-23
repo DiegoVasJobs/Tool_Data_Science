@@ -1,7 +1,7 @@
 # ADR 0005 — Transformaciones como vistas encadenadas de DuckDB
 
 - Fecha: 2026-12-23
-- Estado: propuesta (se acepta con el PR de la Fase 4)
+- Estado: aceptada (2026-12-23, con el PR de la Fase 4)
 
 ## Contexto
 
