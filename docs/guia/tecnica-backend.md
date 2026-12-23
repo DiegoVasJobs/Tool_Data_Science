@@ -219,8 +219,8 @@ Luego, según la ruta:
 
 ### 2.8 Exportar (`GET /api/exportar?formato=...&paso=N`)
 
-1. `api/exportar.py::exportar` (ruta `async`) crea un `threading.Event` `cancelado` y corre `GestorDataset.exportar(formato, paso, cancelado)` en un hilo (`run_in_threadpool`). Mientras trabaja, cada `SEGUNDOS_REVISAR_CLIENTE` (0,25 s) mira `request.is_disconnected()`; si el navegador cortó, activa `cancelado`. Si la exportación terminó justo cuando el navegador cortó, llama a `terminar()` y responde `Cancelada`.
-2. Valida (sin tomar nada) que haya archivo y que el paso exista. `servicio_exportar.tomar_cupo()` toma el semáforo de una sola exportación; si está tomado espera hasta `SEGUNDOS_ESPERA_CUPO` (2 s, por si la anterior está terminando de enviarse) y después lanza `Ocupado`.
+1. `api/exportar.py::exportar` (ruta `async`) crea un `threading.Event` `cancelado` y corre `GestorDataset.exportar(formato, paso, cancelado)` en un hilo (`run_in_threadpool`). Mientras trabaja, cada `SEGUNDOS_REVISAR_CLIENTE` (0,25 s) mira `request.is_disconnected()`; si el navegador cortó, activa `cancelado`. Si la exportación terminó justo cuando el navegador cortó, llama a `terminar()` (en un hilo) y responde `Cancelada`. `asyncio.wait` no cancela el trabajo: si la propia ruta se cancela (por ejemplo, al cerrar el servidor), activa `cancelado` y `_terminar_si_hay_archivo` termina el archivo que el hilo entregue igual.
+2. Valida (sin tomar nada) que haya archivo y que el paso exista. `servicio_exportar.tomar_cupo()` toma el semáforo de una sola exportación; si está tomado espera hasta `SEGUNDOS_ESPERA_CUPO` (2 s, por si la anterior está terminando de enviarse) y después lanza `Ocupado`. Solo un pedido espera a la vez (`_ESPERA`); los demás reciben `Ocupado` enseguida y no ocupan un hilo del servidor.
 3. `reservar_salida` crea una carpeta única `<temporal>_exportar/exportar_<id>/` y borra las `exportar_*` de más de 15 minutos.
 4. `abrir_escritor`: conexión aparte con carpeta temporal dentro de esa carpeta, mitad de la memoria, extensión `excel` si hace falta, `allowed_directories = [salida]`, `enable_external_access = false` y `lock_configuration = true`.
 5. `_exportar` abre `_consulta(paso, escritor=escritor, cancelado=cancelado)` (el cursor y el escritor quedan en el mismo `Corte`, con `segundos_exportar`; `vigilar` también revisa `cancelado` y, si se activa, interrumpe y `_consulta` lanza `Cancelada`, «Se canceló la exportación.»), comprueba el tope de filas de Excel, arma un lector de Arrow del cursor y llama a `servicio_exportar.escribir`, que ejecuta `COPY (SELECT ... FROM lote) TO ? (<opciones>)` con la ruta como parámetro. En CSV, los textos que empiezan con `=`, `+`, `-`, `@`, tabulación o retorno de carro llevan un apóstrofo delante.
@@ -890,7 +890,7 @@ Escritura de un paso a CSV, Parquet o Excel (ver 2.8).
 | `ArchivoExportado` | Dataclass: `ruta`, `carpeta`, `nombre`, `tipo`, y campos privados (`_candado`, `_terminado`, `_temporizador`). `vigilar()` arma un `Timer` que llama a `terminar`; `terminar()` es idempotente: cancela el temporizador, libera el cupo una sola vez y borra la carpeta |
 | `mensaje_excel()` | Frase del tope de filas de Excel |
 | `comprobar_filas(formato, filas)` | `ArchivoInvalido` si Excel y `filas > MAX_FILAS_EXCEL` |
-| `tomar_cupo()` / `liberar_cupo()` | Toma esperando hasta `SEGUNDOS_ESPERA_CUPO` (después, `Ocupado`) / libera |
+| `tomar_cupo()` / `liberar_cupo()` | Toma esperando hasta `SEGUNDOS_ESPERA_CUPO`, con un solo pedido en espera (`_ESPERA`); si no, `Ocupado` / libera |
 | `carpeta_exportar(config)`, `limpiar_exportar(config)` | `<carpeta temporal>_exportar` y su limpieza (no si es carpeta permitida) |
 | `_borrar_viejas(carpeta)` | Borra `exportar_*` de más de 15 minutos |
 | `reservar_salida(config)` | Crea la carpeta única con `tempfile.mkdtemp` |
@@ -935,7 +935,7 @@ Constantes de las rutas: `PASO` (parámetro `paso` con `ge=0` y `le=MAX_PASOS`) 
 
 ## 4. Pruebas
 
-Ubicación: `backend/tests/`. Cantidad recolectada el 2026-12-23: **1171 pruebas**. En Windows sin Docker, `uv run pytest` da 1060 que pasan y 111 que se saltan: las 99 con el marcador `bd` (necesitan las bases de Docker, `scripts/bd_pruebas.py pruebas`) y las que solo corren en otro sistema.
+Ubicación: `backend/tests/`. Cantidad recolectada el 2026-12-23: **1173 pruebas**. En Windows sin Docker, `uv run pytest` da 1062 que pasan y 111 que se saltan: las 99 con el marcador `bd` (necesitan las bases de Docker, `scripts/bd_pruebas.py pruebas`) y las que solo corren en otro sistema.
 
 ### Organización
 

@@ -428,7 +428,7 @@ Los servicios hacen el trabajo. No conocen HTTP.
 - `CargaBD`: lo necesario para abrir una tabla: nombre, tabla, función de copia y origen.
 
 **`exportar.py`**: escribe datos a CSV, Parquet o Excel.
-- `tomar_cupo()` y `liberar_cupo()`: permiten una sola exportación a la vez. Si hay otra, el pedido espera hasta 2 segundos (`SEGUNDOS_ESPERA_CUPO`), por si la anterior está terminando, y después responde «ocupado».
+- `tomar_cupo()` y `liberar_cupo()`: permiten una sola exportación a la vez. Si hay otra, el pedido espera hasta 2 segundos (`SEGUNDOS_ESPERA_CUPO`), por si la anterior está terminando, y después responde «ocupado». Solo un pedido puede esperar; los demás reciben «ocupado» de inmediato.
 - `reservar_salida()` y `borrar_salida()`: crean y borran la carpeta temporal de la descarga.
 - `abrir_escritor()`: abre una conexión que solo puede escribir en esa carpeta.
 - `escribir()`: escribe el archivo.
@@ -604,7 +604,7 @@ Un **componente** es una pieza de pantalla. Los datos que recibe se llaman **pro
 - **`TablasConexion.tsx`**: lista de tablas de una conexión con buscador, y opciones «Toda la tabla» o «Una parte». `MAXIMO_VISIBLES` = 300 es el máximo de tablas dibujadas a la vez, para que la lista no se vuelva lenta. `RETARDO_CONTEO_MS` = 400 es la espera antes de actualizar el conteo anunciado.
 - **`Pestanas.tsx`**: las cuatro pestañas (Tabla, Perfil, Gráficos, Viaje) con navegación por teclado (flechas, Inicio y Fin). Un panel se crea al visitarlo por primera vez y luego queda oculto sin perder su estado. `PanelDelPaso` evita que un panel oculto haga pedidos al cambiar de paso. `PESTANAS` es la lista; `SILENCIO` es el anunciador vacío de los paneles ocultos.
 - **`TablaDatos.tsx`**: la tabla de filas, con orden por encabezado y botones de página. Usa **TanStack Table**, una librería de tablas. `FILAS_POR_PAGINA_NORMAL` = 100, `COLUMNAS_TABLA_ANCHA` = 100 y `FILAS_POR_PAGINA_ANCHA` = 25 definen las páginas.
-- **`PerfilVista.tsx`**: una tarjeta por columna con vacíos, distintos, mínimo, máximo, promedio, mini histograma y valores frecuentes. `TarjetaColumna` y `Frecuentes` son sus partes. Dibuja las primeras 50 tarjetas (`LOTE_TARJETAS`); con más columnas aparece «Mostrar 50 columnas más (quedan N)», porque dibujar cientos de tarjetas de una vez congelaba la página.
+- **`PerfilVista.tsx`**: una tarjeta por columna con vacíos, distintos, mínimo, máximo, promedio, mini histograma y valores frecuentes. `TarjetaColumna` y `Frecuentes` son sus partes. Dibuja las primeras 50 tarjetas (`LOTE_TARJETAS`); con más columnas aparece «Mostrar 50 columnas más (quedan N)», porque dibujar cientos de tarjetas de una vez congelaba la página. Al pulsarlo, el foco pasa a la primera tarjeta nueva y un anuncio dice cuántas columnas se ven.
 - **`MiniHistograma.tsx`**: el histograma pequeño de cada tarjeta del perfil. Es decorativo: el texto de la tarjeta ya tiene los números.
 - **`GraficosVista.tsx`**: los selectores de gráfico, el gráfico y la tabla alternativa. `MAX_FILAS_TABLA` = 500: máximo de filas de la tabla alternativa. `EXPLICACION_TIPO`: una frase por tipo de gráfico. `ResultadoGrafico` dibuja el gráfico y `TablaPuntos` la tabla. `CampoReservado` es un selector invisible que ocupa el lugar de uno que no aplica al tipo elegido (por ejemplo, el eje vertical en un histograma), para que el gráfico no salte de lugar al cambiar de tipo.
 - **`LienzoEcharts.tsx`**: el envoltorio de ECharts. Crea el gráfico, lo ajusta al tamaño del contenedor, desactiva la animación si el sistema lo pide y ofrece exportar PNG y SVG. Solo registra las piezas de ECharts que se usan, para que pese menos.
@@ -721,7 +721,7 @@ En orden, de lo más cercano al código a lo más lejano:
 9. **Revisores especializados** (cada PR): uno de código siempre; uno de seguridad si se tocan superficies sensibles; uno de accesibilidad y uno de rendimiento si se toca la interfaz.
 10. **Revisión visual.** Las capturas de las pruebas E2E en 360 px y 1280 px se miran a mano después de cada fase.
 
-Cantidades de pruebas en esta rama: backend, 1.171 recolectadas (1.060 pasan en Windows sin Docker; 111 se saltan: las 99 que necesitan las bases de datos de Docker y algunas que solo corren en otro sistema); frontend, 237 unitarias; E2E, 75 pruebas en 2 tamaños.
+Cantidades de pruebas en esta rama: backend, 1.173 recolectadas (1.062 pasan en Windows sin Docker; 111 se saltan: las 99 que necesitan las bases de datos de Docker y algunas que solo corren en otro sistema); frontend, 239 unitarias; E2E, 75 pruebas en 2 tamaños.
 
 Las pruebas de accesibilidad comprueban cosas como: que todo se pueda usar solo con el teclado, que el foco sea visible, que un lector de pantalla anuncie los cambios y que los colores tengan contraste suficiente.
 

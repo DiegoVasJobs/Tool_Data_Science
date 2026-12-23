@@ -9,6 +9,8 @@ export const REPETICION_ANUNCIO_MS = 100
 let texto = ''
 // Último texto escrito en la región: un texto igual al anterior no cambia el DOM y no se vuelve a leer.
 let ultimo = ''
+// Un solo temporizador a propósito: cada anuncio nuevo, con espera o inmediato, reemplaza al
+// pendiente, para que el lector no lea mensajes viejos uno tras otro.
 let temporizador: number | undefined
 const oyentes = new Set<() => void>()
 

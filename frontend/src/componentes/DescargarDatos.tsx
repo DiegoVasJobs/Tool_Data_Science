@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { api } from '../api/cliente.ts'
 import type { FormatoExportacion } from '../api/tipos.ts'
 import { useDescarga } from '../hooks/useDescarga.ts'
@@ -30,7 +30,18 @@ export function DescargarDatos({
   const idFormato = useId()
   const idNota = useId()
   const botonDescargar = useRef<HTMLButtonElement>(null)
+  // El foco estuvo en «Cancelar» durante esta descarga: si termina sola, el botón desaparece.
+  const focoEnCancelar = useRef(false)
   const avisarExcel = formato === 'xlsx' && filas > FILAS_EXCEL_LENTO
+
+  useEffect(() => {
+    if (ocupado) return
+    // Al terminar (bien o con error), si el foco quedó en el cuerpo de la página porque
+    // «Cancelar» se quitó, vuelve al botón de descarga en vez de perderse.
+    const perdido = document.activeElement === null || document.activeElement === document.body
+    if (focoEnCancelar.current && perdido) botonDescargar.current?.focus()
+    focoEnCancelar.current = false
+  }, [ocupado])
 
   function iniciar() {
     if (ocupado) return
@@ -77,7 +88,12 @@ export function DescargarDatos({
       {ocupado && (
         <div className="descarga-preparando">
           <Cargando texto="Preparando la descarga…" />
-          <button type="button" className="boton boton-secundario" onClick={cancelarYVolver}>
+          <button
+            type="button"
+            className="boton boton-secundario"
+            onClick={cancelarYVolver}
+            onFocus={() => (focoEnCancelar.current = true)}
+          >
             Cancelar
           </button>
         </div>

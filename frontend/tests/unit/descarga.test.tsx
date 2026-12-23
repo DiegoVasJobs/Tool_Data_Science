@@ -250,6 +250,23 @@ describe('cancelar la preparación de la descarga', () => {
     await waitFor(() => expect(leerAnuncio()).toBe('Se canceló la descarga.'), { timeout: RETARDO_ANUNCIO_MS * 3 })
   })
 
+  it('si la descarga termina con el foco en Cancelar, el foco vuelve a «Descargar datos» (A-1)', async () => {
+    let responder: (r: Response) => void = () => undefined
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockImplementation(() => new Promise<Response>((resolver) => (responder = resolver))),
+    )
+    render(<DescargarDatos paso={1} nombreArchivo="ventas.csv" filas={200} />)
+    const descargarBoton = screen.getByRole('button', { name: 'Descargar datos' })
+    fireEvent.click(descargarBoton)
+    const cancelarBoton = await screen.findByRole('button', { name: 'Cancelar' })
+    cancelarBoton.focus()
+    // Termina sola (aquí con un error del servidor): «Cancelar» desaparece.
+    responder(new Response(JSON.stringify({ detalle: 'No se pudo exportar.' }), { status: 422 }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancelar' })).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(descargarBoton))
+  })
+
   it('después de cancelar se puede descargar de nuevo', async () => {
     fetchColgado()
     render(<DescargarDatos paso={1} nombreArchivo="ventas.csv" filas={200} />)

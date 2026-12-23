@@ -60,6 +60,8 @@ _APOSTROFO = "''''"  # el texto `'` como literal de SQL
 _INICIOS_PELIGROSOS = "'=', '+', '-', '@', chr(9), chr(13)"
 _CARACTERES_PELIGROSOS = frozenset("=+-@\t\r")  # los mismos, para los nombres de columna
 _CUPO = threading.Semaphore(1)  # una exportación a la vez: cada una usa memoria y disco propios
+# A lo sumo un pedido espera el cupo: los demás reciben `Ocupado` enseguida y no ocupan un hilo.
+_ESPERA = threading.Semaphore(1)
 # Un pedido que llega justo cuando la anterior termina de enviarse espera esto antes del 429.
 SEGUNDOS_ESPERA_CUPO = 2.0
 SEGUNDOS_MAX_ENVIO = 600.0  # después de este tiempo se borra el archivo y se libera el cupo
@@ -125,11 +127,19 @@ def comprobar_filas(formato: FormatoExportacion, filas: int) -> None:
 def tomar_cupo() -> None:
     """Reserva el lugar de la única exportación posible. Si sigue tomado después de
     `SEGUNDOS_ESPERA_CUPO` (la anterior puede estar terminando de enviarse), lanza `Ocupado`.
+    Solo un pedido espera a la vez; si ya hay uno esperando, `Ocupado` enseguida.
 
     Se libera con `liberar_cupo` si la exportación falla, o con `ArchivoExportado.terminar`.
     """
-    if not _CUPO.acquire(timeout=SEGUNDOS_ESPERA_CUPO):
+    if _CUPO.acquire(blocking=False):
+        return
+    if not _ESPERA.acquire(blocking=False):
         raise Ocupado(MSG_OCUPADO)
+    try:
+        if not _CUPO.acquire(timeout=SEGUNDOS_ESPERA_CUPO):
+            raise Ocupado(MSG_OCUPADO)
+    finally:
+        _ESPERA.release()
 
 
 def liberar_cupo() -> None:

@@ -261,9 +261,9 @@ Un servidor local sigue siendo un blanco: cualquier página abierta en el mismo 
 ## Calidad
 
 - **Pruebas:**
-  - Backend (pytest, `backend/tests/`): 1171 recolectadas. 1060 corren sin Docker en Windows y 111 se saltan: las del marcador `bd` (99 recolectadas) necesitan Docker y otras se saltan por diseño, por ejemplo IPv6 en SQL Server.
+  - Backend (pytest, `backend/tests/`): 1173 recolectadas. 1062 corren sin Docker en Windows y 111 se saltan: las del marcador `bd` (99 recolectadas) necesitan Docker y otras se saltan por diseño, por ejemplo IPv6 en SQL Server.
   - Integración con bases de datos: PostgreSQL, MariaDB y SQL Server en contenedores con datos ficticios (`uv run python ../scripts/bd_pruebas.py pruebas` desde `backend/`).
-  - Frontend (Vitest, `frontend/tests/unit/`): 237.
+  - Frontend (Vitest, `frontend/tests/unit/`): 239.
   - E2E (Playwright, `frontend/tests/e2e/`): 150, que son 75 en celular de 360 px y 75 en escritorio de 1280 px. Las 12 de bases de datos (6 por tamaño) necesitan PostgreSQL en Docker: `uv run python ../scripts/bd_pruebas.py e2e` desde `backend/`. Cada prueba exige 0 errores de consola, 0 violaciones de CSP y 0 peticiones a otros sitios; también se miden el salto de diseño (CLS menor de 0,02 en la carga) y la estabilidad del gráfico al actualizarse y al cambiar de tipo. El CI también controla el peso de la página (`npm run presupuesto`: la entrada no puede pasar 150 KB en gzip).
   - Los datos de todas las pruebas son ficticios.
 - **Verificaciones estáticas:** ruff (lint y formato) y mypy en el backend; ESLint y `tsc` en el frontend.

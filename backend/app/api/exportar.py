@@ -11,8 +11,16 @@ from starlette.concurrency import run_in_threadpool
 from app.errores import Cancelada
 from app.esquemas import MAX_PASOS, FormatoExportacion, respuestas_error
 from app.servicios.dataset import MSG_EXPORTACION_CANCELADA, GestorDataset
+from app.servicios.exportar import ArchivoExportado
 
 SEGUNDOS_REVISAR_CLIENTE = 0.25  # cada cuánto se mira si el navegador cortó la descarga
+
+
+def _terminar_si_hay_archivo(trabajo: "asyncio.Future[ArchivoExportado]") -> None:
+    """Termina el archivo que entregó una exportación cuya ruta ya no lo va a enviar."""
+    if not trabajo.cancelled() and trabajo.exception() is None:
+        trabajo.result().terminar()
+
 
 router = APIRouter(prefix="/api/exportar", tags=["exportar"])
 ERRORES = respuestas_error(400, 401, 403, 404, 409, 422, 429)
@@ -44,15 +52,22 @@ async def exportar(
     gestor: GestorDataset = request.app.state.gestor
     cancelado = threading.Event()
     trabajo = asyncio.ensure_future(run_in_threadpool(gestor.exportar, formato, paso, cancelado))
-    while not trabajo.done():
-        if await request.is_disconnected():
-            cancelado.set()
-            break
-        await asyncio.wait({trabajo}, timeout=SEGUNDOS_REVISAR_CLIENTE)
-    archivo = await trabajo
+    try:
+        # `asyncio.wait` no cancela `trabajo`: su resultado siempre llega y se puede terminar.
+        while not trabajo.done():
+            if not cancelado.is_set() and await request.is_disconnected():
+                cancelado.set()
+            await asyncio.wait({trabajo}, timeout=SEGUNDOS_REVISAR_CLIENTE)
+    except BaseException:
+        # Se canceló la ruta (por ejemplo, al cerrar el servidor) con el hilo trabajando: se le
+        # pide cortar y, si igual entrega un archivo, se borra y se libera el cupo.
+        cancelado.set()
+        trabajo.add_done_callback(_terminar_si_hay_archivo)
+        raise
+    archivo = trabajo.result()
     if cancelado.is_set():
         # Terminó justo cuando el navegador cortó: nadie lo va a recibir.
-        archivo.terminar()
+        await run_in_threadpool(archivo.terminar)
         raise Cancelada(MSG_EXPORTACION_CANCELADA)
     return FileResponse(
         archivo.ruta,

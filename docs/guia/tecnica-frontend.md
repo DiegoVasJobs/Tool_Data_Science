@@ -92,7 +92,7 @@ frontend/
     hooks/                 Hooks de React
     componentes/           Vistas
   tests/
-    unit/                  Vitest (12 archivos, 237 pruebas)
+    unit/                  Vitest (12 archivos, 239 pruebas)
     e2e/                   Playwright (12 archivos, 75 pruebas × 2 tamaños) + ayudas, global-setup y global-teardown
     fixtures/              Datos ficticios para E2E (los genera scripts/generar_ejemplos.py)
   dist/, node_modules/, playwright-report/, test-results/   Generados e ignorados por git
@@ -173,7 +173,7 @@ Estado en `App`: `eleccion = {numero, indice} | null`. `indicePaso` se deriva as
 
 ### 2.5 Perfil
 
-`PerfilVista({paso})`: `useCarga('perfil:<paso>')` -> `GET /api/dataset/perfil`. Anuncia «Perfil listo». Dibuja una lista de tarjetas (`TarjetaColumna`) con vacíos y porcentaje, valores distintos (con `≈` y «(aproximado)» si `unicos_aproximado`), mínimo y máximo (numéricas y fechas), promedio (numéricas), el mini histograma (`MiniHistograma`) y los valores más frecuentes (`Frecuentes`, con una nota si `frecuentes_aproximado`). El perfil se calcula aparte de la tabla: tabla y gráficos se usan mientras el perfil carga. Se dibujan las primeras `LOTE_TARJETAS` (50) tarjetas y un botón «Mostrar 50 columnas más (quedan N)» agrega otras 50 y lleva el foco al título de la primera nueva: con cientos de columnas, dibujarlas todas bloqueaba la página (665 ms con 300 columnas; 301 ms con el lote). La cantidad vuelve a 50 al cambiar de archivo o de paso, porque la vista se vuelve a montar.
+`PerfilVista({paso})`: `useCarga('perfil:<paso>')` -> `GET /api/dataset/perfil`. Anuncia «Perfil listo». Dibuja una lista de tarjetas (`TarjetaColumna`) con vacíos y porcentaje, valores distintos (con `≈` y «(aproximado)» si `unicos_aproximado`), mínimo y máximo (numéricas y fechas), promedio (numéricas), el mini histograma (`MiniHistograma`) y los valores más frecuentes (`Frecuentes`, con una nota si `frecuentes_aproximado`). El perfil se calcula aparte de la tabla: tabla y gráficos se usan mientras el perfil carga. Se dibujan las primeras `LOTE_TARJETAS` (50) tarjetas y un botón «Mostrar 50 columnas más (quedan N)» agrega otras 50, lleva el foco al título de la primera nueva y anuncia «Se muestran N de M columnas.»: con cientos de columnas, dibujarlas todas bloqueaba la página (665 ms con 300 columnas; 301 ms con el lote). La cantidad vuelve a 50 al cambiar de archivo o de paso, porque la vista se vuelve a montar.
 
 ### 2.6 Gráficos
 
@@ -585,7 +585,7 @@ Una prueba (`opcionesGrafico.test.ts`, «paleta y index.css») comprueba que las
 
 **`BotonesImagen.tsx`** — «Descargar PNG» y «Descargar SVG». Props: `exportador` (ref), `nombreBase`, `tipo`. Si el gráfico aún no está listo lanza `ErrorDescarga('El gráfico todavía no está listo. Espere un momento e intente de nuevo.')`. Los botones usan `aria-disabled={ocupado}`.
 
-**`DescargarDatos.tsx`** — formato (selector CSV, Parquet, Excel; por defecto CSV) y «Descargar datos». Props: `paso`, `nombreArchivo` y `filas` (del paso mostrado). Constantes `FORMATOS`, `FILAS_EXCEL_LENTO` (200 000) y `NOTA_EXCEL`. El nombre alterno usa el sufijo `paso_N` o `datos` (sin paso). Con Excel y más de `FILAS_EXCEL_LENTO` filas muestra la nota «Excel con muchas filas puede tardar varios segundos. CSV o Parquet son más rápidos.», enlazada al botón con `aria-describedby`; con Excel elegido el espacio de la nota queda reservado (`.nota-descarga`: dos líneas en celular, una desde 640 px). Mientras prepara muestra «Preparando la descarga…» con «Cancelar» (el foco vuelve a «Descargar datos»), y el error si falla.
+**`DescargarDatos.tsx`** — formato (selector CSV, Parquet, Excel; por defecto CSV) y «Descargar datos». Props: `paso`, `nombreArchivo` y `filas` (del paso mostrado). Constantes `FORMATOS`, `FILAS_EXCEL_LENTO` (200 000) y `NOTA_EXCEL`. El nombre alterno usa el sufijo `paso_N` o `datos` (sin paso). Con Excel y más de `FILAS_EXCEL_LENTO` filas muestra la nota «Excel con muchas filas puede tardar varios segundos. CSV o Parquet son más rápidos.», enlazada al botón con `aria-describedby`; con Excel elegido el espacio de la nota queda reservado (`.nota-descarga`: dos líneas en celular, una desde 640 px). Mientras prepara muestra «Preparando la descarga…» con «Cancelar» (el foco vuelve a «Descargar datos»), y el error si falla. Si la descarga termina sola con el foco en «Cancelar» (que desaparece), un efecto devuelve el foco a «Descargar datos» en vez de dejarlo en el cuerpo de la página.
 
 **`ViajeVista.tsx`** — 2.7. Constante `cargarDiagrama` (precarga). Props: ver `PropsViaje`. Estado: `formulario`, `confirmando`, `errorAccion`; referencias de botones y `pendiente` (`{foco: 'ultimo' | 'origen' | null, anuncio: 'agregado' | 'quitado' | 'todos'}`). `useDescarga` propio para el script. Funciones: `agregar`, `deshacer`, `quitarTodos`, `descargarScript`, `cancelarConfirmacion`, `elegir(indice)` (ignora el paso ya elegido, lo elige y anuncia «Se muestra el paso N: …» u «Origen»). El efecto con `[total]` ejecuta el `pendiente` y lleva un `eslint-disable` de `exhaustive-deps` justificado: solo cambia `total` cuando llega el viaje actualizado y `pasos`/`anunciar` son los de ese mismo render. Subcomponentes `ItemPaso` y `DetallePaso`. Si los pasos no se pueden cargar muestra el error con «Intentar de nuevo» y las demás pestañas siguen funcionando.
 
@@ -664,7 +664,7 @@ Definidas en `:root` (claro) y redefinidas dentro de `@media (prefers-color-sche
 
 | Tipo | Comando | Resultado |
 |---|---|---|
-| Unitarias y de componentes | `npm test` (en `frontend/`) | 12 archivos, **237 pruebas** pasan |
+| Unitarias y de componentes | `npm test` (en `frontend/`) | 12 archivos, **239 pruebas** pasan |
 | E2E | `npm run e2e` | **75 pruebas** en 12 archivos, cada una en 2 proyectos (celular 360 × 740 y escritorio 1280 × 800) = 150 ejecuciones. Las 6 pruebas de `bases-datos.spec.ts` se saltan si no hay PostgreSQL de pruebas (en el CI nunca se saltan) |
 
 
@@ -684,8 +684,8 @@ Corren con Vitest 5.1.2; las que necesitan DOM declaran `// @vitest-environment 
 | `viajeVista.test.tsx` | Componente `ViajeVista` y `App` con `fetch` simulado: sin pasos; agregar un paso (envío, lista, foco, pestañas piden ese paso); elegir origen o paso; deshacer; quitar todos con confirmación (foco en Cancelar, Escape); un valor inválido muestra una frase y no envía; error del servidor con el formulario abierto; pasos sin cargar; formularios de agrupar y unir; accesibilidad (obligatorios, un error se lee una sola vez, anuncios, foco); pestañas ocultas no piden al cambiar de paso (P-2); tabla del Sankey con `th scope="row"`; si no se leen las columnas del otro archivo vuelve el campo de texto (U-1); `useViaje` con respuesta de una apertura anterior (S-5); descarga del script con el nombre del servidor y limpieza del nombre |
 | `basesDatos.test.tsx` | `FormularioConexion` (puerto por motor, campo de contraseña, validación, probar con éxito y con error, guardar sin dejar la contraseña, selector y notas de cifrado, advertencia sin cifrar, regiones de estado, cancelar vacía la contraseña); `TablasConexion` (foco, búsqueda, conteo con retardo, modos de carga, error); `PanelBasesDatos` (lista vacía, motor legible sin contraseña, aviso, borrar con confirmación y foco, Escape); `App` (cada botón pliega solo su panel) |
 | `anuncios.test.tsx` | `anunciar` espera el retardo y solo dice el último texto; repetir el mismo texto vacía la región y lo vuelve a escribir; `RegionViva` muestra el texto y se vacía al desmontar |
-| `perfilVista.test.tsx` | Con más de 50 columnas dibuja 50 tarjetas y el botón agrega otras 50 llevando el foco a la primera nueva; sin más de 50 columnas no hay botón |
-| `descarga.test.tsx` | `nombreDeContentDisposition`, `nombreDescarga`, `limpiarNombre`; `api.exportar` (formato, paso, nombre del servidor o alterno, error); `DescargarDatos`; `guardarArchivo` (libera el enlace pasados 10 s, no antes); cancelación al desmontar y con «Cancelar» (no es error, anuncia y libera; una descarga nueva no la pisa), nota de Excel con muchas filas, no guarda si termina después de cancelar, errores desconocidos y `ErrorDescarga` |
+| `perfilVista.test.tsx` | Con más de 50 columnas dibuja 50 tarjetas y el botón agrega otras 50 llevando el foco a la primera nueva; al mostrar más anuncia cuántas se ven; sin más de 50 columnas no hay botón |
+| `descarga.test.tsx` | `nombreDeContentDisposition`, `nombreDescarga`, `limpiarNombre`; `api.exportar` (formato, paso, nombre del servidor o alterno, error); `DescargarDatos`; `guardarArchivo` (libera el enlace pasados 10 s, no antes); cancelación al desmontar y con «Cancelar» (no es error, anuncia y libera; una descarga nueva no la pisa; si termina sola con el foco en «Cancelar», el foco vuelve a «Descargar datos»), nota de Excel con muchas filas, no guarda si termina después de cancelar, errores desconocidos y `ErrorDescarga` |
 
 ### Pruebas E2E (`tests/e2e/`)
 

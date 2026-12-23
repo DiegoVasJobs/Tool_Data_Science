@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../../src/api/cliente.ts'
 import type { PerfilColumna } from '../../src/api/tipos.ts'
 import { PerfilVista } from '../../src/componentes/PerfilVista.tsx'
+import { AnunciosContexto } from '../../src/hooks/useAnunciar.ts'
+import { anunciar, leerAnuncio, reiniciarAnuncios, RETARDO_ANUNCIO_MS } from '../../src/lib/anuncios.ts'
 
 function columna(i: number): PerfilColumna {
   return { nombre: `c${i}`, tipo: 'texto', nulos: 0, unicos: 1, unicos_aproximado: false, frecuentes: null } as unknown as PerfilColumna
@@ -15,6 +17,7 @@ function perfilCon(n: number) {
 
 afterEach(() => {
   cleanup()
+  reiniciarAnuncios()
   vi.restoreAllMocks()
 })
 
@@ -33,6 +36,17 @@ describe('PerfilVista con muchas columnas', () => {
     await waitFor(() => expect(lista.querySelectorAll(':scope > li')).toHaveLength(120))
     expect(document.activeElement?.textContent).toBe('c101')
     expect(screen.queryByRole('button', { name: /columnas más/ })).toBeNull()
+  })
+
+  it('al mostrar más columnas anuncia cuántas se ven (A-2)', async () => {
+    vi.spyOn(api, 'perfil').mockResolvedValue(perfilCon(120))
+    render(
+      <AnunciosContexto.Provider value={anunciar}>
+        <PerfilVista paso={0} />
+      </AnunciosContexto.Provider>,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Mostrar 50 columnas más (quedan 70)' }))
+    await waitFor(() => expect(leerAnuncio()).toBe('Se muestran 100 de 120 columnas.'), { timeout: RETARDO_ANUNCIO_MS * 3 })
   })
 
   it('sin más de 50 columnas no hay botón', async () => {

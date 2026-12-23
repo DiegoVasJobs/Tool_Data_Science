@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api/cliente.ts'
 import type { PerfilColumna } from '../api/tipos.ts'
-import { useAnunciarCuando } from '../hooks/useAnunciar.ts'
+import { useAnunciar, useAnunciarCuando } from '../hooks/useAnunciar.ts'
 import { useCarga } from '../hooks/useCarga.ts'
 import {
   ETIQUETA_TIPO,
@@ -21,6 +21,7 @@ const LOTE_TARJETAS = 50
 export function PerfilVista({ paso }: { paso?: number }) {
   const carga = useCarga(`perfil:${paso ?? 0}`, (senal) => api.perfil(paso, senal))
   useAnunciarCuando(carga.datos !== null ? 'Perfil listo' : null)
+  const anunciar = useAnunciar()
   // La vista se remonta al cambiar de archivo o de paso (`key` en `Pestanas`), así que la cantidad vuelve a un lote.
   const [visibles, setVisibles] = useState(LOTE_TARJETAS)
   const lista = useRef<HTMLUListElement>(null)
@@ -51,6 +52,9 @@ export function PerfilVista({ paso }: { paso?: number }) {
           onClick={() => {
             primeraNueva.current = visibles
             setVisibles(visibles + LOTE_TARJETAS)
+            // El foco va a la primera tarjeta nueva; el anuncio dice cuántas se ven ahora.
+            const total = columnas.length
+            anunciar(`Se muestran ${formatearEntero(Math.min(visibles + LOTE_TARJETAS, total))} de ${formatearEntero(total)} columnas.`)
           }}
         >
           Mostrar {Math.min(LOTE_TARJETAS, quedan)} columnas más (quedan {formatearEntero(quedan)})

@@ -783,3 +783,67 @@ def test_terminar_libera_el_cupo_aunque_no_pueda_borrar_la_carpeta(
     monkeypatch.undo()
     g.exportar("csv", 0).terminar()  # el cupo ya estaba libre
     modulo_exportar.borrar_salida(archivo.carpeta)
+
+
+# --- revisión de seguridad del tramo final (S-1, S-2) ---------------------------------------------
+
+
+def test_a_lo_sumo_un_pedido_espera_el_cupo_y_los_demas_reciben_429_enseguida(
+    config: Config, hacer_gestor: Callable[..., GestorDataset], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Muchos pedidos a la vez no dejan bloqueados muchos hilos del servidor durante la espera."""
+    monkeypatch.setattr(modulo_exportar, "SEGUNDOS_ESPERA_CUPO", 2.0)
+    g = _abrir_t(config, hacer_gestor)
+    tomado = g.exportar("csv", 0)  # el cupo queda tomado
+    esperando = threading.Thread(target=lambda: pytest.raises(Ocupado, modulo_exportar.tomar_cupo))
+    esperando.start()
+    # Sin tiempos fijos (E-037): se espera a que el primero ocupe de verdad el lugar de espera.
+    limite = time.monotonic() + 10
+    while modulo_exportar._ESPERA.acquire(blocking=False):
+        modulo_exportar._ESPERA.release()
+        assert time.monotonic() < limite, "el primer pedido nunca empezó a esperar"
+        time.sleep(0.01)
+    inicio = time.monotonic()
+    with pytest.raises(Ocupado):
+        modulo_exportar.tomar_cupo()
+    assert time.monotonic() - inicio < 0.5
+    esperando.join(timeout=10)
+    tomado.terminar()
+    g.exportar("csv", 0).terminar()
+
+
+def test_si_se_cancela_la_ruta_el_archivo_que_termina_despues_se_borra_y_libera_el_cupo(
+    config: Config, hacer_gestor: Callable[..., GestorDataset], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Si la corrutina de la ruta se cancela (por ejemplo, al cerrar el servidor) mientras el hilo
+    escribe, el archivo que el hilo termina igual no queda esperando el temporizador de 600 s."""
+    g = _abrir_t(config, hacer_gestor)
+    dentro = threading.Event()
+    soltar = threading.Event()
+    escribir = modulo_exportar.escribir
+
+    def lenta(*args: Any, **kwargs: Any) -> Any:
+        dentro.set()
+        assert soltar.wait(30)  # trabajo en Python: la interrupción de DuckDB no lo corta
+        return escribir(*args, **kwargs)
+
+    monkeypatch.setattr(modulo_exportar, "escribir", lenta)
+
+    async def correr() -> None:
+        tarea = asyncio.ensure_future(
+            ruta_exportar.exportar(_PedidoFalso(g, threading.Event()), "csv", 0)  # type: ignore[arg-type]
+        )
+        assert await asyncio.to_thread(dentro.wait, 30)
+        tarea.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await tarea
+        soltar.set()
+        # El hilo termina y entrega el archivo: alguien tiene que borrarlo y liberar el cupo.
+        limite = time.monotonic() + 10
+        while list(modulo_exportar.carpeta_exportar(config).glob("exportar_*")):
+            assert time.monotonic() < limite, "la carpeta temporal quedó"
+            await asyncio.sleep(0.05)
+
+    asyncio.run(correr())
+    monkeypatch.undo()
+    g.exportar("csv", 0).terminar()  # el cupo quedó libre
