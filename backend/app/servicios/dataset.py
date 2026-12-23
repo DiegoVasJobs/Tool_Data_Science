@@ -31,6 +31,8 @@ from app.esquemas import (
     Grafico,
     InfoDataset,
     InfoPaso,
+    OrigenArchivo,
+    OrigenBD,
     PaginaFilas,
     Paso,
     PasoCambiarTipo,
@@ -132,6 +134,9 @@ class GestorDataset:
         self._info: InfoDataset | None = None
         # De dónde salieron los datos abiertos (para el script de Python del viaje).
         self._fuente: dominio_script.Fuente | None = None
+        # Pedido con que se abrió el origen (para guardar la sesión, ADR 0006). None si se abrió
+        # sin pedido (por ejemplo, desde las pruebas del servicio).
+        self._origen: OrigenArchivo | OrigenBD | None = None
         self._generacion = 0  # cambia en cada apertura o cierre
         # Cada cursor en curso y el paso (0 = origen) que consulta.
         self._cursores: dict[duckdb.DuckDBPyConnection, int] = {}
@@ -155,13 +160,26 @@ class GestorDataset:
 
     # --- abrir y cerrar ---------------------------------------------------------------------
 
-    def abrir(self, ruta: Path, tabla: str | None) -> InfoDataset:
+    def abrir(
+        self, ruta: Path, tabla: str | None, origen: OrigenArchivo | None = None
+    ) -> InfoDataset:
+        """Abre un archivo. `origen` es el pedido de la API (`archivo_id`), para guardar la sesión;
+        se guarda con la hoja o tabla que realmente se abrió, no «la primera»."""
+
         def cargar_archivo(con: duckdb.DuckDBPyConnection) -> tuple[str | None, str | None]:
             return cargar.cargar(con, ruta, tabla, self.config), None
 
         formato = cargar.FORMATOS.get(ruta.suffix.lower())
         fuente = dominio_script.FuenteArchivo(str(ruta), formato, tabla) if formato else None
-        return self._abrir(ruta.name, cargar_archivo, lambda m: cargar.no_se_pudo(ruta, m), fuente)
+
+        def completar(info: InfoDataset) -> OrigenArchivo | None:
+            if origen is None:
+                return None
+            return origen.model_copy(update={"tabla": info.tabla})
+
+        return self._abrir(
+            ruta.name, cargar_archivo, lambda m: cargar.no_se_pudo(ruta, m), fuente, completar
+        )
 
     def abrir_bd(
         self,
@@ -169,15 +187,17 @@ class GestorDataset:
         tabla: str,
         cargar_bd: Callable[[duckdb.DuckDBPyConnection], tuple[str | None, str | None]],
         fuente: dominio_script.FuenteBD | None = None,
+        origen: OrigenBD | None = None,
     ) -> InfoDataset:
         """Abre una tabla de una base de datos. `cargar_bd(con)` crea `datos` y devuelve
         (nombre de la tabla, nota). `nombre` es el de la conexión y `tabla`, el que va en los
-        mensajes de error. `fuente` es de dónde se leyó, para el script del viaje."""
+        mensajes de error. `fuente` es de dónde se leyó, para el script del viaje; `origen`, el
+        pedido de la API, para guardar la sesión."""
 
         def sin_datos(motivo: str) -> ArchivoInvalido:
             return ArchivoInvalido(f"No se pudo leer la tabla «{tabla}»: {motivo}")
 
-        return self._abrir(nombre, cargar_bd, sin_datos, fuente)
+        return self._abrir(nombre, cargar_bd, sin_datos, fuente, lambda _info: origen)
 
     @contextlib.contextmanager
     def _exclusivo_cortando_el_paso(self, motivo: str = MSG_PASO_CORTADO) -> Iterator[None]:
@@ -200,6 +220,7 @@ class GestorDataset:
         cargar_datos: Callable[[duckdb.DuckDBPyConnection], tuple[str | None, str | None]],
         no_se_pudo: Callable[[str], ArchivoInvalido],
         fuente: dominio_script.Fuente | None = None,
+        origen: Callable[[InfoDataset], OrigenArchivo | OrigenBD | None] = lambda _info: None,
     ) -> InfoDataset:
         with self._exclusivo_cortando_el_paso():
             self._cerrar()
@@ -225,6 +246,7 @@ class GestorDataset:
             )
             with self._estado:
                 self._con, self._info, self._fuente = con, info, fuente
+                self._origen = origen(info)
             return info
 
     def cerrar(self) -> None:
@@ -239,6 +261,7 @@ class GestorDataset:
             self._con = None
             self._info = None
             self._fuente = None
+            self._origen = None
             self._pasos = []
             self._quitando = None
             self._perfiles.clear()
@@ -615,6 +638,17 @@ class GestorDataset:
         if self._info is None:
             raise SinDataset()
         return Viaje(origen=self._info, pasos=[r.info for r in self._pasos])
+
+    def receta(self) -> tuple[OrigenArchivo | OrigenBD, list[Paso]]:
+        """Lo abierto y los pasos aplicados, para guardar la sesión (ADR 0006)."""
+        with self._estado:
+            if self._info is None:
+                raise SinDataset()
+            if self._origen is None:
+                raise SinDataset(
+                    "No se puede guardar esta sesión: vuelva a abrir el archivo o la tabla."
+                )
+            return self._origen, [r.info.paso for r in self._pasos]
 
     def agregar_paso(self, paso: Paso) -> Viaje:
         """Agrega un paso al final: crea la vista `paso_N` sobre la anterior y la valida."""

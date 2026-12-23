@@ -2,7 +2,7 @@
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr
 
 # Valor de una celda en JSON. Las fechas van como texto "YYYY-MM-DD".
 Valor = str | int | float | bool | None
@@ -306,3 +306,73 @@ class ScriptPython(BaseModel):
         description="Nombre sugerido para guardarlo, por ejemplo viaje_ventas.py"
     )
     contenido: str
+
+
+# --- Sesiones guardadas (Fase 6, ADR 0006) -----------------------------------------------------
+
+VERSION_SESION: Literal[1] = 1  # versión del formato del archivo de sesión
+FORMATO_SESION: Literal["tool-data-science/sesion"] = "tool-data-science/sesion"
+MAX_BYTES_SESION = 1_000_000  # tamaño máximo de un archivo de sesión importado
+NombreSesion = Annotated[str, Field(min_length=1, max_length=80)]
+
+
+class OrigenArchivo(AbrirDataset):
+    """Pedido con que se abrió un archivo; `tabla` es la hoja o tabla que realmente se abrió."""
+
+    model_config = ConfigDict(extra="forbid")
+    tipo: Literal["archivo"] = "archivo"
+
+
+class OrigenBD(AbrirTablaBD):
+    """Pedido con que se abrió una tabla de una base en un servidor (sin contraseña ni URL)."""
+
+    model_config = ConfigDict(extra="forbid")
+    tipo: Literal["bd"] = "bd"
+
+
+OrigenSesion = Annotated[OrigenArchivo | OrigenBD, Field(discriminator="tipo")]
+
+
+class ContenidoSesion(BaseModel):
+    """Lo que se guarda en `datos/.tds/sesiones/<id>.json` y lo que se exporta o importa: la
+    receta (qué se abrió y qué pasos se aplicaron), nunca los datos."""
+
+    model_config = ConfigDict(extra="forbid")
+    formato: Literal["tool-data-science/sesion"] = FORMATO_SESION
+    version: Literal[1] = VERSION_SESION
+    nombre: NombreSesion
+    creada: AwareDatetime
+    actualizada: AwareDatetime
+    origen: OrigenSesion
+    pasos: list[Paso] = Field(default_factory=list, max_length=MAX_PASOS)
+
+
+class Sesion(BaseModel):
+    """Una sesión de la lista."""
+
+    id: str = Field(description="Identificador generado por el servidor")
+    nombre: str
+    creada: AwareDatetime
+    actualizada: AwareDatetime
+    origen: str = Field(description="Qué se abre, en una frase: archivo y hoja, o conexión y tabla")
+    pasos: int = Field(description="Cantidad de pasos del viaje")
+
+
+class GuardarSesion(BaseModel):
+    nombre: NombreSesion
+
+
+class RenombrarSesion(BaseModel):
+    nombre: NombreSesion
+
+
+class SesionAbierta(BaseModel):
+    """Resultado de reabrir una sesión: lo abierto y cuántos pasos se pudieron aplicar."""
+
+    info: InfoDataset = Field(description="El origen abierto (como al abrir un archivo o tabla)")
+    aplicados: int = Field(description="Pasos que se aplicaron, en orden")
+    total: int = Field(description="Pasos que tenía la sesión")
+    aviso: str | None = Field(
+        default=None,
+        description="Si un paso no se pudo aplicar: cuál y por qué, en una frase",
+    )
