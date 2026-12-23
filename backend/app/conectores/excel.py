@@ -14,6 +14,7 @@ no vacía de esa columna con su tipo nativo.
 
 import datetime
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,23 +35,44 @@ _MSG_SIN_EXTENSION = (
 )
 
 
-def _comprobar_tamano(ruta: Path, max_descomprimido: int) -> None:
-    """Rechaza un .xlsx cuyo contenido descomprimido (suma declarada en el zip) pasa el tope.
+_BLOQUE = 1024 * 1024
 
-    python-calamine lee el libro completo en memoria; esto se mide antes de abrirlo.
+
+def _demasiado_grande(total: int, max_descomprimido: int) -> ArchivoInvalido:
+    return ArchivoInvalido(
+        f"El archivo Excel es demasiado grande para abrirlo: ocupa {total // 1024**2} MB "
+        f"descomprimido y el máximo es {max_descomprimido // 1024**2} MB."
+    )
+
+
+def _comprobar_tamano(ruta: Path, max_descomprimido: int) -> None:
+    """Rechaza un .xlsx cuyo contenido descomprimido pasa el tope.
+
+    python-calamine lee el libro completo en memoria; esto se mide antes de abrirlo. Primero
+    se suma el tamaño declarado en el zip (rápido) y después se cuentan los bytes descomprimidos,
+    por bloques, cortando apenas se pasa del tope. Si el tamaño declarado es falso, `zipfile`
+    corta la lectura en ese tamaño y el control de CRC falla, así que el archivo se rechaza como
+    inválido; python-calamine también rechaza una entrada más grande que lo declarado.
     """
     try:
         with zipfile.ZipFile(ruta) as zip_xlsx:
-            total = sum(entrada.file_size for entrada in zip_xlsx.infolist())
-    except (zipfile.BadZipFile, OSError) as error:
+            entradas = zip_xlsx.infolist()
+            declarado = sum(entrada.file_size for entrada in entradas)
+            if declarado > max_descomprimido:
+                raise _demasiado_grande(declarado, max_descomprimido)
+            real = 0
+            for entrada in entradas:
+                if entrada.is_dir():
+                    continue
+                with zip_xlsx.open(entrada.filename) as contenido:
+                    while bloque := contenido.read(_BLOQUE):
+                        real += len(bloque)
+                        if real > max_descomprimido:
+                            raise _demasiado_grande(real, max_descomprimido)
+    except (zipfile.BadZipFile, OSError, zlib.error, EOFError, NotImplementedError) as error:
         raise ArchivoInvalido(
             f"No se pudo leer el archivo «{ruta.name}»: no es un Excel válido."
         ) from error
-    if total > max_descomprimido:
-        raise ArchivoInvalido(
-            f"El archivo Excel es demasiado grande para abrirlo: ocupa {total // 1024**2} MB "
-            f"descomprimido y el máximo es {max_descomprimido // 1024**2} MB."
-        )
 
 
 def hojas(ruta: Path, max_descomprimido: int) -> list[str]:

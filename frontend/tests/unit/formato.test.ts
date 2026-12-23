@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   formatearCelda,
   formatearCompacto,
+  etiquetaTabla,
   formatearEntero,
+  formatearUnicos,
   formatearFecha,
   formatearNumero,
   formatearPorcentaje,
@@ -83,5 +85,23 @@ describe('formatearCelda', () => {
     expect(formatearCelda(false, 'booleano')).toBe('No')
     expect(formatearCelda('abc', 'texto')).toBe('abc')
     expect(n(formatearCelda('2024-03-15', 'fecha') ?? '')).toContain('2024')
+  })
+})
+
+describe('etiquetaTabla', () => {
+  it('distingue hoja, tabla y formatos sin selector', () => {
+    expect(etiquetaTabla('xlsx')).toBe('Hoja')
+    expect(etiquetaTabla('sqlite')).toBe('Tabla')
+    expect(etiquetaTabla('duckdb')).toBe('Tabla')
+    for (const f of ['csv', 'tsv', 'json', 'jsonl', 'parquet', 'feather'] as const) {
+      expect(etiquetaTabla(f)).toBeNull()
+    }
+  })
+})
+
+describe('formatearUnicos', () => {
+  it('agrega el símbolo solo si es aproximado', () => {
+    expect(formatearUnicos(9876543, true)).toBe('≈ 9.876.543')
+    expect(formatearUnicos(9876543, false)).toBe('9.876.543')
   })
 })

@@ -131,6 +131,12 @@ p {
   min-width: 0;
 }
 
+/* Mientras se abre otro archivo, las pestañas del anterior se desmontan: se reserva su alto para que
+   el contenido de abajo no salte (auditoría de rendimiento, R-5). */
+.principal section[aria-busy='true'] {
+  min-height: 70vh;
+}
+
 @media (min-width: 1024px) {
   .cuerpo {
     grid-template-columns: 320px minmax(0, 1fr);

@@ -4,10 +4,18 @@ import { abrirArchivo, expect, irAlInicio, leerVentas, sinDesplazamientoHorizont
 const COLUMNAS = ['fecha', 'region', 'canal', 'producto', 'unidades', 'precio_unitario', 'total', 'devuelto']
 
 test.describe('lista de archivos y tabla', () => {
-  test('la lista muestra los tres archivos de la carpeta de datos', async ({ page }) => {
+  test('la lista muestra los archivos de la carpeta de datos', async ({ page }) => {
     await irAlInicio(page)
 
-    for (const nombre of ['libro_dos_hojas.xlsx', 'mal_formado.csv', 'ventas_mini.csv']) {
+    for (const nombre of [
+      'ancho_300.csv',
+      'libro_dos_hojas.xlsx',
+      'mal_formado.csv',
+      'mini.feather',
+      'mini.json',
+      'mini.sqlite',
+      'ventas_mini.csv',
+    ]) {
       await expect(page.getByRole('button', { name: new RegExp(`^${nombre.replace('.', '\\.')}`) })).toBeVisible()
     }
     await expect(page.getByText('Abra un archivo de la lista para ver su contenido.')).toBeVisible()

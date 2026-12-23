@@ -49,7 +49,7 @@ describe('api', () => {
   })
 
   it('abrir envía POST con JSON', async () => {
-    fetchSimulado.mockResolvedValue(json({ nombre: 'a.csv', hoja: null, filas: 1, columnas: [] }))
+    fetchSimulado.mockResolvedValue(json({ nombre: 'a.csv', tabla: null, filas: 1, columnas: [] }))
     await api.abrir({ archivo_id: '0/a.csv' })
     const init = fetchSimulado.mock.calls[0][1]
     expect(init?.method).toBe('POST')
@@ -59,8 +59,8 @@ describe('api', () => {
 
   it('codifica el id de archivo en la consulta', async () => {
     fetchSimulado.mockResolvedValue(json(['Hoja 1']))
-    await api.hojas('0/mi carpeta/a&b.xlsx')
-    expect(fetchSimulado.mock.calls[0][0]).toBe('/api/archivos/hojas?id=0%2Fmi+carpeta%2Fa%26b.xlsx')
+    await api.tablas('0/mi carpeta/a&b.xlsx')
+    expect(fetchSimulado.mock.calls[0][0]).toBe('/api/archivos/tablas?id=0%2Fmi+carpeta%2Fa%26b.xlsx')
   })
 
   it('convierte el detalle del servidor en ErrorApi', async () => {

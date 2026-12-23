@@ -6,7 +6,7 @@ FastAPI + DuckDB. Python 3.11 con uv (`pyproject.toml` y `uv.lock` con versiones
 
 ```bash
 uv sync                           # instala las dependencias del lockfile
-uv run python -m app.preparar     # instala la extensión de Excel de DuckDB (internet, una vez)
+uv run python -m app.preparar     # instala las extensiones excel y sqlite de DuckDB (internet, una vez)
 uv run python -m app              # http://127.0.0.1:8765; opciones: --puerto, --datos RUTA, --abrir
 ```
 
@@ -15,21 +15,21 @@ Sirve `../frontend/dist`: compile antes el frontend y reinicie el servidor despu
 ## Probar
 
 ```bash
-uv run pytest                     # incluye una medición de 10 millones de filas que se salta si falta el parquet del spike 01
+uv run pytest                     # 288 pruebas; incluye una medición de 10 millones de filas que se salta si falta el parquet del spike 01
 uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
 uv run python -c "import duckdb, python_calamine"   # comprueba que Smart App Control no bloquea las librerías nativas (HANDOFF E-002)
 ```
 
-La prueba de junction de `tests/test_archivos.py` solo corre en Windows. Los datos de las pruebas son ficticios (ver `tests/datos.py`).
+La prueba de junction de `tests/test_archivos.py` solo corre en Windows. Los datos de las pruebas son ficticios (ver `tests/datos.py`). Archivos principales de la Fase 3a: `test_formatos.py` (un formato por prueba, anidados y errores), `test_base_archivo.py` (SQLite y DuckDB: tablas, solo lectura y bloqueos) y `test_perfil.py` (perfil sin bloqueos y aproximado).
 
 ## Estructura (`app/`)
 
 | Carpeta | Contenido |
 |---|---|
 | `esquemas.py` | Contrato de la API (modelos de Pydantic). Lo importan todas las capas; no importa ninguna |
-| `api/` | Rutas (`/api/archivos`, `/api/dataset`). Sin lógica |
-| `servicios/` | `dataset.py` (archivo abierto, uno a la vez), `perfil.py`, `grafico.py`. No conocen HTTP |
-| `conectores/` | `archivos.py` (listado y resolución segura de rutas), `excel.py` (hojas y detección de tipos) |
+| `api/` | Rutas (`/api/archivos`, incluida `/api/archivos/tablas`, y `/api/dataset`). Sin lógica |
+| `servicios/` | `dataset.py` (archivo abierto, uno a la vez; cada consulta usa su propio cursor), `perfil.py`, `grafico.py`. No conocen HTTP |
+| `conectores/` | `archivos.py` (listado y resolución segura de rutas), `cargar.py` (extensión → formato y carga de cada formato en la tabla `datos`; hojas o tablas a elegir), `excel.py` (hojas, tope de tamaño y detección de tipos), `base_archivo.py` (SQLite y DuckDB en solo lectura; aplanado de columnas anidadas a texto JSON) |
 | `motor/` | `conexion.py`: conexión de DuckDB con límites, bloqueo, tipos y valores de salida |
 | `seguridad/` | `middleware.py`: `Host` completo (con puerto), token, `Origin`, cabeceras y CSP en todas las respuestas (también 400, 401, 403 y 500), `Cache-Control: no-store` en `/api/*` y 500 genérico para errores no controlados |
 | `config.py`, `errores.py`, `main.py`, `__main__.py` | Configuración, errores con mensaje para la persona usuaria, armado de la app y arranque |
@@ -42,7 +42,12 @@ La prueba de junction de `tests/test_archivos.py` solo corre en Windows. Los dat
 - Sin `/docs` ni `/openapi.json` en ejecución.
 - En DuckDB 2.0, `max_temp_directory_size` se ignora dentro de `connect()`: se aplica con `SET`.
 - Los segmentos de ruta con `*`, `?`, `[` o `]` no se ofrecen en la lista ni se pueden abrir (DuckDB los tomaría como patrón y abriría varios archivos).
-- `perfil()` se calcula una vez por archivo abierto y se guarda; abrir otro o cerrar lo descarta.
+- `perfil()` se calcula una vez por archivo abierto y se guarda; abrir otro o cerrar lo descarta. Se calcula con un cursor propio, sin el cerrojo de la conexión: la tabla y los gráficos no esperan. Abrir otro archivo o cerrar interrumpe los cursores en curso.
+- Con más de 1.000.000 de filas (`UMBRAL_APROXIMADO` en `servicios/perfil.py`) los valores únicos usan `approx_count_distinct` y los 10 más frecuentes de las columnas de texto se eligen con `approx_top_k` (sus conteos se calculan exactos). La API lo indica con `unicos_aproximado` y `frecuentes_aproximado` en cada columna del perfil.
+- Gráficos de barras por columnas con muchos valores distintos: se mantiene la nota «las 50 más frecuentes» (campo `nota` del gráfico); no hay aviso adicional de lentitud.
+- Formatos: `cargar.py` decide por la extensión (`.csv`, `.tsv`, `.json`, `.jsonl`/`.ndjson`, `.parquet`, `.feather`/`.arrow`, `.xlsx`, `.sqlite`/`.sqlite3`, `.duckdb`, `.db`). Para `.db` se lee la cabecera del archivo (SQLite o DuckDB). Las columnas anidadas (STRUCT, LIST, MAP) pasan a texto JSON y una columna de solo nulos pasa a texto. Feather se lee con pyarrow y se registra en DuckDB.
+- API: `GET /api/archivos/tablas?id=...` (antes `/hojas`) devuelve las hojas de un Excel o las tablas de un SQLite o DuckDB; `POST /api/dataset` recibe `tabla` (antes `hoja`) y `InfoDataset.tabla` es la hoja o tabla abierta (`null` si el formato no tiene).
+- SQLite y DuckDB (`base_archivo.py`): el archivo se adjunta en solo lectura a una conexión desechable, se apaga `enable_external_access` antes de leer datos, se listan solo tablas base (con `duckdb_tables()`) y el nombre pedido debe estar en esa lista. A la conexión de trabajo solo llegan las filas por lotes de Arrow; el archivo nunca se adjunta a ella. SQLite requiere la extensión `sqlite` (`app.preparar`).
 - Medición (spike 01, parquet de 10 millones de filas): `filas(desde=9_000_000, cantidad=100, orden=None)` tarda unos 0,65 s con `ORDER BY rowid LIMIT OFFSET`; bajo el límite de 1 s, no se cambió la consulta.
 
 ## Excel: cómo se detectan los tipos

@@ -30,7 +30,7 @@ def _gestor(request: Request) -> GestorDataset:
 def abrir(request: Request, cuerpo: AbrirDataset) -> InfoDataset:
     """Abre un archivo de la lista (cierra el anterior)."""
     ruta = archivos.resolver(request.app.state.config, cuerpo.archivo_id)
-    return _gestor(request).abrir(ruta, cuerpo.hoja)
+    return _gestor(request).abrir(ruta, cuerpo.tabla)
 
 
 @router.get("", response_model=InfoDataset, responses=ERRORES)

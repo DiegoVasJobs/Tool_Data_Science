@@ -11,6 +11,10 @@ from app.motor.conexion import ident, normalizar
 
 TRAMOS = 30
 TOP_FRECUENTES = 10
+# Con más filas que esto, los valores únicos y los más frecuentes de texto se calculan con
+# métodos aproximados: el conteo exacto de columnas con millones de valores distintos llena la
+# memoria de DuckDB.
+UMBRAL_APROXIMADO = 1_000_000
 
 
 def numerico(columna: str) -> str:
@@ -64,10 +68,12 @@ def histograma(
 
 def perfilar(con: duckdb.DuckDBPyConnection, info: InfoDataset) -> Perfil:
     """Perfil de todas las columnas con una consulta de conteos y una por histograma o lista."""
+    aproximado = info.filas > UMBRAL_APROXIMADO
     partes = ["count(*)"]
     for c in info.columnas:
         col = ident(c.nombre)
-        partes += [f"count(*) - count({col})", f"count(DISTINCT {col})"]
+        unicos_sql = f"approx_count_distinct({col})" if aproximado else f"count(DISTINCT {col})"
+        partes += [f"count(*) - count({col})", unicos_sql]
         if c.tipo == "entero":
             partes += [f"min({col})", f"max({col})", f"avg({col})"]
         elif c.tipo == "decimal":
@@ -86,6 +92,7 @@ def perfilar(con: duckdb.DuckDBPyConnection, info: InfoDataset) -> Perfil:
         if c.tipo in ("entero", "decimal"):
             media = next(base)
         hist = frecuentes = None
+        frecuentes_aprox = False
         if c.tipo in ("entero", "decimal"):
             hist = histograma(
                 con,
@@ -95,8 +102,16 @@ def perfilar(con: duckdb.DuckDBPyConnection, info: InfoDataset) -> Perfil:
             )
         elif c.tipo in ("texto", "booleano"):
             col = ident(c.nombre)
+            frecuentes_aprox = aproximado and c.tipo == "texto"
+            # Aproximado: los 10 candidatos salen de approx_top_k (ignora nulos) y sus conteos
+            # se calculan exactos en una segunda pasada. Se ordena igual que el método exacto.
+            candidatos = (
+                f"AND {col} IN (SELECT unnest(approx_top_k({col}, {TOP_FRECUENTES})) FROM datos) "
+                if frecuentes_aprox
+                else ""
+            )
             filas = con.execute(
-                f"SELECT {col}, count(*) AS n FROM datos WHERE {col} IS NOT NULL "
+                f"SELECT {col}, count(*) AS n FROM datos WHERE {col} IS NOT NULL {candidatos}"
                 f"GROUP BY {col} ORDER BY n DESC, {col} ASC LIMIT {TOP_FRECUENTES}"
             ).fetchall()
             frecuentes = [Frecuente(valor=normalizar(v), conteo=int(n)) for v, n in filas]
@@ -106,11 +121,13 @@ def perfilar(con: duckdb.DuckDBPyConnection, info: InfoDataset) -> Perfil:
                 tipo=c.tipo,
                 nulos=nulos,
                 unicos=unicos,
+                unicos_aproximado=aproximado,
                 min=normalizar(minimo),
                 max=normalizar(maximo),
                 media=None if media is None else float(media),
                 histograma=hist,
                 frecuentes=frecuentes,
+                frecuentes_aproximado=frecuentes_aprox,
             )
         )
     return Perfil(filas=total, columnas=columnas)

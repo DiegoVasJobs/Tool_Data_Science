@@ -2,10 +2,20 @@ import { useState } from 'react'
 import { api, type ErrorApi } from '../api/cliente.ts'
 import type { Archivo } from '../api/tipos.ts'
 import { useCarga } from '../hooks/useCarga.ts'
-import { formatearTamano } from '../lib/formato.ts'
+import { etiquetaTabla, formatearTamano } from '../lib/formato.ts'
 import { Cargando, MensajeError, Vacio } from './Estado.tsx'
 
-const FORMATO: Record<Archivo['formato'], string> = { csv: 'CSV', xlsx: 'Excel', parquet: 'Parquet' }
+const FORMATO: Record<Archivo['formato'], string> = {
+  csv: 'CSV',
+  tsv: 'TSV',
+  json: 'JSON',
+  jsonl: 'JSON por líneas',
+  parquet: 'Parquet',
+  feather: 'Feather',
+  xlsx: 'Excel',
+  sqlite: 'SQLite',
+  duckdb: 'DuckDB',
+}
 
 interface Props {
   archivos: Archivo[] | null
@@ -14,7 +24,7 @@ interface Props {
   abriendo: boolean
   /** Id del archivo abierto ahora. */
   abiertoId: string | null
-  /** Hoja del archivo abierto (null si no es un Excel). */
+  /** Hoja o tabla del archivo abierto (null si su formato no tiene). */
   abiertaHoja: string | null
   plegado: boolean
   alActualizar: () => void
@@ -38,7 +48,7 @@ export function PanelArchivos({
 
   function alElegir(archivo: Archivo) {
     if (abriendo) return
-    if (archivo.formato === 'xlsx') setElegido((actual) => (actual === archivo.id ? null : archivo.id))
+    if (etiquetaTabla(archivo.formato) !== null) setElegido((actual) => (actual === archivo.id ? null : archivo.id))
     else {
       setElegido(null)
       alAbrir(archivo)
@@ -72,7 +82,7 @@ export function PanelArchivos({
         {error && <MensajeError error={error} />}
         {archivos !== null && archivos.length === 0 && (
           <Vacio>
-            No hay archivos. Copie archivos CSV, Excel o Parquet en la carpeta datos y pulse Actualizar.
+            No hay archivos. Copie en la carpeta datos archivos CSV, Excel, Parquet, JSON, SQLite u otros formatos compatibles y pulse Actualizar.
           </Vacio>
         )}
         {archivos !== null && archivos.length > 0 && (
@@ -84,13 +94,13 @@ export function PanelArchivos({
                   className="archivo"
                   aria-disabled={abriendo}
                   aria-current={archivo.id === abiertoId ? 'true' : undefined}
-                  aria-expanded={archivo.formato === 'xlsx' ? elegido === archivo.id : undefined}
+                  aria-expanded={etiquetaTabla(archivo.formato) !== null ? elegido === archivo.id : undefined}
                   onClick={() => alElegir(archivo)}
                 >
                   <span className="archivo-nombre">{archivo.nombre}</span>
                   <span className="archivo-meta">
                     {archivo.carpeta} · {FORMATO[archivo.formato]} · {formatearTamano(archivo.tamano_bytes)}
-                    {archivo.id === abiertoId && ` · Abierto${abiertaHoja !== null ? ` · Hoja ${abiertaHoja}` : ''}`}
+                    {archivo.id === abiertoId && ` · Abierto${abiertaHoja !== null ? ` · ${etiquetaTabla(archivo.formato) ?? 'Hoja'} ${abiertaHoja}` : ''}`}
                   </span>
                 </button>
                 {elegido === archivo.id && (
@@ -122,18 +132,19 @@ function SelectorHoja({
   abiertaHoja: string | null
   alAbrir: (archivo: Archivo, hoja?: string) => void
 }) {
-  const hojas = useCarga(`hojas:${archivo.id}`, (senal) => api.hojas(archivo.id, senal))
+  const hojas = useCarga(`hojas:${archivo.id}`, (senal) => api.tablas(archivo.id, senal))
   const [hoja, setHoja] = useState<string | null>(null)
   const actual = hoja ?? hojas.datos?.[0] ?? ''
+  const etiqueta = etiquetaTabla(archivo.formato) ?? 'Hoja'
 
   if (hojas.error) return <MensajeError error={hojas.error} alReintentar={hojas.recargar} />
-  if (hojas.datos === null) return <Cargando texto="Cargando hojas…" />
+  if (hojas.datos === null) return <Cargando texto={`Cargando ${etiqueta === 'Hoja' ? 'hojas' : 'tablas'}…`} />
   return (
     <div className="selector-hoja">
-      <label htmlFor={`hoja-${archivo.id}`}>Hoja</label>
+      <label htmlFor={`hoja-${archivo.id}`}>{etiqueta}</label>
       <select
         id={`hoja-${archivo.id}`}
-        aria-label={`Hoja de ${archivo.nombre}`}
+        aria-label={`${etiqueta} de ${archivo.nombre}`}
         value={actual}
         onChange={(e) => setHoja(e.target.value)}
       >

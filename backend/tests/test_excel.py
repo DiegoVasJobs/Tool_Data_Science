@@ -1,7 +1,9 @@
 """Excel: hojas, elección de hoja y detección de tipos propia."""
 
+import copy
 import dataclasses
 import datetime
+import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -62,9 +64,9 @@ def test_por_defecto_abre_la_primera_hoja_y_se_puede_elegir_otra(
     libro.save(libro_ruta)
 
     primera = gestor.abrir(libro_ruta, None)
-    assert primera.hoja == "Primera" and primera.filas == 2
+    assert primera.tabla == "Primera" and primera.filas == 2
     elegida = gestor.abrir(libro_ruta, "Segunda")
-    assert elegida.hoja == "Segunda" and elegida.filas == 3
+    assert elegida.tabla == "Segunda" and elegida.filas == 3
     assert [c.nombre for c in elegida.columnas] == ["x", "y"]
 
 
@@ -253,6 +255,33 @@ def test_excel_que_pasa_el_tope_descomprimido_se_rechaza_antes_de_abrir(config: 
             g.info()
     finally:
         g.cerrar()
+
+
+def test_excel_con_tamano_declarado_falso_se_rechaza_por_los_bytes_reales(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """El zip declara tamaños pequeños, pero descomprime más que el tope: se corta al contar."""
+    ruta = xlsx_con_filas(config.carpetas[0] / "mentira.xlsx", ["a"], [[i] for i in range(500)])
+    tope = 1000
+    original = zipfile.ZipFile.infolist
+
+    def declarar_poco(self: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
+        copias = [copy.copy(entrada) for entrada in original(self)]
+        for entrada in copias:
+            entrada.file_size = 1
+        return copias
+
+    # Control: con los tamaños declarados verdaderos, el tope bajo ya lo rechaza.
+    with pytest.raises(ArchivoInvalido, match="demasiado grande para abrirlo"):
+        excel.hojas(ruta, tope)
+    # Con tamaños declarados falsos, la suma declarada pasa y solo cuentan los bytes reales.
+    with monkeypatch.context() as parche:
+        parche.setattr(zipfile.ZipFile, "infolist", declarar_poco)
+        with pytest.raises(ArchivoInvalido, match="demasiado grande para abrirlo") as error:
+            excel.hojas(ruta, tope)
+        assert str(ruta.parent) not in error.value.detalle
+        # Con un tope holgado, el mismo archivo con tamaños falsos sí se abre.
+        assert excel.hojas(ruta, 10 * 1024**2) == ["datos"]
 
 
 def test_xlsx_que_no_es_zip_es_archivo_invalido(config: Config) -> None:

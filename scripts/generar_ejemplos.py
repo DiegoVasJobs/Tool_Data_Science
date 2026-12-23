@@ -2,8 +2,14 @@
 
 Uso, desde backend/:  uv run python ../scripts/generar_ejemplos.py
 Semilla fija: cada corrida produce archivos idénticos (el script lo comprueba con un hash).
-Salidas: datos_ejemplo/ (ventas.csv, ventas.parquet, inventario.xlsx) y
-frontend/tests/fixtures/ (ventas_mini.csv, libro_dos_hojas.xlsx, mal_formado.csv).
+Salidas:
+- datos_ejemplo/: ventas.csv, ventas.parquet, ventas.feather (mismas 5.000 filas), inventario.xlsx,
+  tienda.sqlite (tablas relacionadas `clientes` y `pedidos`) y eventos.jsonl (2.000 filas con un
+  campo anidado `dispositivo`).
+- frontend/tests/fixtures/: ventas_mini.csv, libro_dos_hojas.xlsx, mal_formado.csv, mini.json
+  (columna anidada), mini.sqlite (tablas `clientes` y `pedidos`), mini.feather y ancho_300.csv
+  (300 columnas, 200 filas).
+Los nombres de personas son inventados con sílabas al azar; no corresponden a nadie.
 """
 
 # ruff: noqa: S608
@@ -12,12 +18,16 @@ frontend/tests/fixtures/ (ventas_mini.csv, libro_dos_hojas.xlsx, mal_formado.csv
 import csv
 import datetime as dt
 import hashlib
+import json
 import re
+import sqlite3
 import zipfile
 from pathlib import Path
 
 import duckdb
 import numpy as np
+import pyarrow.csv as pacsv
+import pyarrow.feather as pafeather
 from openpyxl import Workbook
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -173,6 +183,114 @@ def hojas_libro_chico() -> dict[str, list[list[object]]]:
     }
 
 
+SILABAS = ["za", "mo", "ri", "tu", "ve", "lo", "ka", "ne", "su", "pi", "do", "fa"]
+CIUDADES = ["Puerto Ficticio", "Villa Imaginaria", "Monte Falso", "Costa Inventada", "Valle Nulo"]
+SISTEMAS = ["android", "ios", "windows", "linux"]
+EVENTOS = ["abrir", "buscar", "comprar", "cerrar", "error"]
+
+
+def nombre_ficticio(rng: np.random.Generator) -> str:
+    def palabra() -> str:
+        return "".join(SILABAS[int(i)] for i in rng.integers(len(SILABAS), size=3)).capitalize()
+
+    return f"{palabra()} {palabra()}"
+
+
+def escribir_sqlite(ruta: Path, n_clientes: int, n_pedidos: int, semilla: int) -> None:
+    """Base SQLite con `clientes` y `pedidos` (clave foránea a clientes)."""
+    rng = np.random.default_rng(semilla)
+    ruta.unlink(missing_ok=True)
+    con = sqlite3.connect(ruta)
+    try:
+        con.executescript(
+            "CREATE TABLE clientes (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, ciudad TEXT, "
+            "alta TEXT, activo INTEGER);"
+            "CREATE TABLE pedidos (id INTEGER PRIMARY KEY, cliente_id INTEGER NOT NULL "
+            "REFERENCES clientes(id), fecha TEXT, monto REAL, estado TEXT);"
+        )
+        inicio = dt.date(2024, 1, 1)
+        con.executemany(
+            "INSERT INTO clientes VALUES (?, ?, ?, ?, ?)",
+            [
+                (
+                    i,
+                    nombre_ficticio(rng),
+                    CIUDADES[int(rng.integers(len(CIUDADES)))],
+                    (inicio + dt.timedelta(days=int(rng.integers(365)))).isoformat(),
+                    int(rng.random() < 0.9),
+                )
+                for i in range(1, n_clientes + 1)
+            ],
+        )
+        estados = ["pagado", "pendiente", "cancelado"]
+        con.executemany(
+            "INSERT INTO pedidos VALUES (?, ?, ?, ?, ?)",
+            [
+                (
+                    i,
+                    int(rng.integers(1, n_clientes + 1)),
+                    (inicio + dt.timedelta(days=int(rng.integers(730)))).isoformat(),
+                    round(float(rng.uniform(5, 900)), 2),
+                    estados[int(rng.integers(3))],
+                )
+                for i in range(1, n_pedidos + 1)
+            ],
+        )
+        con.commit()
+    finally:
+        con.close()
+    # Deja el archivo sin diario ni espacio libre para que sea estable.
+    con = sqlite3.connect(ruta)
+    try:
+        con.execute("VACUUM")
+    finally:
+        con.close()
+
+
+def filas_eventos(n: int, semilla: int) -> list[dict[str, object]]:
+    rng = np.random.default_rng(semilla)
+    base = dt.datetime(2025, 1, 1)
+    return [
+        {
+            "id": i,
+            "momento": (base + dt.timedelta(seconds=int(rng.integers(0, 86400 * 90)))).isoformat(),
+            "evento": EVENTOS[int(rng.integers(len(EVENTOS)))],
+            "duracion_ms": int(rng.integers(5, 5000)),
+            "dispositivo": {
+                "sistema": SISTEMAS[int(rng.integers(len(SISTEMAS)))],
+                "version": f"{int(rng.integers(1, 15))}.{int(rng.integers(0, 10))}",
+            },
+        }
+        for i in range(1, n + 1)
+    ]
+
+
+def escribir_jsonl(ruta: Path, filas: list[dict[str, object]]) -> None:
+    with ruta.open("w", encoding="utf-8", newline="") as f:
+        for fila in filas:
+            f.write(json.dumps(fila, ensure_ascii=False) + "\n")
+
+
+def escribir_json(ruta: Path, filas: list[dict[str, object]]) -> None:
+    ruta.write_text(
+        json.dumps(filas, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline=""
+    )
+
+
+def escribir_feather(origen_csv: Path, destino: Path) -> None:
+    tabla = pacsv.read_csv(origen_csv)
+    pafeather.write_feather(tabla, destino, compression="uncompressed")
+
+
+def escribir_ancho(ruta: Path, columnas: int, filas: int, semilla: int) -> None:
+    rng = np.random.default_rng(semilla)
+    with ruta.open("w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow([f"columna_{i + 1:03d}" for i in range(columnas)])
+        for _ in range(filas):
+            w.writerow([int(v) for v in rng.integers(0, 100, size=columnas)])
+
+
 def hash_archivo(ruta: Path) -> str:
     """SHA-256 del contenido. Para .xlsx se hashean los miembros del zip, sin su metadata."""
     h = hashlib.sha256()
@@ -191,9 +309,16 @@ def generar() -> list[Path]:
     FIXTURES.mkdir(parents=True, exist_ok=True)
     escribir_csv(EJEMPLOS / "ventas.csv", generar_ventas(5000, SEMILLA))
     escribir_parquet(EJEMPLOS / "ventas.csv", EJEMPLOS / "ventas.parquet")
+    escribir_feather(EJEMPLOS / "ventas.csv", EJEMPLOS / "ventas.feather")
     libro(EJEMPLOS / "inventario.xlsx", hojas_inventario(SEMILLA + 1))
+    escribir_sqlite(EJEMPLOS / "tienda.sqlite", 400, 3000, SEMILLA + 3)
+    escribir_jsonl(EJEMPLOS / "eventos.jsonl", filas_eventos(2000, SEMILLA + 4))
     escribir_csv(FIXTURES / "ventas_mini.csv", generar_ventas(200, SEMILLA + 2))
     libro(FIXTURES / "libro_dos_hojas.xlsx", hojas_libro_chico())
+    escribir_json(FIXTURES / "mini.json", filas_eventos(20, SEMILLA + 5))
+    escribir_sqlite(FIXTURES / "mini.sqlite", 15, 60, SEMILLA + 6)
+    escribir_feather(FIXTURES / "ventas_mini.csv", FIXTURES / "mini.feather")
+    escribir_ancho(FIXTURES / "ancho_300.csv", 300, 200, SEMILLA + 7)
     # Solo el encabezado, sin filas: la herramienta debe responder 422 «no tiene filas de datos».
     (FIXTURES / "mal_formado.csv").write_text("fecha,region,canal\n", encoding="utf-8", newline="")
     return sorted([*EJEMPLOS.iterdir(), *FIXTURES.iterdir()])

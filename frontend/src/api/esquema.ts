@@ -24,7 +24,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/archivos/hojas": {
+    "/api/archivos/tablas": {
         parameters: {
             query?: never;
             header?: never;
@@ -32,10 +32,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Hojas
-         * @description Hojas de un Excel, en orden.
+         * Tablas
+         * @description Hojas de un Excel o tablas de un SQLite o DuckDB, en orden.
          */
-        get: operations["hojas_api_archivos_hojas_get"];
+        get: operations["tablas_api_archivos_tablas_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -137,10 +137,10 @@ export interface components {
             /** Archivo Id */
             archivo_id: string;
             /**
-             * Hoja
-             * @description Solo para Excel; por defecto, la primera
+             * Tabla
+             * @description Hoja de un Excel o tabla de SQLite o DuckDB (de /api/archivos/tablas); por defecto, la primera
              */
-            hoja?: string | null;
+            tabla?: string | null;
         };
         /** Archivo */
         Archivo: {
@@ -160,7 +160,7 @@ export interface components {
              * Formato
              * @enum {string}
              */
-            formato: "csv" | "xlsx" | "parquet";
+            formato: "csv" | "tsv" | "json" | "jsonl" | "parquet" | "feather" | "xlsx" | "sqlite" | "duckdb";
             /** Tamano Bytes */
             tamano_bytes: number;
         };
@@ -235,8 +235,11 @@ export interface components {
         InfoDataset: {
             /** Nombre */
             nombre: string;
-            /** Hoja */
-            hoja: string | null;
+            /**
+             * Tabla
+             * @description Hoja o tabla abierta; None si el formato no tiene
+             */
+            tabla: string | null;
             /** Filas */
             filas: number;
             /** Columnas */
@@ -271,6 +274,11 @@ export interface components {
             nulos: number;
             /** Unicos */
             unicos: number;
+            /**
+             * Unicos Aproximado
+             * @description True si `unicos` es una estimación
+             */
+            unicos_aproximado: boolean;
             /** Min */
             min: string | number | boolean | null;
             /** Max */
@@ -284,6 +292,11 @@ export interface components {
              * @description Solo en texto y booleano: los 10 más
              */
             frecuentes: components["schemas"]["Frecuente"][] | null;
+            /**
+             * Frecuentes Aproximado
+             * @description True si los 10 valores se eligieron con un método aproximado; sus conteos son exactos
+             */
+            frecuentes_aproximado: boolean;
         };
     };
     responses: never;
@@ -359,7 +372,7 @@ export interface operations {
             };
         };
     };
-    hojas_api_archivos_hojas_get: {
+    tablas_api_archivos_tablas_get: {
         parameters: {
             query: {
                 id: string;

@@ -81,14 +81,14 @@
         }
       }
     },
-    "/api/archivos/hojas": {
+    "/api/archivos/tablas": {
       "get": {
         "tags": [
           "archivos"
         ],
-        "summary": "Hojas",
-        "description": "Hojas de un Excel, en orden.",
-        "operationId": "hojas_api_archivos_hojas_get",
+        "summary": "Tablas",
+        "description": "Hojas de un Excel o tablas de un SQLite o DuckDB, en orden.",
+        "operationId": "tablas_api_archivos_tablas_get",
         "parameters": [
           {
             "name": "id",
@@ -112,7 +112,7 @@
                   "items": {
                     "type": "string"
                   },
-                  "title": "Response Hojas Api Archivos Hojas Get"
+                  "title": "Response Tablas Api Archivos Tablas Get"
                 }
               }
             }
@@ -711,19 +711,22 @@
         "properties": {
           "archivo_id": {
             "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
             "title": "Archivo Id"
           },
-          "hoja": {
+          "tabla": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 256
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Hoja",
-            "description": "Solo para Excel; por defecto, la primera"
+            "title": "Tabla",
+            "description": "Hoja de un Excel o tabla de SQLite o DuckDB (de /api/archivos/tablas); por defecto, la primera"
           }
         },
         "type": "object",
@@ -752,8 +755,14 @@
             "type": "string",
             "enum": [
               "csv",
+              "tsv",
+              "json",
+              "jsonl",
+              "parquet",
+              "feather",
               "xlsx",
-              "parquet"
+              "sqlite",
+              "duckdb"
             ],
             "title": "Formato"
           },
@@ -991,7 +1000,7 @@
             "type": "string",
             "title": "Nombre"
           },
-          "hoja": {
+          "tabla": {
             "anyOf": [
               {
                 "type": "string"
@@ -1000,7 +1009,8 @@
                 "type": "null"
               }
             ],
-            "title": "Hoja"
+            "title": "Tabla",
+            "description": "Hoja o tabla abierta; None si el formato no tiene"
           },
           "filas": {
             "type": "integer",
@@ -1017,7 +1027,7 @@
         "type": "object",
         "required": [
           "nombre",
-          "hoja",
+          "tabla",
           "filas",
           "columnas"
         ],
@@ -1109,6 +1119,11 @@
             "type": "integer",
             "title": "Unicos"
           },
+          "unicos_aproximado": {
+            "type": "boolean",
+            "title": "Unicos Aproximado",
+            "description": "True si `unicos` es una estimación"
+          },
           "min": {
             "anyOf": [
               {
@@ -1185,6 +1200,11 @@
             ],
             "title": "Frecuentes",
             "description": "Solo en texto y booleano: los 10 más"
+          },
+          "frecuentes_aproximado": {
+            "type": "boolean",
+            "title": "Frecuentes Aproximado",
+            "description": "True si los 10 valores se eligieron con un método aproximado; sus conteos son exactos"
           }
         },
         "type": "object",
@@ -1193,11 +1213,13 @@
           "tipo",
           "nulos",
           "unicos",
+          "unicos_aproximado",
           "min",
           "max",
           "media",
           "histograma",
-          "frecuentes"
+          "frecuentes",
+          "frecuentes_aproximado"
         ],
         "title": "PerfilColumna"
       }

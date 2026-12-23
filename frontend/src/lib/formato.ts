@@ -1,5 +1,5 @@
 // Formato de números, fechas y tamaños para mostrar en pantalla (español).
-import type { TipoColumna, Valor } from '../api/tipos.ts'
+import type { Archivo, TipoColumna, Valor } from '../api/tipos.ts'
 
 const IDIOMA = 'es'
 
@@ -81,4 +81,16 @@ export const ETIQUETA_TIPO: Record<TipoColumna, string> = {
 /** Fecha desde milisegundos (los ejes de tiempo de los gráficos usan fechas locales). */
 export function formatearFechaMs(ms: number): string {
   return fechaCorta.format(new Date(ms))
+}
+
+/** Nombre de la subdivisión elegible de un archivo: "Hoja" (Excel), "Tabla" (SQLite, DuckDB) o null si no tiene. */
+export function etiquetaTabla(formato: Archivo['formato']): 'Hoja' | 'Tabla' | null {
+  if (formato === 'xlsx') return 'Hoja'
+  if (formato === 'sqlite' || formato === 'duckdb') return 'Tabla'
+  return null
+}
+
+/** Número de valores distintos; con estimación lleva el prefijo "≈" (el texto "aproximado" lo agrega la vista). */
+export function formatearUnicos(n: number, aproximado: boolean): string {
+  return aproximado ? `≈ ${entero.format(n)}` : entero.format(n)
 }

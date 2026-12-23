@@ -6,7 +6,7 @@ import { PanelArchivos } from './componentes/PanelArchivos.tsx'
 import { Pestanas } from './componentes/Pestanas.tsx'
 import { AnunciosContexto } from './hooks/useAnunciar.ts'
 import { useCarga } from './hooks/useCarga.ts'
-import { formatearEntero } from './lib/formato.ts'
+import { etiquetaTabla, formatearEntero } from './lib/formato.ts'
 
 /** Espera antes de anunciar el fin de una carga de las vistas; agrupa cambios seguidos. */
 const RETARDO_ANUNCIO_MS = 400
@@ -15,6 +15,7 @@ interface Abierto {
   /** Cambia con cada apertura, para reiniciar las vistas aunque se abra el mismo archivo. */
   numero: number
   archivoId: string
+  formato: Archivo['formato']
   info: InfoArchivo
 }
 
@@ -51,13 +52,13 @@ function App() {
     document.title = nombreAbierto ? `${nombreAbierto} — ${TITULO_BASE}` : TITULO_BASE
   }, [nombreAbierto])
 
-  async function abrir(archivo: Archivo, hoja?: string) {
+  async function abrir(archivo: Archivo, tabla?: string) {
     setApertura({ estado: 'abriendo', nombre: archivo.nombre })
     window.clearTimeout(temporizador.current)
     setAnuncio(`Abriendo ${archivo.nombre}…`)
     try {
-      const info = await api.abrir({ archivo_id: archivo.id, hoja })
-      setAbierto((previo) => ({ numero: (previo?.numero ?? 0) + 1, archivoId: archivo.id, info }))
+      const info = await api.abrir({ archivo_id: archivo.id, tabla })
+      setAbierto((previo) => ({ numero: (previo?.numero ?? 0) + 1, archivoId: archivo.id, formato: archivo.formato, info }))
       setApertura({ estado: 'libre' })
       setAnuncio(`Se abrió ${info.nombre}: ${formatearEntero(info.filas)} filas`)
       setPlegado(true)
@@ -89,10 +90,10 @@ function App() {
             error={archivos.error}
             abriendo={abriendo}
             abiertoId={abierto?.archivoId ?? null}
-            abiertaHoja={abierto?.info.hoja ?? null}
+            abiertaHoja={abierto?.info.tabla ?? null}
             plegado={plegado}
             alActualizar={archivos.recargar}
-            alAbrir={(archivo, hoja) => void abrir(archivo, hoja)}
+            alAbrir={(archivo, tabla) => void abrir(archivo, tabla)}
             alPlegar={() => setPlegado((v) => !v)}
           />
         </aside>
@@ -106,14 +107,17 @@ function App() {
             <section aria-labelledby="titulo-abierto" aria-busy={abriendo}>
               <h2 id="titulo-abierto" ref={titulo} tabIndex={-1} className="titulo-abierto">
                 {abierto.info.nombre}
-                {abierto.info.hoja !== null && <span className="hoja"> · Hoja {abierto.info.hoja}</span>}
+                {abierto.info.tabla !== null && <span className="hoja"> · {etiquetaTabla(abierto.formato) ?? 'Hoja'} {abierto.info.tabla}</span>}
               </h2>
               <p className="resumen">
                 {formatearEntero(abierto.info.filas)} filas · {formatearEntero(abierto.info.columnas.length)} columnas
               </p>
-              <AnunciosContexto.Provider value={anunciar}>
-                <Pestanas key={abierto.numero} info={abierto.info} />
-              </AnunciosContexto.Provider>
+              {/* Al abrir otro archivo, el servidor cierra este: sus vistas se desmontan y cancelan sus pedidos. */}
+              {!abriendo && (
+                <AnunciosContexto.Provider value={anunciar}>
+                  <Pestanas key={abierto.numero} info={abierto.info} />
+                </AnunciosContexto.Provider>
+              )}
             </section>
           )}
         </main>
