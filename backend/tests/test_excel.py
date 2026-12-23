@@ -62,9 +62,9 @@ def test_por_defecto_abre_la_primera_hoja_y_se_puede_elegir_otra(
     libro.save(libro_ruta)
 
     primera = gestor.abrir(libro_ruta, None)
-    assert primera.hoja == "Primera" and primera.filas == 2
+    assert primera.tabla == "Primera" and primera.filas == 2
     elegida = gestor.abrir(libro_ruta, "Segunda")
-    assert elegida.hoja == "Segunda" and elegida.filas == 3
+    assert elegida.tabla == "Segunda" and elegida.filas == 3
     assert [c.nombre for c in elegida.columnas] == ["x", "y"]
 
 

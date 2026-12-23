@@ -77,8 +77,8 @@ type CuerpoAbrir = components['schemas']['AbrirDataset']
 
 export const api = {
   archivos: (senal?: AbortSignal) => pedir<Archivo[]>('/api/archivos', { senal }),
-  hojas: (id: string, senal?: AbortSignal) =>
-    pedir<string[]>('/api/archivos/hojas', { consulta: { id }, senal }),
+  tablas: (id: string, senal?: AbortSignal) =>
+    pedir<string[]>('/api/archivos/tablas', { consulta: { id }, senal }),
   abrir: (cuerpo: CuerpoAbrir) => pedir<InfoArchivo>('/api/dataset', { cuerpo }),
   filas: (
     p: { desde: number; cantidad: number; orden?: string; direccion?: Direccion },

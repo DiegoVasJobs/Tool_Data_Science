@@ -196,9 +196,9 @@ def test_api_lista_archivos(cliente: TestClient, carpeta_datos: Path) -> None:
     ]
 
 
-def test_api_hojas_resuelve_antes_de_leer(cliente: TestClient, fuera: Path) -> None:
+def test_api_tablas_resuelve_antes_de_leer(cliente: TestClient, fuera: Path) -> None:
     r = cliente.get(
-        "/api/archivos/hojas",
+        "/api/archivos/tablas",
         params={"id": "0/../fuera.xlsx"},
         headers={"X-TDS-Token": TOKEN_PRUEBA},
     )

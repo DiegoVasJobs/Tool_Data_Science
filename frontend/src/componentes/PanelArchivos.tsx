@@ -5,7 +5,17 @@ import { useCarga } from '../hooks/useCarga.ts'
 import { formatearTamano } from '../lib/formato.ts'
 import { Cargando, MensajeError, Vacio } from './Estado.tsx'
 
-const FORMATO: Record<Archivo['formato'], string> = { csv: 'CSV', xlsx: 'Excel', parquet: 'Parquet' }
+const FORMATO: Record<Archivo['formato'], string> = {
+  csv: 'CSV',
+  tsv: 'TSV',
+  json: 'JSON',
+  jsonl: 'JSON por líneas',
+  parquet: 'Parquet',
+  feather: 'Feather',
+  xlsx: 'Excel',
+  sqlite: 'SQLite',
+  duckdb: 'DuckDB',
+}
 
 interface Props {
   archivos: Archivo[] | null
@@ -122,7 +132,7 @@ function SelectorHoja({
   abiertaHoja: string | null
   alAbrir: (archivo: Archivo, hoja?: string) => void
 }) {
-  const hojas = useCarga(`hojas:${archivo.id}`, (senal) => api.hojas(archivo.id, senal))
+  const hojas = useCarga(`hojas:${archivo.id}`, (senal) => api.tablas(archivo.id, senal))
   const [hoja, setHoja] = useState<string | null>(null)
   const actual = hoja ?? hojas.datos?.[0] ?? ''
 

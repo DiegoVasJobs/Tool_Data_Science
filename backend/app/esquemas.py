@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 # Valor de una celda en JSON. Las fechas van como texto "YYYY-MM-DD".
 Valor = str | int | float | bool | None
-Formato = Literal["csv", "xlsx", "parquet"]
+Formato = Literal["csv", "tsv", "json", "jsonl", "parquet", "feather", "xlsx", "sqlite", "duckdb"]
 TipoColumna = Literal["entero", "decimal", "texto", "fecha", "booleano"]
 TipoGrafico = Literal["barras", "lineas", "dispersion", "histograma"]
 Agregacion = Literal["conteo", "suma", "promedio"]
@@ -34,7 +34,11 @@ class Archivo(BaseModel):
 
 class AbrirDataset(BaseModel):
     archivo_id: str
-    hoja: str | None = Field(default=None, description="Solo para Excel; por defecto, la primera")
+    tabla: str | None = Field(
+        default=None,
+        description="Hoja de un Excel o tabla de SQLite o DuckDB (de /api/archivos/tablas); "
+        "por defecto, la primera",
+    )
 
 
 class Columna(BaseModel):
@@ -44,7 +48,7 @@ class Columna(BaseModel):
 
 class InfoDataset(BaseModel):
     nombre: str
-    hoja: str | None
+    tabla: str | None = Field(description="Hoja o tabla abierta; None si el formato no tiene")
     filas: int
     columnas: list[Columna]
 
@@ -69,11 +73,16 @@ class PerfilColumna(BaseModel):
     tipo: TipoColumna
     nulos: int
     unicos: int
+    unicos_aproximado: bool = Field(description="True si `unicos` es una estimación")
     min: Valor
     max: Valor
     media: float | None
     histograma: Histograma | None = Field(description="Solo en columnas numéricas")
     frecuentes: list[Frecuente] | None = Field(description="Solo en texto y booleano: los 10 más")
+    frecuentes_aproximado: bool = Field(
+        description="True si los 10 valores se eligieron con un método aproximado; "
+        "sus conteos son exactos"
+    )
 
 
 class Perfil(BaseModel):

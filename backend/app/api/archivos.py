@@ -1,8 +1,8 @@
-"""Rutas de archivos. Contrato fijo; la lógica vive en app/conectores/archivos.py y excel.py."""
+"""Rutas de archivos. Contrato fijo; la lógica vive en app/conectores/."""
 
 from fastapi import APIRouter, Query, Request
 
-from app.conectores import archivos, excel
+from app.conectores import archivos, cargar
 from app.config import Config
 from app.esquemas import Archivo, respuestas_error
 
@@ -21,8 +21,8 @@ def listar(request: Request) -> list[Archivo]:
     return archivos.listar(_config(request))
 
 
-@router.get("/hojas", response_model=list[str], responses=ERRORES)
-def hojas(request: Request, id: str = Query(min_length=1, max_length=1024)) -> list[str]:  # noqa: A002
-    """Hojas de un Excel, en orden."""
+@router.get("/tablas", response_model=list[str], responses=ERRORES)
+def tablas(request: Request, id: str = Query(min_length=1, max_length=1024)) -> list[str]:  # noqa: A002
+    """Hojas de un Excel o tablas de un SQLite o DuckDB, en orden."""
     config = _config(request)
-    return excel.hojas(archivos.resolver(config, id), config.max_excel_descomprimido)
+    return cargar.tablas(archivos.resolver(config, id), config)

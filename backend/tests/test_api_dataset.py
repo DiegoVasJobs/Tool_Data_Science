@@ -25,10 +25,10 @@ def cliente(config: Config) -> Iterator[TestClient]:
         yield c
 
 
-def _abrir(cliente: TestClient, config: Config, archivo_id: str, hoja: str | None = None) -> Any:
+def _abrir(cliente: TestClient, config: Config, archivo_id: str, tabla: str | None = None) -> Any:
     return cliente.post(
         "/api/dataset",
-        json={"archivo_id": archivo_id, "hoja": hoja},
+        json={"archivo_id": archivo_id, "tabla": tabla},
         headers={"Origin": config.origenes[0]},
     )
 
@@ -45,7 +45,7 @@ def test_abrir_y_consultar_un_csv(cliente: TestClient, config: Config) -> None:
     respuesta = _abrir(cliente, config, "0/d.csv")
     assert respuesta.status_code == 200
     info = respuesta.json()
-    assert info["nombre"] == "d.csv" and info["filas"] == 100 and info["hoja"] is None
+    assert info["nombre"] == "d.csv" and info["filas"] == 100 and info["tabla"] is None
     assert {"nombre": "monto", "tipo": "decimal"} in info["columnas"]
     assert cliente.get("/api/dataset").json() == info
 
@@ -70,8 +70,11 @@ def test_abrir_y_consultar_un_csv(cliente: TestClient, config: Config) -> None:
 def test_abrir_un_excel_con_hoja(cliente: TestClient, config: Config) -> None:
     escribir_xlsx(tabla_ficticia(20), config.carpetas[0] / "e.xlsx", "Datos", ("Otra",))
     respuesta = _abrir(cliente, config, "0/e.xlsx", "Datos")
-    assert respuesta.status_code == 200 and respuesta.json()["hoja"] == "Datos"
-    assert cliente.get("/api/archivos/hojas", params={"id": "0/e.xlsx"}).json() == ["Datos", "Otra"]
+    assert respuesta.status_code == 200 and respuesta.json()["tabla"] == "Datos"
+    assert cliente.get("/api/archivos/tablas", params={"id": "0/e.xlsx"}).json() == [
+        "Datos",
+        "Otra",
+    ]
 
 
 def test_errores_de_usuario_con_codigo_y_sin_ruta(cliente: TestClient, config: Config) -> None:

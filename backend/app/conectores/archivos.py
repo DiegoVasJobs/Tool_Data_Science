@@ -2,13 +2,11 @@
 
 import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import cast, get_args
 
+from app.conectores.cargar import FORMATOS
 from app.config import Config
 from app.errores import ArchivoNoEncontrado, ParametroInvalido, RutaNoPermitida
-from app.esquemas import Archivo, Formato
-
-EXTENSIONES = frozenset(f".{f}" for f in get_args(Formato))
+from app.esquemas import Archivo
 
 
 def _es_absoluta(ruta: str) -> bool:
@@ -37,7 +35,7 @@ def _dentro(ruta: Path, raiz: Path) -> bool:
 
 
 def listar(config: Config) -> list[Archivo]:
-    """Archivos csv, xlsx y parquet de las carpetas permitidas, sin seguir enlaces que salgan."""
+    """Archivos de formatos conocidos de las carpetas permitidas, sin seguir enlaces que salgan."""
     resultado: list[Archivo] = []
     for indice, carpeta in enumerate(config.carpetas):
         raiz = carpeta.resolve()
@@ -51,7 +49,7 @@ def listar(config: Config) -> list[Archivo]:
             for nombre in nombres:
                 ruta = base / nombre
                 extension = ruta.suffix.lower()
-                if _es_oculto_o_temporal(nombre) or extension not in EXTENSIONES:
+                if _es_oculto_o_temporal(nombre) or extension not in FORMATOS:
                     continue
                 if not _dentro(ruta, raiz) or not ruta.is_file():
                     continue
@@ -65,7 +63,7 @@ def listar(config: Config) -> list[Archivo]:
                             id=f"{indice}/{relativa}",
                             nombre=nombre,
                             carpeta=carpeta.name,
-                            formato=cast(Formato, extension[1:]),
+                            formato=FORMATOS[extension],
                             tamano_bytes=ruta.stat().st_size,
                         ),
                     )
@@ -106,6 +104,6 @@ def resolver(config: Config, archivo_id: str) -> Path:
         raise RutaNoPermitida("La ruta del archivo no está permitida.")
     if not candidata.is_file():
         raise ArchivoNoEncontrado("No se encontró el archivo. Actualice la lista.")
-    if candidata.suffix.lower() not in EXTENSIONES:
-        raise ParametroInvalido("Solo se pueden abrir archivos csv, xlsx y parquet.")
+    if candidata.suffix.lower() not in FORMATOS:
+        raise ParametroInvalido("Ese tipo de archivo no se puede abrir.")
     return candidata

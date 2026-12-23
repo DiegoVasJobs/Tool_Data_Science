@@ -9,9 +9,9 @@ from pathlib import Path
 
 import duckdb
 
-from app.conectores import excel
+from app.conectores import cargar
 from app.config import Config
-from app.errores import ArchivoInvalido, ParametroInvalido, SinDataset
+from app.errores import ParametroInvalido, SinDataset
 from app.esquemas import (
     Agregacion,
     Columna,
@@ -34,11 +34,6 @@ from app.servicios.grafico import graficar
 from app.servicios.perfil import perfilar
 
 
-def _no_se_pudo(ruta: Path, motivo: str) -> ArchivoInvalido:
-    # Solo el nombre del archivo: la ruta completa del equipo no sale en los mensajes.
-    return ArchivoInvalido(f"No se pudo leer el archivo «{ruta.name}»: {motivo}")
-
-
 class GestorDataset:
     """Mantiene el archivo abierto. Abrir otro cierra el anterior. Seguro entre hilos."""
 
@@ -53,21 +48,21 @@ class GestorDataset:
 
     # --- abrir y cerrar ---------------------------------------------------------------------
 
-    def abrir(self, ruta: Path, hoja: str | None) -> InfoDataset:
+    def abrir(self, ruta: Path, tabla: str | None) -> InfoDataset:
         with self._lock:
             self._cerrar()
             con = abrir_conexion(self.config)
             try:
-                nombre_hoja = self._cargar(con, ruta, hoja, self.config.max_excel_descomprimido)
+                nombre_tabla = cargar.cargar(con, ruta, tabla, self.config)
                 columnas = [
                     Columna(nombre=str(f[0]), tipo=tipo_contrato(str(f[1])))
                     for f in con.execute("DESCRIBE datos").fetchall()
                 ]
                 filas = int(con.execute("SELECT count(*) FROM datos").fetchall()[0][0])
                 if not columnas:
-                    raise _no_se_pudo(ruta, "no tiene columnas.")
+                    raise cargar.no_se_pudo(ruta, "no tiene columnas.")
                 if filas == 0:
-                    raise _no_se_pudo(ruta, "no tiene filas de datos.")
+                    raise cargar.no_se_pudo(ruta, "no tiene filas de datos.")
                 bloquear(con)
             except BaseException:
                 con.close()
@@ -75,34 +70,9 @@ class GestorDataset:
                 raise
             self._con = con
             self._info = InfoDataset(
-                nombre=ruta.name, hoja=nombre_hoja, filas=filas, columnas=columnas
+                nombre=ruta.name, tabla=nombre_tabla, filas=filas, columnas=columnas
             )
             return self._info
-
-    @staticmethod
-    def _cargar(
-        con: duckdb.DuckDBPyConnection, ruta: Path, hoja: str | None, max_excel: int
-    ) -> str | None:
-        """Crea la tabla `datos` con el contenido del archivo. Devuelve la hoja (solo Excel)."""
-        extension = ruta.suffix.lower()
-        try:
-            if not ruta.is_file() or ruta.stat().st_size == 0:
-                raise _no_se_pudo(ruta, "el archivo está vacío o no existe.")
-            if extension == ".xlsx":
-                return excel.cargar(con, ruta, hoja, max_excel)
-            # La ruta va como parámetro preparado, nunca dentro del texto del SQL.
-            if extension == ".csv":
-                con.execute(
-                    "CREATE TABLE datos AS SELECT * FROM read_csv(?, auto_detect = true)",
-                    [str(ruta)],
-                )
-            elif extension == ".parquet":
-                con.execute("CREATE TABLE datos AS SELECT * FROM read_parquet(?)", [str(ruta)])
-            else:
-                raise _no_se_pudo(ruta, "solo se abren archivos .csv, .xlsx y .parquet.")
-        except duckdb.Error as error:
-            raise _no_se_pudo(ruta, "el formato no es válido o el archivo está dañado.") from error
-        return None
 
     def cerrar(self) -> None:
         """Cierra la conexión y vacía la carpeta temporal de DuckDB."""

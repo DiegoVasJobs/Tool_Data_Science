@@ -76,7 +76,7 @@ def test_abre_cada_formato_con_los_mismos_tipos(
     assert info.nombre == f"datos.{formato}"
     assert info.filas == FILAS
     assert {c.nombre: c.tipo for c in info.columnas} == TIPOS
-    assert info.hoja == ("datos" if formato == "xlsx" else None)
+    assert info.tabla == ("datos" if formato == "xlsx" else None)
     assert gestor.info() == info
 
 
@@ -149,7 +149,7 @@ def test_si_falla_abrir_no_queda_un_archivo_a_medias(gestor: GestorDataset, conf
         ("binario.csv", b"\x00\x01\xff\xfe\x80 basura\n\x00\xff", "formato no es válido"),
         ("falso.parquet", b"no es parquet", "formato no es válido"),
         ("falso.xlsx", b"no es excel", "no es un Excel válido"),
-        ("notas.txt", b"hola", "solo se abren"),
+        ("notas.txt", b"hola", "no se puede abrir"),
     ],
 )
 def test_archivo_invalido_con_mensaje_claro_y_sin_ruta(

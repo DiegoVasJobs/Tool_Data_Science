@@ -106,11 +106,13 @@ def perfilar(con: duckdb.DuckDBPyConnection, info: InfoDataset) -> Perfil:
                 tipo=c.tipo,
                 nulos=nulos,
                 unicos=unicos,
+                unicos_aproximado=False,
                 min=normalizar(minimo),
                 max=normalizar(maximo),
                 media=None if media is None else float(media),
                 histograma=hist,
                 frecuentes=frecuentes,
+                frecuentes_aproximado=False,
             )
         )
     return Perfil(filas=total, columnas=columnas)
