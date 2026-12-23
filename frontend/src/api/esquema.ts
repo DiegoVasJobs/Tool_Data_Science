@@ -264,12 +264,15 @@ export interface paths {
         /**
          * Viaje
          * @description El origen y cada paso, con filas y columnas antes y después.
+         *
+         *     Si se está agregando un paso, espera a que termine o se corte: quien lo canceló pregunta
+         *     enseguida qué quedó y necesita una respuesta definitiva. La espera no ocupa un hilo.
          */
         get: operations["viaje_api_pasos_get"];
         put?: never;
         /**
          * Agregar
-         * @description Agrega un paso al final y devuelve el viaje.
+         * @description Agrega un paso al final y devuelve el viaje. Si el navegador cancela, el paso se corta.
          */
         post: operations["agregar_api_pasos_post"];
         /**
@@ -591,7 +594,7 @@ export interface components {
             /** Origen */
             origen: components["schemas"]["OrigenArchivo"] | components["schemas"]["OrigenBD"];
             /** Pasos */
-            pasos?: (components["schemas"]["PasoFiltrar"] | components["schemas"]["PasoCambiarTipo"] | components["schemas"]["PasoLimpiarNulos"] | components["schemas"]["PasoRenombrar"] | components["schemas"]["PasoColumnaCalculada"] | components["schemas"]["PasoAgrupar"] | components["schemas"]["PasoUnir"])[];
+            pasos?: (components["schemas"]["PasoFiltrar"] | components["schemas"]["PasoCambiarTipo"] | components["schemas"]["PasoLimpiarNulos"] | components["schemas"]["PasoRenombrar"] | components["schemas"]["PasoColumnaCalculada"] | components["schemas"]["PasoAgrupar"] | components["schemas"]["PasoUnir"] | components["schemas"]["PasoSQL"])[];
             /**
              * Importada
              * @description Vino de un archivo importado y todavía no se abrió: la interfaz pide confirmar antes de aplicar sus pasos
@@ -688,7 +691,7 @@ export interface components {
              */
             indice: number;
             /** Paso */
-            paso: components["schemas"]["PasoFiltrar"] | components["schemas"]["PasoCambiarTipo"] | components["schemas"]["PasoLimpiarNulos"] | components["schemas"]["PasoRenombrar"] | components["schemas"]["PasoColumnaCalculada"] | components["schemas"]["PasoAgrupar"] | components["schemas"]["PasoUnir"];
+            paso: components["schemas"]["PasoFiltrar"] | components["schemas"]["PasoCambiarTipo"] | components["schemas"]["PasoLimpiarNulos"] | components["schemas"]["PasoRenombrar"] | components["schemas"]["PasoColumnaCalculada"] | components["schemas"]["PasoAgrupar"] | components["schemas"]["PasoUnir"] | components["schemas"]["PasoSQL"];
             /**
              * Descripcion
              * @description Qué hace el paso, en una frase en español
@@ -920,6 +923,21 @@ export interface components {
             /** Nuevo Nombre */
             nuevo_nombre: string;
         };
+        /**
+         * PasoSQL
+         * @description Consulta SELECT escrita a mano (Fase 7, ADR 0007). Lee `anterior` (el paso anterior),
+         *     `origen` (lo que se abrió) y `paso_1`, `paso_2`... (los pasos previos). El servidor la valida
+         *     antes de ejecutarla: solo lectura, solo esos nombres y solo funciones permitidas.
+         */
+        PasoSQL: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            tipo: "sql";
+            /** Consulta */
+            consulta: string;
+        };
         /** PasoUnir */
         PasoUnir: {
             /**
@@ -1042,6 +1060,11 @@ export interface components {
              * @description Cantidad de pasos del viaje
              */
             pasos: number;
+            /**
+             * Consultas Sql
+             * @description Cuántos de esos pasos son consultas SQL escritas a mano (ADR 0007)
+             */
+            consultas_sql: number;
             /**
              * Importada
              * @description Importada y todavía no abierta
@@ -2320,7 +2343,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PasoFiltrar"] | components["schemas"]["PasoCambiarTipo"] | components["schemas"]["PasoLimpiarNulos"] | components["schemas"]["PasoRenombrar"] | components["schemas"]["PasoColumnaCalculada"] | components["schemas"]["PasoAgrupar"] | components["schemas"]["PasoUnir"];
+                "application/json": components["schemas"]["PasoFiltrar"] | components["schemas"]["PasoCambiarTipo"] | components["schemas"]["PasoLimpiarNulos"] | components["schemas"]["PasoRenombrar"] | components["schemas"]["PasoColumnaCalculada"] | components["schemas"]["PasoAgrupar"] | components["schemas"]["PasoUnir"] | components["schemas"]["PasoSQL"];
             };
         };
         responses: {

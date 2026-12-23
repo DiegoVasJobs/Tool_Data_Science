@@ -9,6 +9,8 @@ import {
   ayudaValor,
   borradorInicial,
   CAMPOS_PASO,
+  citar,
+  ejemploSQL,
   ETIQUETA_FUNCION,
   ETIQUETA_OPERADOR_CALCULO,
   ETIQUETA_OPERADOR_FILTRO,
@@ -16,6 +18,8 @@ import {
   ETIQUETA_UNION,
   esNumerica,
   necesitaValor,
+  nombresConsulta,
+  nombresCortos,
   operadoresFiltro,
   TIPOS_DESTINO,
   tipoDestinoPorDefecto,
@@ -30,6 +34,8 @@ interface Props {
   columnas: Columna[]
   /** Frase que dice después de qué paso se agrega, por ejemplo "después del paso 2". */
   posicion: string
+  /** Cuántos pasos hay ya: una consulta SQL puede leerlos por su número. */
+  pasosPrevios: number
   alGuardar: (paso: Paso) => Promise<ErrorApi | null>
   alCancelar: () => void
 }
@@ -41,6 +47,7 @@ function Campo({
   ayuda,
   error,
   opcional = false,
+  errorPrimero = false,
   children,
 }: {
   id: string
@@ -48,27 +55,31 @@ function Campo({
   ayuda?: string
   error?: string
   opcional?: boolean
+  /** El error va antes de la ayuda (ayudas largas). */
+  errorPrimero?: boolean
   children: ReactNode
 }) {
+  const textoError = error && (
+    <p className="error-campo" id={`${id}-error`}>
+      {error}
+    </p>
+  )
   return (
     <div className="campo">
       <label htmlFor={id}>{etiqueta}</label>
       {!opcional && isValidElement(children) ? cloneElement(children as ReactElement<Record<string, unknown>>, { 'aria-required': true }) : children}
+      {errorPrimero && textoError}
       {ayuda && (
         <p className="nota" id={`${id}-ayuda`}>
           {ayuda}
         </p>
       )}
-      {error && (
-        <p className="error-campo" id={`${id}-error`}>
-          {error}
-        </p>
-      )}
+      {!errorPrimero && textoError}
     </div>
   )
 }
 
-export function FormularioPaso({ columnas, posicion, alGuardar, alCancelar }: Props) {
+export function FormularioPaso({ columnas, posicion, pasosPrevios, alGuardar, alCancelar }: Props) {
   const [b, setB] = useState<Borrador>(() => borradorInicial(columnas))
   const [error, setError] = useState<ErrorFormulario | null>(null)
   const [errorApi, setErrorApi] = useState<ErrorApi | null>(null)
@@ -78,10 +89,21 @@ export function FormularioPaso({ columnas, posicion, alGuardar, alCancelar }: Pr
   const anunciar = useAnunciar()
   const titulo = useRef<HTMLHeadingElement>(null)
   const idTitulo = useId()
+  // El error de la consulta llega del servidor: el foco se mueve cuando el campo ya tiene el mensaje.
+  const enfocarConsulta = useRef(false)
 
   useEffect(() => {
     titulo.current?.focus()
   }, [])
+
+  useEffect(() => {
+    if (!enfocarConsulta.current || error === null) return
+    enfocarConsulta.current = false
+    const campo = document.getElementById(error.campo)
+    // Con el foco ya en el campo (Ctrl+Enter), enfocarlo no dice nada: se anuncia el error.
+    if (document.activeElement === campo) anunciar(error.mensaje)
+    else campo?.focus()
+  }, [error, anunciar])
 
   const cambiar = (cambio: Partial<Borrador>) => {
     setB((actual) => ({ ...actual, ...cambio }))
@@ -122,9 +144,19 @@ export function FormularioPaso({ columnas, posicion, alGuardar, alCancelar }: Pr
     }
     setGuardando(true)
     setErrorApi(null)
+    anunciar('Agregando el paso…')
     const fallo = await alGuardar(resultado.paso)
     setGuardando(false)
-    if (fallo) setErrorApi(fallo)
+    if (!fallo) return
+    // Una consulta rechazada (400 o 422) se corrige en el campo; los demás errores van como alerta.
+    // Si mientras tanto se cambió de tipo (o de texto), ya no hay campo al que asociarla.
+    const consulta = document.getElementById(CAMPOS_PASO.consulta) as HTMLTextAreaElement | null
+    if (resultado.paso.tipo === 'sql' && consulta?.value === resultado.paso.consulta && (fallo.estado === 400 || fallo.estado === 422)) {
+      enfocarConsulta.current = true
+      setError({ campo: CAMPOS_PASO.consulta, mensaje: fallo.detalle })
+    } else {
+      setErrorApi(fallo)
+    }
   }
 
   /** Atributos que asocian el mensaje de error al campo. */
@@ -424,6 +456,16 @@ export function FormularioPaso({ columnas, posicion, alGuardar, alCancelar }: Pr
 
       {b.tipo === 'unir' && <CamposUnir b={b} columnas={columnas} cambiar={cambiar} marca={marca} mensaje={mensaje} />}
 
+      {b.tipo === 'sql' && (
+        <CamposSQL
+          consulta={b.consulta}
+          columnas={columnas}
+          pasosPrevios={pasosPrevios}
+          error={mensaje(CAMPOS_PASO.consulta)}
+          alCambiar={(consulta) => cambiar({ consulta })}
+        />
+      )}
+
       {errorSinCampo && (
         <p className="error-campo" role="alert">
           {errorSinCampo}
@@ -439,6 +481,99 @@ export function FormularioPaso({ columnas, posicion, alGuardar, alCancelar }: Pr
         </button>
       </div>
     </form>
+  )
+}
+
+function CamposSQL({
+  consulta,
+  columnas,
+  pasosPrevios,
+  error,
+  alCambiar,
+}: {
+  consulta: string
+  columnas: Columna[]
+  pasosPrevios: number
+  error: string | undefined
+  alCambiar: (consulta: string) => void
+}) {
+  const id = CAMPOS_PASO.consulta
+  const idAviso = useId()
+  const campo = useRef<HTMLTextAreaElement>(null)
+  const ejemplo = ejemploSQL(columnas)
+  const vacio = consulta.trim() === ''
+  // La lista de columnas solo entra en el orden de Tab si tiene desplazamiento (se sabe al abrir el plegable).
+  const lista = useRef<HTMLUListElement>(null)
+  const [desplaza, setDesplaza] = useState(false)
+
+  return (
+    <>
+      <Campo
+        id={id}
+        etiqueta="Consulta"
+        ayuda={`Escriba un SELECT. Puede leer: ${nombresCortos(pasosPrevios)}. Ctrl+Enter agrega el paso.`}
+        error={error}
+        errorPrimero
+      >
+        <textarea
+          id={id}
+          ref={campo}
+          className="campo-consulta"
+          rows={6}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoComplete="off"
+          value={consulta}
+          onChange={(e) => alCambiar(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey)) return
+            e.preventDefault()
+            e.currentTarget.form?.requestSubmit()
+          }}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-error ${id}-ayuda` : `${id}-ayuda`}
+        />
+      </Campo>
+      <details
+        className="ayuda-consulta"
+        onToggle={() => setDesplaza(lista.current !== null && lista.current.scrollHeight > lista.current.clientHeight)}
+      >
+        <summary>Ayuda, columnas y ejemplo</summary>
+        <div className="ayuda-consulta-cuerpo">
+          <p className="nota">
+            El resultado será el paso {pasosPrevios + 1}. Nombres que puede leer: {nombresConsulta(pasosPrevios)}. Enter agrega una
+            línea. Máximo 10.000 caracteres. Sin ORDER BY, LIMIT devuelve las primeras filas en el orden en que se ven.
+          </p>
+          <p className="subtitulo">Columnas de anterior</p>
+          <ul ref={lista} className="lista-columnas lista-columnas-consulta" aria-label="Columnas de anterior" tabIndex={desplaza ? 0 : undefined}>
+            {columnas.map((c) => (
+              <li key={c.nombre}>
+                <code className="lista-columnas-nombre">{citar(c.nombre)}</code>
+                <span className="etiqueta">{ETIQUETA_TIPO[c.tipo]}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="subtitulo">Ejemplo</p>
+          <pre className="bloque-consulta">{ejemplo}</pre>
+          <p className="nota" id={idAviso}>
+            El ejemplo solo se copia si el campo «Consulta» está vacío.
+          </p>
+          <button
+            type="button"
+            className="boton boton-secundario"
+            aria-disabled={!vacio}
+            aria-describedby={idAviso}
+            onClick={() => {
+              if (!vacio) return
+              alCambiar(ejemplo)
+              campo.current?.focus()
+            }}
+          >
+            Usar este ejemplo
+          </button>
+        </div>
+      </details>
+    </>
   )
 }
 

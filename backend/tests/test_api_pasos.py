@@ -156,6 +156,17 @@ def test_un_paso_con_datos_invalidos_responde_400_con_una_frase(abierto: TestCli
     assert abierto.get("/api/pasos").json()["pasos"] == []
 
 
+def test_el_paso_sql_por_la_api(abierto: TestClient) -> None:
+    r = _agregar(abierto, {"tipo": "sql", "consulta": "select id from anterior where id > 4"})
+    assert r.status_code == 200
+    assert r.json()["pasos"][0]["filas_despues"] == 2
+    assert abierto.get("/api/dataset/filas", params={"paso": 1}).status_code == 200
+    mala = _agregar(abierto, {"tipo": "sql", "consulta": "select * from read_csv('x.csv')"})
+    assert mala.status_code == 400 and "LINE" not in mala.json()["detalle"]
+    larga = _agregar(abierto, {"tipo": "sql", "consulta": "select " + "1" * 10_000})
+    assert larga.status_code == 422
+
+
 @pytest.mark.parametrize(
     "cuerpo",
     [

@@ -16,7 +16,7 @@ Sirve `../frontend/dist`: compile antes el frontend y reinicie el servidor despu
 ## Probar
 
 ```bash
-uv run pytest                     # 1293 pruebas recolectadas (1182 corren sin Docker en Windows y 111 se saltan: marcador `bd` y las que se saltan por diseño); incluye una medición de 10 millones de filas que se salta si falta el parquet del spike 01
+uv run pytest                     # 1672 pruebas recolectadas (1561 corren sin Docker en Windows y 111 se saltan: marcador `bd` y las que se saltan por diseño); incluye una medición de 10 millones de filas que se salta si falta el parquet del spike 01
 uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
 uv run python -c "import duckdb, python_calamine"   # comprueba que Smart App Control no bloquea las librerías nativas (HANDOFF E-002)
 ```
@@ -73,7 +73,7 @@ La prueba de junction de `tests/test_archivos.py` solo corre en Windows. Los dat
 ## Pasos del viaje (ADR 0005)
 
 - Cada paso es una vista `paso_N` de DuckDB sobre `datos` o sobre la vista anterior. No copia datos. `GestorDataset` guarda por paso su información (`InfoPaso`), su forma (filas y columnas) y el nombre de su vista; máximo `MAX_PASOS` = 50. Abrir otro archivo borra los pasos.
-- Pasos: `filtrar`, `cambiar_tipo`, `limpiar_nulos`, `renombrar`, `columna_calculada`, `agrupar` y `unir` (unión discriminada por `tipo` en `esquemas.py`). Sin SQL libre.
+- Pasos: `filtrar`, `cambiar_tipo`, `limpiar_nulos`, `renombrar`, `columna_calculada`, `agrupar`, `unir` y `sql` (unión discriminada por `tipo` en `esquemas.py`). Solo `sql` lleva texto escrito por la persona usuaria (ver «Consultas SQL»).
 - Los valores se escriben solo con `literal()`, porque una vista de DuckDB no acepta parámetros. Los nombres de columna se validan contra las columnas del paso anterior y se citan con `ident()`. `_RELACION` en `dominio/pasos.py` limita los nombres de relación a `datos`, `paso_N` y `aux_N`.
 - Comportamientos fijados con pruebas (`test_pasos_dominio.py`, `test_pasos.py`, `test_api_pasos.py`):
   - «vacío» en texto es nulo, cadena vacía o solo espacios; en otros tipos, nulo. `distinto` incluye las filas vacías;
@@ -85,12 +85,21 @@ La prueba de junction de `tests/test_archivos.py` solo corre en Windows. Los dat
 - Deshacer: se interrumpen solo las consultas del paso que se quita, se espera a que terminen y se borra su vista (y su tabla `aux_N`). El perfil de cada paso se calcula una vez y se guarda por número de paso.
 - Si un paso falla al calcularse (por ejemplo, un desborde), el mensaje no incluye el texto de DuckDB.
 
+## Consultas SQL (Fase 7, ADR 0007)
+
+- Paso `{"tipo": "sql", "consulta": "..."}` (hasta 10.000 caracteres). Puede leer `anterior`, `origen` y `paso_1`…`paso_{n-1}`.
+- `dominio/sql_libre.py` valida el árbol de `json_serialize_sql` con listas de lo permitido (tablas, tipos de nodo, funciones de `dominio/funciones_sql.py`). `servicios/pasos.py::crear_sql` comprueba que el texto final (`WITH anterior AS (…), origen AS (…) SELECT * FROM (<consulta>)`) contenga el mismo árbol. Guarda el resultado en `aux_N` y crea `paso_N` como vista sobre ella.
+- La consulta se analiza, planifica y ejecuta en un proceso aparte (`motor/aislado.py` lanza `motor/proceso_sql.py`) con tope de memoria del sistema, que se mata al vencer el tiempo o al cancelar. Solo se copian las columnas que la consulta nombra (todas con `*` y casos parecidos). Las filas van y vuelven en archivos Arrow de `<carpeta temporal>_sql/`, que se borra al terminar y al iniciar.
+- Topes: `TDS_MAX_FILAS_UNION` filas, 1.000 columnas y `TDS_SEGUNDOS_PASO`. Listas, estructuras, mapas, intervalos, binarios y otros tipos quedan como texto; `HUGEINT` (suma de enteros) pasa a `BIGINT`; una fecha con zona horaria pasa a fecha sin zona; una celda no puede pasar de 1.000.000 de caracteres.
+- No se aceptan: funciones con punto (`columna.upper()`), listas de tamaño fijo (`INTEGER[3]`), parámetros, `SHOW`, `DESCRIBE`, `SUMMARIZE` ni `PIVOT` sin `IN`.
+- Agregar una función a la lista exige revisarla: que no lea configuración ni catálogos, que no ejecute otra función por su nombre y que no reserve memoria según un número escrito. Pruebas: `test_sql_libre.py` y `test_paso_sql.py`; al actualizar DuckDB hay que volver a correrlas.
+
 ## Exportar (Fase 5)
 
 - **Datos de un paso** (`api/exportar.py`, `servicios/exportar.py`): la conexión principal está bloqueada y no puede escribir. Las filas del paso salen por un lector de Arrow de un cursor de esa conexión (con tiempo máximo `TDS_SEGUNDOS_EXPORTAR`, y se corta al abrir, cerrar o deshacer) y las escribe una conexión aparte con `COPY ... TO`: su carpeta temporal está dentro de la carpeta única de la exportación (`<carpeta temporal>_exportar/exportar_<id>/`), solo puede acceder a esa carpeta (`allowed_directories`), no puede cambiar su configuración y usa la mitad de la memoria configurada. El texto del `COPY` lo arma el servidor con constantes y la ruta de salida como parámetro. La ruta envía el archivo con `FileResponse` y, al terminar de enviarlo, libera el cupo y borra la carpeta (`BackgroundTask`); la carpeta se vacía al arrancar.
-- **Cancelar pedidos**: si el navegador aborta un pedido de `filas`, `perfil` o `grafico`, la ruta (`async`, con `api/cancelable.py`) avisa al servicio con un `threading.Event` y se interrumpe la consulta de DuckDB; responde `Cancelada` (409, «Se canceló la consulta.»), sin cursores ni hilos pendientes. Un perfil cancelado no se guarda; quien esperaba ese mismo perfil lo calcula él.
+- **Cancelar pedidos**: si el navegador aborta un pedido de `filas`, `perfil` o `grafico`, la ruta (`async`, con `api/cancelable.py`) avisa al servicio con un `threading.Event` y se interrumpe la consulta de DuckDB; responde `Cancelada` (409, «Se canceló la consulta.»), sin cursores ni hilos pendientes. Un perfil cancelado no se guarda; quien esperaba ese mismo perfil lo calcula él. Agregar un paso (`POST /api/pasos`) se cancela igual: el paso se corta y no queda.
 - Una exportación a la vez (semáforo). Si está tomado, el pedido espera hasta `SEGUNDOS_ESPERA_CUPO` (2 s), por si la anterior está terminando de enviarse, y después responde `Ocupado` (429); solo un pedido espera a la vez y los demás reciben 429 enseguida. `terminar()` libera el cupo antes de borrar la carpeta. La ruta es `async` y usa `api/cancelable.py` (el mismo ayudante que `filas`, `perfil` y `grafico`): corre la escritura en un hilo y cada 0,25 s mira si el navegador cortó la petición (`request.is_disconnected()`); si cortó, activa un `threading.Event` que `Corte.vigilar` revisa, se interrumpe la escritura y se responde `Cancelada` (409), sin dejar archivos. Si se cancela la propia ruta (al cerrar el servidor), el archivo que el hilo entregue igual se borra y libera el cupo. Excel admite hasta 1.048.575 filas (`MAX_FILAS_EXCEL`); con más, el error pide usar CSV, Parquet o un filtro. Excel necesita la extensión `excel` (`app.preparar`). Nombre de descarga: `<archivo>[_<tabla>]_paso<N>.<formato>` saneado con `dominio/nombres.py`.
-- **Script de Python** (`dominio/script.py`, `GET /api/pasos/script`): función pura que arma un `.py` con `duckdb`. El SQL de cada paso sale de `pasos.sql_de`, el mismo de la herramienta. Rutas, hojas, tablas y SQL se escriben con `repr()` como literales de Python; la ruta del archivo va como parámetro de la lectura. De una base en un servidor solo se lee la URL de la variable de entorno `TDS_URL_BD`: ni la contraseña ni la URL van en el script. `tests/test_script.py` ejecuta el script generado en un subproceso y compara su resultado con el de la herramienta.
+- **Script de Python** (`dominio/script.py`, `GET /api/pasos/script`): función pura que arma un `.py` con `duckdb`. El SQL de cada paso sale de `pasos.sql_de`, el mismo de la herramienta (en un paso SQL, el `SELECT` que se ejecutó, y el script crea una tabla en vez de una vista). Rutas, hojas, tablas y SQL se escriben con `repr()` como literales de Python; la ruta del archivo va como parámetro de la lectura. De una base en un servidor solo se lee la URL de la variable de entorno `TDS_URL_BD`: ni la contraseña ni la URL van en el script. `tests/test_script.py` ejecuta el script generado en un subproceso y compara su resultado con el de la herramienta.
 
 ## Sesiones guardadas (Fase 6, ADR 0006)
 

@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import numpy as np
 import pytest
 
@@ -565,3 +566,23 @@ def test_un_error_de_duckdb_en_el_origen_se_traduce_a_una_frase(abierto: GestorD
     )
     assert error.value.estado == 422
     assert not isinstance(error.value, duckdb.Error)
+
+
+def test_las_celdas_largas_se_recortan_sea_cual_sea_su_tipo(config: Config) -> None:
+    """Listas, estructuras y binarios de un Parquet también; las cortas no cambian."""
+    ruta = config.carpetas[0] / "largas.parquet"
+    duckdb.execute(
+        "COPY (SELECT repeat('a', n) AS t, [repeat('a', n)] AS lista, "
+        "{'x': repeat('a', n)} AS e, encode(repeat('a', n)) AS b "
+        f"FROM (VALUES (50000), (3)) v(n)) TO '{ruta.as_posix()}' (FORMAT parquet)"
+    )
+    g = GestorDataset(config)
+    try:
+        g.abrir(ruta, None)
+        larga, corta = g.filas(0, 2, None, "asc").filas
+    finally:
+        g.cerrar()
+    for valor in larga.values():
+        assert isinstance(valor, str) and len(valor) < 10_100
+        assert valor.count("texto recortado") == 1
+    assert corta == {"t": "aaa", "lista": "['aaa']", "e": "{'x': 'aaa'}", "b": "b'aaa'"}

@@ -1,7 +1,7 @@
 # ADR 0005 — Transformaciones como vistas encadenadas de DuckDB
 
 - Fecha: 2026-12-23
-- Estado: aceptada (2026-12-23, con el PR de la Fase 4)
+- Estado: aceptada (2026-12-23, con el PR de la Fase 4). El [ADR 0007](0007-consultas-sql.md) agrega un paso con SQL escrito a mano y modifica el punto 2
 
 ## Contexto
 
@@ -16,7 +16,7 @@ Condiciones:
 ## Decisión
 
 1. **Cada paso es una vista de DuckDB sobre la anterior**: `paso_1` lee de `datos`, `paso_2` de `paso_1`, y así. No se copian datos. La tabla, el perfil y los gráficos consultan la vista del paso elegido (`paso` en la API; 0 es el origen, por defecto el último). Deshacer es borrar la última vista. Abrir otro archivo o tabla borra todos los pasos.
-2. **Los pasos son modelos cerrados** (unión discriminada por `tipo` en `app/esquemas.py`), con columnas validadas contra las columnas del paso anterior. Nunca hay SQL escrito por la persona usuaria.
+2. **Los pasos son modelos cerrados** (unión discriminada por `tipo` en `app/esquemas.py`), con columnas validadas contra las columnas del paso anterior. Nunca hay SQL escrito por la persona usuaria. *(Desde el ADR 0007, la única excepción es el paso `sql`.)*
 3. **Valores como literales con una sola función probada.** Comprobado en DuckDB 2.0.0: una vista no acepta parámetros (`Binder Error: Unexpected prepared parameter`). Los valores de los pasos (por ejemplo, el número de un filtro) se escriben como literales SQL con una única función `literal()`: texto con las comillas simples duplicadas, números validados (sin NaN ni infinito), fechas validadas como ISO y booleanos `TRUE` o `FALSE`. Los nombres de columna siguen con `ident()`. Las pruebas incluyen intentos de inyección en valores y nombres.
 4. **Unir con otro archivo**: el archivo se carga en una conexión desechable (como SQLite y DuckDB en el ADR 0002 y la Fase 3a), pasa por un lector de Arrow a una tabla `aux_N` de la conexión principal, y la vista del paso la une. Comprobado en DuckDB 2.0.0 con la conexión bloqueada: registrar un lector de Arrow y crear una tabla con él funciona; leer o escribir archivos sigue bloqueado.
    Como quedó implementado (`app/servicios/pasos.py`, `copiar_archivo`): la unión no usa la conexión desechable de `base_archivo._desechable`, porque su semáforo no es reentrante. Abre una conexión propia con `abrir_conexion` y una carpeta temporal hermana de la de trabajo (nombre de la carpeta temporal más `_union`), carga el archivo con `cargar.cargar`, valida las columnas de unión antes de copiar y borra la carpeta al terminar y al iniciar.
@@ -51,7 +51,7 @@ Condiciones:
 - **Tablas temporales por paso con parámetros:** evita los literales, pero multiplica memoria y disco.
 - **Subconsultas anidadas en cada consulta con parámetros acumulados:** el perfil y los gráficos ya numeran sus propios parámetros; mezclar las dos numeraciones es frágil.
 - **pandas o Polars para transformar:** el motor es DuckDB (ADR 0002); traer los datos a Python anula la ventaja con archivos grandes.
-- **Editor de SQL libre:** queda en "Ideas para después" del PLAN, con su propio análisis.
+- **Editor de SQL libre:** quedó para después, con su propio análisis; se resolvió en el ADR 0007.
 
 ## Consecuencias
 

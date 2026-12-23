@@ -73,7 +73,7 @@ Reglas que sostienen la estructura (de las reglas del proyecto y del código):
 
 1. `api` no contiene lógica; `servicios` no conoce HTTP; `conectores` no conoce la interfaz. El frontend no calcula estadísticas.
 2. **Nada sale de la computadora**: servidor solo en `127.0.0.1` (`config.HOST`); sin CORS; CSP con `connect-src 'self'`.
-3. **Sin SQL libre**: los pasos son modelos cerrados (`esquemas.Paso`); los nombres de columna se validan contra la relación anterior y se citan con `ident()`; los valores pasan por `literal()`; las rutas y valores de lecturas van como parámetros preparados.
+3. **SQL escrito a mano solo en el paso `sql`, y validado** (ADR 0007, ver 2.6b): los demás pasos son modelos cerrados (`esquemas.Paso`); los nombres de columna se validan contra la relación anterior y se citan con `ident()`; los valores pasan por `literal()`; las rutas y valores de lecturas van como parámetros preparados.
 4. **Conexión bloqueada**: después de cargar, `bloquear()` apaga el acceso externo y congela la configuración. Ningún SQL posterior lee o escribe archivos.
 5. **Errores sin datos internos**: las excepciones de DuckDB, de los drivers y de Pydantic no llegan a la respuesta; se traducen a frases fijas.
 6. **Todo trabajo largo tiene tiempo máximo y se puede cortar** (`motor/corte.py`).
@@ -177,9 +177,9 @@ Todos pasan por `GestorDataset._consulta(paso, ...)`, un administrador de contex
 
 Luego, según la ruta:
 
-Cancelación (P-1b): las rutas `GET /api/dataset/filas`, `/perfil` y `/grafico` son `async` y usan `api/cancelable.py::correr_cancelable`, el mismo mecanismo de la exportación (2.8): corre la función del servicio en un hilo con un `threading.Event` `cancelado` y cada `SEGUNDOS_REVISAR_CLIENTE` (0,25 s) mira `request.is_disconnected()`; si el navegador abortó el `fetch`, activa `cancelado`. `filas`, `perfil` y `grafico` lo pasan a `_consulta(..., cancelado=...)`, cuyo `Corte.vigilar` interrumpe la consulta de DuckDB repetidamente y `_consulta` lanza `Cancelada` («Se canceló la consulta.», 409). Un pedido cancelado no deja cursores en `_cursores` ni hilos `vigilante-corte`. Si la función termina justo al cortar el navegador, el resultado se descarta y se responde `Cancelada`.
+Cancelación (P-1b): las rutas `GET /api/dataset/filas`, `/perfil` y `/grafico` son `async` y usan `api/cancelable.py::correr_cancelable`, el mismo mecanismo de la exportación (2.8): corre la función del servicio en un hilo con un `threading.Event` `cancelado` y cada `SEGUNDOS_REVISAR_CLIENTE` (0,25 s) mira `request.is_disconnected()`; si el navegador abortó el `fetch`, activa `cancelado`. `filas`, `perfil` y `grafico` lo pasan a `_consulta(..., cancelado=...)`, cuyo `Corte.vigilar` interrumpe la consulta de DuckDB repetidamente y `_consulta` lanza `Cancelada` («Se canceló la consulta.», 409). Un pedido cancelado no deja cursores en `_cursores` ni hilos `vigilante-corte`. Si la función termina justo al cortar el navegador, el resultado se descarta y se responde `Cancelada`. `POST /api/pasos` usa el mismo mecanismo: `agregar_paso(..., cancelado=...)` corta la creación (en un paso SQL, termina el proceso aparte), borra lo creado y el paso no queda («Se canceló: el paso no se agregó.»). `GET /api/pasos` espera (sin ocupar un hilo) a que el paso en curso termine o se corte, para que quien canceló sepa con certeza qué quedó.
 
-- **Filas** (`GestorDataset.filas`): `SELECT * FROM <relación> <ORDER BY> LIMIT ? OFFSET ?`. Sin orden elegido: `ORDER BY rowid` en `datos`; vacío en un paso sin unión; todas las columnas si hay una unión antes (E-027). Con `orden`, la columna se valida contra las columnas del paso, se ordena con `NULLS LAST` y se desempata con `rowid` o con todas las columnas. Los valores salen por `motor.conexion.normalizar`.
+- **Filas** (`GestorDataset.filas`): `SELECT * FROM <relación> <ORDER BY> LIMIT ? OFFSET ?`, con los textos muy largos recortados por `_columnas_recortadas` (10.000 caracteres por celda, menos si hay muchas columnas de texto; como mucho unos 20 millones por página). Sin orden elegido: `ORDER BY rowid` en `datos`; vacío en un paso sin unión; todas las columnas si hay una unión antes (E-027). Con `orden`, la columna se valida contra las columnas del paso, se ordena con `NULLS LAST` y se desempata con `rowid` o con todas las columnas. Los valores salen por `motor.conexion.normalizar`.
 - **Perfil** (`GestorDataset.perfil`): se calcula una sola vez por paso y se guarda en `_perfiles[paso]`. Si dos pedidos llegan juntos, el segundo espera el `Future` del primero (`_esperar_perfil`, que revisa su propio `cancelado` cada 0,2 s). Un perfil que falló, venció o se canceló no se guarda y su `Future` se quita de `_perfiles_futuros`. Si se cancela el pedido que calculaba, quien esperaba su resultado no recibe esa `Cancelada`: vuelve a intentar y calcula el perfil él mismo; si se cancela el que espera, sale con `Cancelada` y el cálculo del primero sigue y se guarda. `servicios/perfil.py::perfilar` hace las consultas por lotes.
 - **Gráfico** (`GestorDataset.grafico`): `servicios/grafico.py::graficar` valida columnas y combinaciones y arma los puntos ya agregados.
 
@@ -205,6 +205,23 @@ Cancelación (P-1b): las rutas `GET /api/dataset/filas`, `/perfil` y `/grafico` 
 2. `_quitar_desde`: marca `_quitando = primero`, interrumpe solo los cursores de los pasos a quitar (`_cortar_cursores(primero)`, hasta 30 s). Mientras tanto los pedidos que usan esos pasos reciben 409.
 3. Si alguna consulta no terminó, no se borra nada y responde 409 `MSG_QUITAR_FALLO`.
 4. Si terminaron: se quitan los registros y los perfiles, y se borran las vistas (y tablas `aux_n`) en orden inverso.
+
+### 2.6b Paso SQL (ADR 0007)
+
+`_crear_paso` con `PasoSQL` llama a `servicios.pasos.crear_sql` (con el cursor registrado en el `Corte`). Los puntos 2 y 3 (salvo la validación) corren en el proceso aparte, `aislado.ProcesoSql`, que se lanza después del punto 1:
+
+1. `duckdb.tokenize` y `sql_libre.limpiar` (corta desde el primer `;` de la tanda final de `;` y comentarios; rechaza caracteres de control y consultas vacías). Es lo único que se hace con el texto en el servidor.
+2. `proceso_sql.analizar`: `extract_statements` (un solo `SELECT`) y el árbol de la consulta suelta y envuelta. No ejecuta nada, pero el analizador puede reservar gigabytes con un texto hostil: por eso va en el proceso aparte.
+3. `json_serialize_sql` y `sql_libre.validar`: recorre todo el árbol sin recursión y devuelve las relaciones que se leen. Tablas: solo `anterior`, `origen`, `paso_k` o un `WITH` visible en ese punto. Tipos de nodo y clases de expresión: solo los conocidos. Funciones y operadores: solo los de `funciones_sql.py`; `lpad` y `rpad` con largo escrito como número de 0 a 10.000. Sin esquema ni catálogo, sin parámetros, sin `SHOW`. Las palabras sin paréntesis que DuckDB resuelve como función de sesión (`current_user`, `user`, `current_schema`…) se rechazan salvo que exista una columna con ese nombre.
+4. `envolver` y `misma_consulta`: el árbol de la subconsulta del texto final tiene que ser el validado. Hasta aquí no se planifica nada.
+5. `_exportar_entrada`: cada relación que se lee va a un archivo Arrow (con el orden con el que la ve la persona), solo con las columnas de `sql_libre.columnas_nombradas` (todas si la consulta puede leer alguna sin nombrarla); `datos` y la relación anterior, si no se leen, van vacías.
+6. El hijo, con la conexión ya bloqueada desde el principio, crea las vistas con sus tipos, hace `DESCRIBE` y responde las columnas.
+7. El principal arma el `SELECT` con `sql_del_resultado` (la misma función que usa el script) y el hijo lo ejecuta y escribe el resultado, contando filas y revisando el largo de las celdas.
+8. `_cargar_resultado`: `CREATE TABLE aux_n` desde el archivo y `CREATE VIEW paso_n`. La carpeta se borra siempre.
+
+Los errores de DuckDB se traducen con `sql_libre.traducir_error`, que solo cita nombres que están en la consulta. En el orden por defecto (tabla y exportación), un paso SQL anula el orden total que exige una unión anterior: su tabla ya tiene un orden fijo.
+
+El coste de calcular lo acotan el proceso aparte (tope de memoria y muerte al vencer el tiempo) y los topes de filas, columnas, celda y disco. Si el hijo muere sin responder, la frase es «La consulta necesitó demasiada memoria o no se pudo completar…».
 
 ### 2.7 Unir con otro archivo
 
@@ -451,6 +468,7 @@ La conexión de DuckDB (ADR 0002, punto 5).
 | `bloquear(con)` | conexión | `SET enable_external_access = false` y `SET lock_configuration = true` |
 | `tipo_contrato(tipo_sql)` | texto del tipo DuckDB | `TipoColumna`: `TIMESTAMP*` y `DATE` a fecha; `BOOLEAN` a booleano; `DOUBLE`, `FLOAT`, `REAL`, `DECIMAL*` a decimal; enteros con y sin signo (hasta `HUGEINT`/`UHUGEINT`) a entero; todo lo demás (incluidos `VARCHAR`, `TIME`, `UUID`, `BLOB`) a texto |
 | `normalizar(valor)` | valor de una celda | Valor JSON: `None`, `bool`, `int` y `str` tal cual; fechas como ISO; `float` y `Decimal` como `float` si es finito (NaN e infinito pasan a `None`); otro tipo, `str(valor)` |
+| `para_mostrar(valor)` | valor de una celda | Como `normalizar`, con los textos de más de `MAX_CARACTERES_VISTA` (10.000) recortados y `AVISO_RECORTE` al final (tabla, perfil y gráficos; también listas, estructuras y binarios) |
 
 `_UNIDADES_BYTES` es el diccionario de unidades. Memoria y disco los fija `Config`; por eso las conexiones auxiliares usan fracciones (ver sección 5 y ADR 0005, N-6).
 
@@ -469,6 +487,17 @@ Corte de un trabajo largo desde otro hilo.
 | `Corte.vigilar(segundos, intervalo, cancelado=None)` | Administrador de contexto: hilo daemon `vigilante-corte` que espera `segundos` (con `cancelado`, revisándolo cada `intervalo`); si el bloque no terminó, marca `vencida` (o `cancelada` si se activó `cancelado`) y repite `interrumpir()` cada `intervalo` hasta que el bloque sale |
 
 Lección: E-025 (un trabajo caro dentro de un candado no se puede cancelar; la interrupción se pierde si la consulta no empezó).
+
+### 3.9b `app/motor/aislado.py` y `proceso_sql.py` (ADR 0007)
+
+| Elemento | Qué hace |
+|---|---|
+| `ProcesoSql(carpeta, tope_memoria)` | Administrador de contexto: lanza el hijo con `python -I`, entorno mínimo y sin ventana; al salir lo mata y espera. `pedir(pedido, corte)` manda una línea JSON y espera la respuesta mirando el `Corte` |
+| `_job_de_windows` | Job Object: tope de memoria, un solo proceso y muerte al cerrar el job |
+| `_ejecutable_y_entorno` | En un entorno virtual de Windows llama al intérprete base (`__PYVENV_LAUNCHER__`), para limitar el proceso que trabaja |
+| `memoria_del_hijo`, `bytes_de`, `MARGEN_PROCESO` | `memory_limit` del hijo (la mitad de lo configurado) y tope del proceso (+1 GiB en Windows, +3 GiB en Linux) |
+| `SinAislamiento`, `ProcesoMuerto` | No se pudo poner el tope; el hijo terminó sin responder |
+| `proceso_sql.py` | Script autónomo (solo biblioteca estándar, DuckDB y pyarrow). En Linux se pone `RLIMIT_DATA`. `analizar(con, consulta, envuelta)` devuelve sentencias y árboles; `ejecutar(pedido)`, el resto |
 
 ### 3.10 `app/dominio/nombres.py`
 
@@ -542,9 +571,25 @@ Convierte cada paso en un `SELECT` sobre la relación anterior. Funciones puras.
 | `_agrupar` | Nombres `conteo`, `suma_<col>`, `promedio_<col>`, `minimo_<col>`, `maximo_<col>` (con `_2`, `_3` si se repiten). Suma y promedio exigen columna numérica. Con columnas de grupo termina con `GROUP BY` por posición y `ORDER BY ... ASC NULLS LAST` (orden estable para paginar); sin ellas, una sola fila |
 | `columnas_de_union(p, izquierda, derecha)` | Valida la unión y devuelve las columnas del otro lado que se agregan, `(columna, nombre final)`. Los tipos deben ser iguales o ambos numéricos. Una columna de unión con el mismo nombre en los dos lados no se repite; las demás repetidas llevan `_2`, `_3` |
 | `_unir` | `SELECT i.cols, d.cols AS final FROM <origen> AS i INNER JOIN|LEFT JOIN <aux> AS d ON i.col = d.col` |
-| `sql_de(paso, origen, columnas, derecha=None)` | API del módulo: despacha por tipo de paso. Lanza `ParametroInvalido` |
+| `sql_de(paso, origen, columnas, derecha=None)` | API del módulo: despacha por tipo de paso. Lanza `ParametroInvalido`. Un paso `sql` solo se envuelve (`sql_libre.envolver`): se valida al agregarlo |
 | `_valor_texto(valor)` | Valor para una descripción (`verdadero`, `«texto»`, número en español) |
 | `descripcion(paso)` | Frase en español del paso (por ejemplo «Filtrar: edad mayor que 30») |
+
+### 3.12b `app/dominio/sql_libre.py` y `funciones_sql.py` (ADR 0007)
+
+Funciones puras sobre el texto y el árbol de una consulta escrita a mano.
+
+| Elemento | Qué hace |
+|---|---|
+| `FUNCIONES`, `OPERADORES`, `VENTANA` (`funciones_sql.py`) | Lo único que se puede llamar, por grupos |
+| `limpiar`, `nombres_permitidos`, `envolver` | Texto de la consulta y texto final |
+| `comprobar_sentencias` | Un solo `SELECT`; frase propia para `PIVOT` sin `IN` |
+| `validar(nodo, permitidos, columnas)` | Recorre el árbol con una pila; cada nodo lleva los `WITH` visibles |
+| `misma_consulta` | Lo ejecutado contiene exactamente lo validado |
+| `columnas_nombradas(nodo)` | Textos del árbol, entre los que están las columnas que puede leer; `None` si puede leer columnas que no nombra |
+| `comprobar_caracteres` | Caracteres de control; va antes de separar en símbolos |
+| `sql_del_resultado` | `SELECT` que guarda el resultado, con nombres sin repetir (`_1`, `_2`) y tipos que la herramienta maneja |
+| `traducir_error` | Frase para un error de DuckDB |
 
 ### 3.13 `app/dominio/script.py`
 
@@ -570,7 +615,7 @@ Arma el texto del script de Python que repite el viaje. Función pura: no lee ar
 | `FuenteArchivo` | `ruta`, `formato` (ya el real), `tabla` |
 | `FuenteBD` | `esquema`, `tabla`, `limite` (`None`: toda la tabla) |
 | `Fuente` | `FuenteArchivo` o `FuenteBD` |
-| `PasoDeScript` | `info` (`InfoPaso`), `union` (`FuenteArchivo` o `None`), `columnas_derecha` |
+| `PasoDeScript` | `info` (`InfoPaso`), `union` (`FuenteArchivo` o `None`), `columnas_derecha`, `sql` (paso SQL: el `SELECT` ejecutado) |
 | `_Constantes` | Acumula las constantes del encabezado: `agregar(nombre, valor, explicacion)` devuelve el nombre |
 
 **Funciones**
@@ -583,7 +628,7 @@ Arma el texto del script de Python que repite el viaje. Función pura: no lee ar
 | `_carga_de_bd(destino, fuente, constantes)` | Línea `leer_tabla_de_bd(...)` con `ESQUEMA`, `TABLA`, `LIMITE_FILAS` como constantes |
 | `_nombre_del_script(origen)` | `viaje_<nombre saneado>.py` |
 | `_fuentes(origen_fuente, pasos)` | Origen más los archivos de las uniones |
-| `generar(origen, fuente, pasos, hasta)` | Arma el script: encabezado, constantes, ayudas, origen, un `CREATE VIEW` por paso con `pasos.sql_de` (el mismo SQL de la herramienta) y la escritura del resultado en `resultado_paso_N.csv` (o `resultado_origen.csv`). Lanza `ParametroInvalido` si un paso no se puede escribir; `ValueError` si falta el archivo de una unión |
+| `generar(origen, fuente, pasos, hasta)` | Arma el script: encabezado, constantes, ayudas, origen, un `CREATE VIEW` por paso con `pasos.sql_de` (el mismo SQL de la herramienta; un paso SQL es un `CREATE TABLE` con el `SELECT` que se ejecutó, campo `PasoDeScript.sql`) y la escritura del resultado en `resultado_paso_N.csv` (o `resultado_origen.csv`). Lanza `ParametroInvalido` si un paso no se puede escribir; `ValueError` si falta el archivo de una unión. Con pasos SQL, el encabezado avisa cuántos son y en qué pasos, y la conexión no instala ni carga extensiones sola |
 | `_requisitos(formatos, fuente)` | Texto de requisitos extra (`pyarrow`, `sqlalchemy`, acceso a internet para las extensiones de DuckDB) |
 
 Por qué existe la conexión del script a la base solo por variable de entorno: la URL puede llevar la contraseña y el script se comparte. La URL de ejemplo del encabezado se escribe partida para no activar el hook de pre-commit (E-001).
@@ -759,6 +804,7 @@ Apoyo de los pasos (ADR 0005).
 | Elemento | Qué hace |
 |---|---|
 | `MSG_UNION_MULTIPLICA` | «La unión multiplica las filas: revise las columnas de unión.» |
+| `crear_sql(...)`, `_validar_sql`, `_exportar_entrada`, `_cargar_resultado`, `limpiar_sql`, `MAX_COLUMNAS_SQL` = 1000, `MAX_CARACTERES_CELDA` = 1.000.000 | Paso SQL (ver 2.6b) |
 | `describir(cursor, relacion)` | `DESCRIBE` de una tabla o vista como `list[Columna]` |
 | `contar(cursor, relacion)` | `SELECT count(*)` |
 | `comprobar_union(cursor, sql, maximo)` | Cuenta con `LIMIT maximo + 1` sin calcular la unión entera; si pasa de `maximo`, `ParametroInvalido(MSG_UNION_MULTIPLICA)` |
@@ -817,7 +863,7 @@ Apoyo de los pasos (ADR 0005).
 | `viaje()`, `_viaje()` | `Viaje(origen, pasos)` |
 | `apertura()` | (generación, origen) de lo abierto, leídos juntos |
 | `receta()` | Origen y pasos de lo abierto, para guardar la sesión |
-| `agregar_paso(paso, generacion=None)` | Ver 2.6. Con `generacion`, rechaza el paso si lo abierto cambió (reabrir una sesión) |
+| `agregar_paso(paso, generacion=None, cancelado=None)` | Ver 2.6. Con `generacion`, rechaza el paso si lo abierto cambió (reabrir una sesión). Con `cancelado` activado antes de guardarlo, no deja nada y lanza `Cancelada` |
 | `_traducir_fallo(error, construccion)` | Cortado: `SinDataset`; tiempo agotado solo si el error es una interrupción (E-031); `duckdb.Error`: `ParametroInvalido` con frase de memoria, disco o `MSG_PASO_FALLO` |
 | `_crear_paso(...)` | Ver 2.6 |
 | `_nota_conversion(cursor, paso, relacion, columnas)` | Nota «1 valor no se pudo convertir y quedó vacío.» o «N valores...» |
@@ -948,7 +994,7 @@ Las rutas no tienen lógica. Todas devuelven JSON salvo `exportar`. Cada módulo
 | `DELETE /api/conexiones/{id}` (204) | `conexiones.borrar` | `GestorConexiones.borrar` |
 | `GET /api/conexiones/{id}/tablas` | `conexiones.tablas` | `GestorConexiones.tablas` |
 | `GET /api/pasos` | `pasos.viaje` | `GestorDataset.viaje` |
-| `POST /api/pasos` | `pasos.agregar` | `GestorDataset.agregar_paso` |
+| `POST /api/pasos` | `pasos.agregar` (`async`) | `GestorDataset.agregar_paso` en un hilo (`correr_cancelable`), cancelado si el navegador corta |
 | `DELETE /api/pasos/ultimo` | `pasos.deshacer` | `GestorDataset.deshacer_paso` |
 | `DELETE /api/pasos` | `pasos.quitar_todos` | `GestorDataset.quitar_pasos` |
 | `GET /api/pasos/script` (`paso`) | `pasos.script` | `GestorDataset.script` |
@@ -966,7 +1012,7 @@ Constantes de las rutas: `PASO` (parámetro `paso` con `ge=0` y `le=MAX_PASOS`) 
 
 ## 4. Pruebas
 
-Ubicación: `backend/tests/`. Cantidad recolectada el 2026-12-23: **1293 pruebas**. En Windows sin Docker, `uv run pytest` da 1182 que pasan y 111 que se saltan: las 99 con el marcador `bd` (necesitan las bases de Docker, `scripts/bd_pruebas.py pruebas`) y las que solo corren en otro sistema.
+Ubicación: `backend/tests/`. Cantidad recolectada el 2026-12-23: **1672 pruebas**. En Windows sin Docker, `uv run pytest` da 1561 que pasan y 111 que se saltan: las 99 con el marcador `bd` (necesitan las bases de Docker, `scripts/bd_pruebas.py pruebas`) y las que solo corren en otro sistema.
 
 ### Organización
 
@@ -1062,7 +1108,7 @@ Resumen con referencias a los archivos.
 | Trazas y rutas en errores | 500 genérico; el log solo guarda el nombre del tipo de error; 422 con frase fija que nunca repite valores | `middleware.py`, `main.py::mensaje_de_validacion` |
 | Leer o escribir archivos del equipo con SQL | `bloquear()` (`enable_external_access = false`, `lock_configuration = true`) después de cargar; el archivo de la persona nunca se adjunta a la conexión de trabajo (E-012); la conexión que escribe una exportación solo accede a su carpeta (`allowed_directories`) | `motor/conexion.py`, `conectores/base_archivo.py`, `servicios/exportar.py::abrir_escritor` |
 | Autodescarga de extensiones | `autoinstall_known_extensions` y `autoload_known_extensions` en `False`; nunca `allow_unsigned_extensions`; la única descarga es `app.preparar` | `motor/conexion.py::abrir_conexion`, `preparar.py` |
-| SQL libre e inyección | Pasos como modelos cerrados; `ident()` para nombres validados contra la relación; `literal()` como única forma de escribir un valor; `_origen` limita las relaciones a `datos`, `paso_N` y `aux_N`; rutas y valores de lecturas como parámetros; nombres de tablas de bases tomados de listas generadas (`duckdb_tables()`, inspector de SQLAlchemy) | `dominio/sql.py`, `dominio/pasos.py`, `conectores/*`, `servicios/conexiones.py::preparar_carga` |
+| SQL libre e inyección | El paso `sql` se valida sobre su árbol con listas de lo permitido y se ejecuta en la conexión bloqueada (`dominio/sql_libre.py`); los demás pasos son modelos cerrados; `ident()` para nombres validados contra la relación; `literal()` como única forma de escribir un valor; `_origen` limita las relaciones a `datos`, `paso_N` y `aux_N`; rutas y valores de lecturas como parámetros; nombres de tablas de bases tomados de listas generadas (`duckdb_tables()`, inspector de SQLAlchemy) | `dominio/sql.py`, `dominio/pasos.py`, `conectores/*`, `servicios/conexiones.py::preparar_carga` |
 | Rutas fuera de las carpetas permitidas | `resolver`: rechaza absolutas, byte nulo, comodines, `:`, nombres que terminan en punto o espacio, ocultos y temporales; `resolve()` con `is_relative_to`; el listado no sigue enlaces que salgan. Queda un riesgo menor sin cubrir (TOCTOU, ADR 0003) | `conectores/archivos.py` |
 | Contraseñas de bases | Solo en keyring (servicio `tool-data-science`, cuenta = id); el JSON no las guarda; `SecretStr` en el contrato; la API devuelve `tiene_contrasena`; los errores del driver se reemplazan por frases fijas lanzadas fuera del `except` (E-017); el servidor real ignora `PYTHON_KEYRING_BACKEND` salvo `TDS_PERMITIR_KEYRING_PRUEBAS=1` (S-8) | `servicios/conexiones.py`, `conectores/bd.py::_sin_filtrar`, `__main__.py` |
 | Escrituras en la base de origen | Solo lectura por motor (PostgreSQL `default_transaction_read_only`, MySQL `SET SESSION TRANSACTION READ ONLY`; SQL Server solo `SELECT` propios, `ROLLBACK` y aviso si el usuario puede escribir) | `conectores/bd.py::parametros_motor`, `_puede_escribir` |

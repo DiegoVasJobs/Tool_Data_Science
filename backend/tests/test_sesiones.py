@@ -33,6 +33,7 @@ from app.esquemas import (
     PasoAgrupar,
     PasoColumnaCalculada,
     PasoFiltrar,
+    PasoSQL,
     PasoUnir,
 )
 from app.servicios import sesiones as modulo_sesiones
@@ -469,6 +470,54 @@ def test_guardar_en_paralelo_no_pierde_ni_mezcla_sesiones(
 # --- exportar e importar ----------------------------------------------------------------------
 
 
+def test_ida_y_vuelta_con_un_paso_sql(
+    config: Config, dataset: GestorDataset, sesiones: GestorSesiones
+) -> None:
+    abrir_ventas(config, dataset)
+    dataset.agregar_paso(PasoSQL(consulta="select region, monto from anterior order by monto"))
+    dataset.agregar_paso(PasoFiltrar(columna="monto", operador="mayor", valor=10))
+    antes = filas_por_paso(dataset)
+    guardada = sesiones.guardar("Con SQL")
+    assert guardada.consultas_sql == 1
+    dataset.cerrar()
+
+    abierta = sesiones.abrir(guardada.id)
+
+    assert (abierta.aplicados, abierta.total, abierta.aviso) == (2, 2, None)
+    assert filas_por_paso(dataset) == antes
+
+
+@pytest.mark.parametrize(
+    "consulta",
+    [
+        "copy anterior to 'robado.csv'",
+        "select * from read_text('ventas.csv')",
+        "select 1; drop table datos",
+        "select getenv('PATH')",
+    ],
+)
+def test_una_sesion_importada_con_sql_malicioso_no_ejecuta_nada(
+    config: Config, dataset: GestorDataset, sesiones: GestorSesiones, consulta: str
+) -> None:
+    abrir_ventas(config, dataset)
+    dataset.agregar_paso(PasoFiltrar(columna="monto", operador="mayor", valor=10))
+    contenido, _ = sesiones.exportar(sesiones.guardar("Base").id)
+    ajena = contenido.model_copy(
+        update={"pasos": [*contenido.pasos, PasoSQL(consulta=consulta), PASOS_BASE[0]]}
+    )
+    importada = sesiones.importar(ajena)
+    assert importada.consultas_sql == 1
+    dataset.cerrar()
+    antes = sorted(p.name for p in config.carpetas[0].iterdir())
+
+    abierta = sesiones.abrir(importada.id)
+
+    assert (abierta.aplicados, abierta.total) == (1, 3)
+    assert abierta.aviso is not None and "Consulta SQL" in abierta.aviso
+    assert len(dataset.viaje().pasos) == 1 and len(filas_por_paso(dataset)[0]) == 6
+    assert sorted(p.name for p in config.carpetas[0].iterdir()) == antes
+
+
 def test_exportar_e_importar_dan_el_mismo_contenido_con_otro_id(
     config: Config, dataset: GestorDataset, sesiones: GestorSesiones
 ) -> None:
@@ -663,7 +712,7 @@ def con(**cambios: Any) -> dict[str, Any]:
         ("nombre vacío", con(nombre="")),
         ("nombre de 81 caracteres", con(nombre="x" * 81)),
         ("fecha sin zona horaria", con(creada="2026-01-01T00:00:00")),
-        ("paso desconocido", con(pasos=[{"tipo": "sql", "consulta": "drop table datos"}])),
+        ("paso desconocido", con(pasos=[{"tipo": "inventado", "consulta": "drop table datos"}])),
         (
             "más pasos que el máximo",
             con(pasos=[{"tipo": "filtrar", "columna": "a", "operador": "vacio"}] * (MAX_PASOS + 1)),

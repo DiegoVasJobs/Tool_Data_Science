@@ -18,7 +18,7 @@ Condiciones:
 1. **Una sesión es una receta, no datos.** Guarda la versión del formato, el nombre, las fechas, el pedido con que se abrió el origen y la lista de pasos:
    - archivo: `{tipo: "archivo", archivo_id, tabla}`, con la hoja o tabla que realmente se abrió (no «la primera»), para que reabrir sea reproducible;
    - base de datos: `{tipo: "bd", conexion_id, esquema, tabla, modo, filas}`, sin contraseña ni URL;
-   - pasos: los mismos modelos `Paso` del contrato (ADR 0005), así una sesión nunca guarda SQL ni rutas armadas fuera de los pasos.
+   - pasos: los mismos modelos `Paso` del contrato (ADR 0005), así una sesión nunca guarda SQL ni rutas armadas fuera de los pasos. *(Desde el [ADR 0007](0007-consultas-sql.md), un paso `sql` lleva la consulta que escribió la persona; al reabrir se valida igual que al crearla.)*
 2. **Dónde:** `datos/.tds/sesiones/<id>.json`, con escritura atómica (archivo temporal y reemplazo), como las conexiones guardadas. `datos/` y `.tds/` están ignorados por git y bloqueados por la revisión local.
 3. **Reabrir** usa los mismos caminos que la interfaz:
    - el `archivo_id` pasa por el resolvedor de rutas permitidas (ADR 0003);

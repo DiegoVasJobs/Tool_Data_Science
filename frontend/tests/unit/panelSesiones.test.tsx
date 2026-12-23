@@ -18,6 +18,7 @@ const sesion: Sesion = {
   actualizada: '2026-12-22T15:30:00',
   origen: 'ventas.csv',
   pasos: 3,
+  consultas_sql: 0,
   importada: false,
 }
 const importada: Sesion = { ...sesion, importada: true }
@@ -175,6 +176,16 @@ describe('PanelSesiones', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sí, abrir' }))
     expect(alAbrir).toHaveBeenCalledWith(importada)
     expect(screen.queryByRole('group')).toBeNull()
+  })
+
+  it.each([
+    [1, 'Incluye 1 consulta SQL escrita a mano. ¿Abrirla?'],
+    [2, 'Incluye 2 consultas SQL escritas a mano. ¿Abrirla?'],
+  ])('la confirmación de una sesión importada dice cuántas consultas SQL trae (%i)', async (cantidad, frase) => {
+    simular([{ ...importada, consultas_sql: cantidad }])
+    render(<ConLista />)
+    fireEvent.click(await screen.findByRole('button', { name: /Abrir Ventas de prueba/ }))
+    expect(screen.getByRole('group').textContent).toContain(`se aplicarán 3 pasos. ${frase}`)
   })
 
   it('una sesión no importada no tiene etiqueta ni pide confirmación', async () => {

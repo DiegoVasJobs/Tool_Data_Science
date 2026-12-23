@@ -268,6 +268,7 @@ function App() {
                         elegido: indicePaso,
                         alElegir: elegirPaso,
                         alAgregar: (nuevo: Paso) => viajeActual.agregar(nuevo),
+                        alCancelarAgregar: viajeActual.cancelarAgregar,
                         alDeshacer: viajeActual.deshacer,
                         alQuitarTodos: viajeActual.quitarTodos,
                       }}

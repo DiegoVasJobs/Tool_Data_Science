@@ -1525,7 +1525,7 @@
           "pasos"
         ],
         "summary": "Viaje",
-        "description": "El origen y cada paso, con filas y columnas antes y después.",
+        "description": "El origen y cada paso, con filas y columnas antes y después.\n\nSi se está agregando un paso, espera a que termine o se corte: quien lo canceló pregunta\nenseguida qué quedó y necesita una respuesta definitiva. La espera no ocupa un hilo.",
         "operationId": "viaje_api_pasos_get",
         "responses": {
           "200": {
@@ -1605,7 +1605,7 @@
           "pasos"
         ],
         "summary": "Agregar",
-        "description": "Agrega un paso al final y devuelve el viaje.",
+        "description": "Agrega un paso al final y devuelve el viaje. Si el navegador cancela, el paso se corta.",
         "operationId": "agregar_api_pasos_post",
         "requestBody": {
           "content": {
@@ -1632,6 +1632,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/PasoUnir"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PasoSQL"
                   }
                 ],
                 "title": "Paso",
@@ -1644,7 +1647,8 @@
                     "renombrar": "#/components/schemas/PasoRenombrar",
                     "columna_calculada": "#/components/schemas/PasoColumnaCalculada",
                     "agrupar": "#/components/schemas/PasoAgrupar",
-                    "unir": "#/components/schemas/PasoUnir"
+                    "unir": "#/components/schemas/PasoUnir",
+                    "sql": "#/components/schemas/PasoSQL"
                   }
                 }
               }
@@ -3303,6 +3307,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/PasoUnir"
+                },
+                {
+                  "$ref": "#/components/schemas/PasoSQL"
                 }
               ],
               "discriminator": {
@@ -3314,6 +3321,7 @@
                   "filtrar": "#/components/schemas/PasoFiltrar",
                   "limpiar_nulos": "#/components/schemas/PasoLimpiarNulos",
                   "renombrar": "#/components/schemas/PasoRenombrar",
+                  "sql": "#/components/schemas/PasoSQL",
                   "unir": "#/components/schemas/PasoUnir"
                 }
               }
@@ -3623,6 +3631,9 @@
               },
               {
                 "$ref": "#/components/schemas/PasoUnir"
+              },
+              {
+                "$ref": "#/components/schemas/PasoSQL"
               }
             ],
             "title": "Paso",
@@ -3635,6 +3646,7 @@
                 "filtrar": "#/components/schemas/PasoFiltrar",
                 "limpiar_nulos": "#/components/schemas/PasoLimpiarNulos",
                 "renombrar": "#/components/schemas/PasoRenombrar",
+                "sql": "#/components/schemas/PasoSQL",
                 "unir": "#/components/schemas/PasoUnir"
               }
             }
@@ -4215,6 +4227,28 @@
         ],
         "title": "PasoRenombrar"
       },
+      "PasoSQL": {
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "const": "sql",
+            "title": "Tipo",
+            "default": "sql"
+          },
+          "consulta": {
+            "type": "string",
+            "maxLength": 10000,
+            "minLength": 1,
+            "title": "Consulta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "consulta"
+        ],
+        "title": "PasoSQL",
+        "description": "Consulta SELECT escrita a mano (Fase 7, ADR 0007). Lee `anterior` (el paso anterior),\n`origen` (lo que se abrió) y `paso_1`, `paso_2`... (los pasos previos). El servidor la valida\nantes de ejecutarla: solo lectura, solo esos nombres y solo funciones permitidas."
+      },
       "PasoUnir": {
         "properties": {
           "tipo": {
@@ -4489,6 +4523,11 @@
             "title": "Pasos",
             "description": "Cantidad de pasos del viaje"
           },
+          "consultas_sql": {
+            "type": "integer",
+            "title": "Consultas Sql",
+            "description": "Cuántos de esos pasos son consultas SQL escritas a mano (ADR 0007)"
+          },
           "importada": {
             "type": "boolean",
             "title": "Importada",
@@ -4503,6 +4542,7 @@
           "actualizada",
           "origen",
           "pasos",
+          "consultas_sql",
           "importada"
         ],
         "title": "Sesion",

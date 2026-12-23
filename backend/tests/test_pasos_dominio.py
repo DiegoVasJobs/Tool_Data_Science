@@ -16,6 +16,7 @@ from app.esquemas import (
     PasoFiltrar,
     PasoLimpiarNulos,
     PasoRenombrar,
+    PasoSQL,
     PasoUnir,
 )
 
@@ -422,3 +423,8 @@ def test_la_descripcion_no_muestra_punto_cero() -> None:
     assert descripcion(calculada).endswith("monto × 2")
     filtro = PasoFiltrar(columna="monto", operador="mayor", valor=1500.5)
     assert descripcion(filtro).endswith("1500,5")
+
+
+def test_sql_de_no_arma_el_sql_de_un_paso_sql() -> None:
+    with pytest.raises(ValueError, match="paso SQL"):
+        sql_de(PasoSQL(consulta="select 1"), "datos", COLUMNAS)  # type: ignore[arg-type]

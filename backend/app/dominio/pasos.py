@@ -1,6 +1,7 @@
 """Pasos del viaje de los datos como SQL (ADR 0005): funciones puras, sin DuckDB ni archivos.
 
-Cada paso se convierte en un SELECT sobre la relación anterior (`datos` o `paso_N`). Reglas:
+Cada paso se convierte en un SELECT sobre la relación anterior (`datos` o `paso_N`). Reglas
+(salvo el paso SQL, que se valida en `dominio/sql_libre.py`, ADR 0007):
 - no hay SQL escrito por la persona usuaria: el paso es un modelo cerrado y se arma el texto aquí;
 - los nombres de columna se validan contra las columnas de la relación y se citan con `ident()`;
 - los valores se escriben solo con `literal()`;
@@ -35,6 +36,7 @@ from app.esquemas import (
     PasoFiltrar,
     PasoLimpiarNulos,
     PasoRenombrar,
+    PasoSQL,
     PasoUnir,
     TipoColumna,
 )
@@ -471,6 +473,9 @@ def sql_de(paso: Paso, origen: str, columnas: list[Columna], derecha: Derecha | 
         return _columna_calculada(paso, origen, columnas)
     if isinstance(paso, PasoAgrupar):
         return _agrupar(paso, origen, columnas)
+    if isinstance(paso, PasoSQL):
+        # Este SQL no se arma aquí: `servicios.pasos.crear_sql` lo valida y lo ejecuta aparte.
+        raise ValueError("Un paso SQL no tiene un SELECT armado por este módulo.")
     return _unir(paso, origen, columnas, derecha)
 
 
@@ -514,6 +519,9 @@ def descripcion(paso: Paso) -> str:
         if not paso.por:
             return f"Resumir toda la tabla y calcular {calculos}"
         return f"Agrupar por {', '.join(paso.por)} y calcular {calculos}"
+    if isinstance(paso, PasoSQL):
+        lineas = [linea.strip() for linea in paso.consulta.splitlines() if linea.strip()]
+        return f"Consulta SQL: {mostrar(lineas[0]) if lineas else ''}"
     archivo = paso.archivo_id.replace("\\", "/").rsplit("/", 1)[-1]
     modo = "conservando todas las filas" if paso.tipo_union == "izquierda" else "solo coincidencias"
     columnas = f"{paso.columna_izquierda} = {paso.columna_derecha}"

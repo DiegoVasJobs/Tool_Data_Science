@@ -33,6 +33,7 @@ from app.esquemas import (
     OrigenArchivo,
     OrigenBD,
     Paso,
+    PasoSQL,
     Sesion,
     SesionAbierta,
 )
@@ -181,6 +182,7 @@ class GestorSesiones:
             actualizada=c.actualizada,
             origen=origen,
             pasos=len(c.pasos),
+            consultas_sql=sum(isinstance(p, PasoSQL) for p in c.pasos),
             importada=c.importada,
         )
 

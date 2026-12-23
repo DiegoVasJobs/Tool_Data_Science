@@ -28,7 +28,7 @@ El problema que resuelve: abrir un archivo de datos de cualquier tipo y entender
 - Ver los datos en una tabla con orden y páginas.
 - Ver el **perfil** de cada columna: cuántos datos faltan, cuántos valores distintos hay, el mínimo, el máximo, el promedio y los valores más repetidos.
 - Ver **gráficos**: barras, líneas, dispersión e histograma.
-- Transformar los datos con **pasos**: filtrar filas, cambiar el tipo de una columna, limpiar vacíos, renombrar, calcular una columna nueva, agrupar y unir con otro archivo. Cada paso se agrega a una lista llamada **viaje de los datos**, que se ve como un diagrama.
+- Transformar los datos con **pasos**: filtrar filas, cambiar el tipo de una columna, limpiar vacíos, renombrar, calcular una columna nueva, agrupar, unir con otro archivo y escribir una consulta SQL. Cada paso se agrega a una lista llamada **viaje de los datos**, que se ve como un diagrama.
 - Descargar el resultado de cualquier paso (CSV, Parquet o Excel), descargar un script de Python que repite el viaje, y descargar los gráficos como imagen.
 
 Para quién es: una sola persona, que la usa en su propia computadora. Tiene dos usos: herramienta personal de uso diario y muestra de trabajo (portafolio) para empresas de análisis de datos.
@@ -135,13 +135,13 @@ Una **consulta** es una pregunta que se le hace a una base de datos, escrita en 
 
 ### 3.7 Agregar pasos al viaje
 
-Un **paso** es una transformación de la tabla. Tipos: filtrar, cambiar tipo, limpiar vacíos, renombrar, columna calculada, agrupar y unir.
+Un **paso** es una transformación de la tabla. Tipos: filtrar, cambiar tipo, limpiar vacíos, renombrar, columna calculada, agrupar, unir y consulta SQL.
 
 1. En la pestaña Viaje, «Agregar paso» muestra un formulario. La persona elige el tipo y completa los campos.
 2. El frontend valida el formulario (`armarPaso`): por ejemplo, convierte «3,5» en el número 3.5 y rechaza una fecha inexistente. Si algo está mal, muestra una frase y lleva el foco al campo.
-3. Si está bien, envía `POST /api/pasos` con el paso como datos estructurados. **No se envía SQL escrito por la persona**: cada tipo de paso es un modelo cerrado con campos fijos.
+3. Si está bien, envía `POST /api/pasos` con el paso como datos estructurados. Los tipos con formulario son modelos cerrados con campos fijos. La excepción es «Consulta SQL»: la persona escribe un `SELECT` que lee el paso anterior (`anterior`), lo que se abrió (`origen`) o un paso ya agregado (`paso_1`…), y el servidor lo revisa antes de ejecutarlo. La pantalla ofrece la lista de columnas y un ejemplo.
 4. El servidor convierte el paso en una consulta SQL (en `dominio/pasos.py`), comprobando que cada columna exista en el paso anterior y escribiendo los valores con una función segura (ver sección 5).
-5. El servidor crea una **vista** con ese SQL. Una vista es una consulta guardada con nombre que se comporta como una tabla pero no copia datos. Los pasos forman una cadena: `paso_1` se calcula sobre `datos`, `paso_2` sobre `paso_1`, y así. Como son vistas, agregar un paso es rápido y deshacerlo es borrar la vista.
+5. El servidor crea una **vista** con ese SQL (en una consulta SQL, guarda primero el resultado en una tabla y crea la vista sobre ella, para que el orden no cambie al pasar de página). Una vista es una consulta guardada con nombre que se comporta como una tabla pero no copia datos. Los pasos forman una cadena: `paso_1` se calcula sobre `datos`, `paso_2` sobre `paso_1`, y así. Como son vistas, agregar un paso es rápido y deshacerlo es borrar la vista.
 6. El servidor cuenta las filas resultantes y responde con el viaje completo: filas antes y después de cada paso, columnas agregadas y quitadas, y una nota (por ejemplo, cuántos valores no se pudieron convertir y quedaron vacíos).
 7. Hay un máximo de 50 pasos y un tiempo máximo de 60 segundos por paso.
 8. «Deshacer» borra el último paso. «Quitar todos» borra todos y pide confirmación.
@@ -230,7 +230,7 @@ Para cada archivo: qué hace y por qué existe, y sus funciones y variables impo
 - `MAX_FILAS_EXCEL` = 1.048.575: máximo de filas de una hoja de Excel.
 - `PATRON_SERVIDOR`: regla para el nombre del servidor de base de datos (sin comas, barras ni espacios).
 - Modelos de datos: `Archivo` (un elemento de la lista), `Columna`, `InfoDataset` (lo que está abierto), `PaginaFilas`, `Perfil` y `PerfilColumna`, `Histograma`, `Frecuente`, `Grafico`, `NuevaConexion` (lleva la contraseña como `SecretStr`, un texto que no se imprime por accidente) y `Conexion` (la misma sin contraseña), `TablaBD`, `AbrirDataset`, `AbrirTablaBD`.
-- Modelos de pasos: `PasoFiltrar`, `PasoCambiarTipo`, `PasoLimpiarNulos`, `PasoRenombrar`, `PasoColumnaCalculada`, `PasoAgrupar`, `PasoUnir`. `Paso` es «uno de estos siete», distinguido por el campo `tipo`.
+- Modelos de pasos: `PasoFiltrar`, `PasoCambiarTipo`, `PasoLimpiarNulos`, `PasoRenombrar`, `PasoColumnaCalculada`, `PasoAgrupar`, `PasoUnir`, `PasoSQL`. `Paso` es «uno de estos ocho», distinguido por el campo `tipo`.
 - `InfoPaso` (el resultado de un paso: filas antes y después, columnas agregadas y quitadas, nota), `Viaje` (origen más pasos), `ScriptPython`, `ErrorRespuesta` y `Mensaje`.
 - `respuestas_error()`: documenta qué errores puede dar cada ruta.
 
@@ -264,11 +264,17 @@ Para cada archivo: qué hace y por qué existe, y sus funciones y variables impo
 - `_fraccion_de_memoria()`: reduce el límite de memoria a una fracción, para conexiones auxiliares.
 - `tipo_contrato()`: traduce el tipo de DuckDB (por ejemplo `BIGINT`) al tipo simple de la API (por ejemplo `entero`).
 - `normalizar()`: convierte el valor de una celda a algo que JSON pueda llevar: fechas como texto `AAAA-MM-DD`, números infinitos o NaN como vacío.
+- `para_mostrar()`: lo mismo, y además recorta los textos de más de 10.000 caracteres para no mandar páginas enormes al navegador. El dato guardado no cambia.
 - `_UNIDADES_BYTES`: tabla de unidades (B, KiB, MiB, GiB, TiB) para interpretar el límite de memoria.
 
 **`corte.py`**: permite cortar un trabajo largo desde otro hilo (un hilo es una línea de ejecución que corre en paralelo a otras).
 - `Corte`: guarda las conexiones de una tarea. `interrumpir()` pide a DuckDB que corte la consulta. `cancelar(motivo)` marca la tarea como cancelada. `comprobar()` lanza `CorteSolicitado` si se pidió cortar. `vigilar(segundos, intervalo, cancelado)` arranca un hilo que, al vencer el tiempo o cuando llega el aviso `cancelado` (la persona canceló la descarga), repite la interrupción hasta que la tarea termina. Se repite porque DuckDB ignora una interrupción si la consulta aún no empezó.
 - `CorteSolicitado`: el error que avisa «hay que terminar este trabajo».
+
+**`aislado.py`** y **`proceso_sql.py`**: ejecutan una consulta SQL escrita a mano en un programa aparte.
+- Ese programa lee primero el texto de la consulta y le devuelve su estructura al programa principal, que decide si está permitida.
+- Si lo está, el programa principal le pasa copias de las tablas que la consulta lee (solo las columnas que usa) y recibe el resultado.
+- Ese programa aparte tiene un máximo de memoria puesto por el sistema operativo. Si la consulta pide más o tarda demasiado, se cierra ese programa y la herramienta sigue funcionando.
 
 ### 4.4 Backend: reglas puras (`backend/app/dominio/`)
 
@@ -285,6 +291,11 @@ Son funciones **puras**: dan el mismo resultado con los mismos datos y no tocan 
 - `_texto()`, `_entero()`, `_decimal()`, `_fecha()`, `_booleano()`: las funciones que `literal()` usa para cada tipo.
 - `MAX_TEXTO` = 10.000: máximo de caracteres de un texto.
 - `mostrar()` y `mostrar_numero()`: preparan valores para mensajes (texto corto de una línea; números con coma decimal y punto de miles).
+
+**`sql_libre.py`** y **`funciones_sql.py`**: revisan una consulta escrita a mano antes de ejecutarla.
+- `validar()`: recorre la consulta ya separada en partes y rechaza todo lo que no está en la lista de lo permitido: otras tablas, archivos, funciones que leen la configuración o que pueden dejar el programa ocupado.
+- `FUNCIONES`: la lista de funciones permitidas.
+- `traducir_error()`: convierte un error de DuckDB en una frase.
 
 **`pasos.py`**: convierte cada paso en una consulta `SELECT` sobre la tabla anterior.
 - `sql_de()`: la función principal. Recibe un paso y devuelve su SQL.
@@ -703,7 +714,7 @@ Qué se protege y cómo, sin jerga:
 - **Los datos no salen de la computadora.** El servidor solo escucha en `127.0.0.1`. La página no pide nada a otros sitios.
 - **Una página web ajena no puede usar la herramienta.** Para eso hay tres defensas: el token (la página propia lo conoce y una ajena no), la revisión de a qué dirección va el pedido, y la revisión de desde qué página viene el pedido. El servidor además no permite que otras páginas lean sus respuestas.
 - **La CSP** (*Content Security Policy*, política de seguridad de contenido) es una regla que el servidor le envía al navegador: «esta página solo puede cargar scripts, estilos e imágenes de este mismo servidor, y solo puede hacer pedidos a este mismo servidor». Bloquea la mayoría de los ataques en los que alguien intenta meter código ajeno en la página.
-- **Nadie puede escribir SQL libre.** Los pasos son formularios con campos fijos. Los nombres de columna se comprueban contra la tabla real. Los valores pasan por `literal()`. Una prueba intenta colar órdenes dañinas y comprueba que fallen.
+- **El único SQL escrito a mano es el paso «Consulta SQL», y se revisa antes de ejecutarlo:** solo lectura, solo las tablas del viaje y solo funciones permitidas, con la conexión sin acceso a archivos. Los demás pasos son formularios con campos fijos. Los nombres de columna se comprueban contra la tabla real. Los valores pasan por `literal()`. Una prueba intenta colar órdenes dañinas y comprueba que fallen.
 - **Los archivos del equipo quedan protegidos.** Solo se abren archivos de carpetas permitidas. Después de cargar un archivo, la conexión se bloquea y ninguna consulta puede leer ni escribir otros archivos. Los archivos SQLite y DuckDB se abren en modo solo lectura.
 - **Las contraseñas de bases de datos** van al almacén de credenciales de Windows. No están en archivos, no se envían al navegador y no aparecen en errores ni en registros. Los errores de las bases de datos se reemplazan por frases fijas.
 - **Las bases de datos no se modifican.** Las conexiones se abren en solo lectura.
@@ -730,7 +741,7 @@ En orden, de lo más cercano al código a lo más lejano:
 9. **Revisores especializados** (cada PR): uno de código siempre; uno de seguridad si se tocan superficies sensibles; uno de accesibilidad y uno de rendimiento si se toca la interfaz.
 10. **Revisión visual.** Las capturas de las pruebas E2E en 360 px y 1280 px se miran a mano después de cada fase.
 
-Cantidades de pruebas en esta rama: backend, 1.293 recolectadas (1.182 pasan en Windows sin Docker; 111 se saltan: las 99 que necesitan las bases de datos de Docker y algunas que solo corren en otro sistema); frontend, 278 unitarias; E2E, 85 pruebas en 2 tamaños.
+Cantidades de pruebas en esta rama: backend, 1.672 recolectadas (1.561 pasan en Windows sin Docker; 111 se saltan: las 99 que necesitan las bases de datos de Docker y algunas que solo corren en otro sistema); frontend, 307 unitarias; E2E, 97 pruebas en 2 tamaños.
 
 Las pruebas de accesibilidad comprueban cosas como: que todo se pueda usar solo con el teclado, que el foco sea visible, que un lector de pantalla anuncie los cambios y que los colores tengan contraste suficiente.
 

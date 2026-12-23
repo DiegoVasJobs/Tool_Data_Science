@@ -10,7 +10,7 @@ import threading
 import time
 import types
 from collections.abc import Callable, Iterator
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +18,11 @@ import duckdb
 import pytest
 
 from app.api import dataset as ruta_dataset
+from app.api import pasos as ruta_pasos
 from app.config import Config
 from app.errores import Cancelada, ParametroInvalido
+from app.esquemas import PasoFiltrar, PasoSQL
+from app.motor.corte import Corte
 from app.servicios import dataset as modulo_dataset
 from app.servicios.dataset import GestorDataset
 from tests.datos import escribir_csv, hacer_config
@@ -369,3 +372,90 @@ def test_esperar_un_perfil_cuyo_calculo_fallo_con_timeouterror_no_queda_en_bucle
     hilo.join(timeout=5)
     assert not hilo.is_alive(), "quien espera quedó en un bucle"
     assert len(errores) == 1 and isinstance(errores[0], TimeoutError)
+
+
+# --- cancelar mientras se agrega un paso (auditoría de accesibilidad de la Fase 7) ---------------
+
+SQL_LENTO = PasoSQL(
+    consulta="SELECT sum(a.range * b.range) s FROM range(10000000) a, range(9999999) b"
+)
+
+
+def test_cancelar_mientras_se_agrega_un_paso_lo_corta_y_no_lo_deja(
+    config: Config, hacer_gestor: Callable[..., GestorDataset]
+) -> None:
+    g = _abrir(config, hacer_gestor)
+    cortar = threading.Event()
+
+    async def correr() -> None:
+        pedido = _PedidoFalso(g, cortar)
+        tarea = asyncio.ensure_future(ruta_pasos.agregar(pedido, SQL_LENTO))  # type: ignore[arg-type]
+        limite = time.monotonic() + LIMITE
+        while g._corte_del_paso is None:  # el paso empezó
+            assert time.monotonic() < limite
+            await asyncio.sleep(0.01)
+        cortar.set()  # la persona pulsó «Cancelar»
+        with pytest.raises(Cancelada):
+            await asyncio.wait_for(tarea, 15)
+
+    asyncio.run(correr())
+    assert g.viaje().pasos == [] and g._cursores == {} and _sin_vigilantes()
+    g.agregar_paso(PasoFiltrar(columna="id", operador="mayor", valor=1))  # se puede seguir
+    assert len(g.viaje().pasos) == 1
+
+
+def test_un_paso_cancelado_antes_de_guardarse_no_queda(
+    config: Config, hacer_gestor: Callable[..., GestorDataset]
+) -> None:
+    g = _abrir(config, hacer_gestor)
+    cancelado = threading.Event()
+    cancelado.set()
+    with pytest.raises(Cancelada):
+        g.agregar_paso(PasoFiltrar(columna="id", operador="mayor", valor=1), cancelado=cancelado)
+    assert g.viaje().pasos == []
+    g.agregar_paso(PasoFiltrar(columna="id", operador="mayor", valor=1))
+
+
+def test_leer_el_viaje_espera_al_paso_que_se_esta_agregando(
+    config: Config, hacer_gestor: Callable[..., GestorDataset], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Después de cancelar, la interfaz pregunta qué quedó: la respuesta debe ser definitiva."""
+    g = _abrir(config, hacer_gestor)
+    empezo, seguir = threading.Event(), threading.Event()
+    crear = g._crear_paso
+
+    def crear_despacio(*args: Any, **kwargs: Any) -> Any:
+        empezo.set()
+        assert seguir.wait(LIMITE)
+        return crear(*args, **kwargs)
+
+    monkeypatch.setattr(g, "_crear_paso", crear_despacio)
+    with ThreadPoolExecutor(2) as hilos:
+        paso = hilos.submit(g.agregar_paso, PasoFiltrar(columna="id", operador="mayor", valor=1))
+        assert empezo.wait(LIMITE)
+
+        async def leer() -> None:
+            pedidos = [_PedidoFalso(g, threading.Event()) for _ in range(60)]
+            lecturas = [asyncio.ensure_future(ruta_pasos.viaje(p)) for p in pedidos]  # type: ignore[arg-type]
+            await asyncio.sleep(0.3)
+            en_espera = not any(t.done() for t in lecturas)
+            hilos_ocupados = threading.active_count()
+            seguir.set()
+            assert en_espera
+            assert hilos_ocupados < 60  # esperar no ocupa hilos del servidor (S-7)
+            assert {len(v.pasos) for v in await asyncio.gather(*lecturas)} == {1}
+
+        asyncio.run(leer())
+        paso.result(LIMITE)
+
+
+def test_dejar_de_esperar_el_viaje_si_el_navegador_cancela(
+    config: Config, hacer_gestor: Callable[..., GestorDataset]
+) -> None:
+    g = _abrir(config, hacer_gestor)
+    cortar = threading.Event()
+    cortar.set()
+    g._corte_del_paso = Corte()
+    with pytest.raises(Cancelada):
+        asyncio.run(ruta_pasos.viaje(_PedidoFalso(g, cortar)))  # type: ignore[arg-type]
+    g._corte_del_paso = None

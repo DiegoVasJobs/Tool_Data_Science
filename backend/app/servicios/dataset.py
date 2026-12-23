@@ -36,6 +36,7 @@ from app.esquemas import (
     PaginaFilas,
     Paso,
     PasoCambiarTipo,
+    PasoSQL,
     PasoUnir,
     Perfil,
     ScriptPython,
@@ -43,9 +44,11 @@ from app.esquemas import (
     Viaje,
 )
 from app.motor.conexion import (
+    AVISO_RECORTE,
+    MAX_CARACTERES_VISTA,
     abrir_conexion,
     bloquear,
-    normalizar,
+    para_mostrar,
     tipo_contrato,
     vaciar_temporal,
 )
@@ -65,7 +68,11 @@ MSG_OTRA_APERTURA = (
     "Mientras se reabría la sesión se abrió otra cosa, así que sus pasos no se aplicaron. "
     "Vuelva a abrir la sesión."
 )
+# Texto que se manda en una página de la tabla: con muchas celdas enormes serían cientos de MB.
+MAX_CARACTERES_PAGINA = 20_000_000
+MIN_CARACTERES_VISTA = 200
 MSG_CONSULTA_CANCELADA = "Se canceló la consulta."
+MSG_PASO_CANCELADO = "Se canceló: el paso no se agregó."
 MSG_PASO_CORTADO = (
     "El archivo se cerró o se abrió otro mientras se creaba el paso. Vuelva a intentarlo."
 )
@@ -111,12 +118,33 @@ class _Registro:
     info: InfoPaso
     esquema: InfoDataset  # filas y columnas después del paso (lo que ven filas, perfil y gráfico)
     vista: str  # `paso_N`
-    aux: str | None  # `aux_N`: tabla con el archivo que se unió
-    derecha: list[Columna] | None  # columnas de `aux_N`
+    aux: str | None  # `aux_N`: el archivo que se unió o el resultado de una consulta SQL
+    derecha: list[Columna] | None  # columnas del archivo que se unió
+    sql: str | None = None  # SELECT que creó el resultado de una consulta SQL
 
 
 class _Cortada(SinDataset):
     """La consulta o el paso se interrumpió porque cambió el archivo o se quitó un paso."""
+
+
+def _columnas_recortadas(cursor: duckdb.DuckDBPyConnection, relacion: str, cantidad: int) -> str:
+    """Las columnas de una página de `cantidad` filas, con los textos muy largos recortados. Solo
+    cambia lo que se muestra: exportar y los pasos usan el texto completo. Las columnas que no son
+    VARCHAR (listas, binarios) las recorta `para_mostrar`, para no cambiar cómo se escriben."""
+    columnas = [
+        (ident(str(f[0])), f[1] == "VARCHAR")
+        for f in cursor.execute(f"DESCRIBE {ident(relacion)}").fetchall()
+    ]
+    textos = sum(es_texto for _, es_texto in columnas)
+    tope = MAX_CARACTERES_PAGINA // max(textos * cantidad, 1)
+    tope = min(max(tope, MIN_CARACTERES_VISTA), MAX_CARACTERES_VISTA)
+    return ", ".join(
+        f"CASE WHEN length({c}) > {tope} THEN left({c}, {tope}) || '{AVISO_RECORTE}' "
+        f"ELSE {c} END AS {c}"
+        if es_texto
+        else c
+        for c, es_texto in columnas
+    )
 
 
 class GestorDataset:
@@ -160,6 +188,7 @@ class GestorDataset:
         vaciar_temporal(config)
         base_archivo.limpiar_desechable(config)
         servicio_pasos.limpiar_union(config)
+        servicio_pasos.limpiar_sql(config)
         servicio_exportar.limpiar_exportar(config)
 
     # --- abrir y cerrar ---------------------------------------------------------------------
@@ -436,12 +465,13 @@ class GestorDataset:
                 # Nulos al final en ambas direcciones.
                 clausula = f"ORDER BY {ident(orden)} {sentido} NULLS LAST, {desempate}"
             resultado = cursor.execute(
-                f"SELECT * FROM {ident(relacion)} {clausula} LIMIT ? OFFSET ?",
+                f"SELECT {_columnas_recortadas(cursor, relacion, cantidad)} FROM "
+                f"(SELECT * FROM {ident(relacion)} {clausula} LIMIT ? OFFSET ?)",
                 [cantidad, desde],
             )
             nombres = [str(d[0]) for d in resultado.description]
             filas = [
-                {n: normalizar(v) for n, v in zip(nombres, fila, strict=True)}
+                {n: para_mostrar(v) for n, v in zip(nombres, fila, strict=True)}
                 for fila in resultado.fetchall()
             ]
             return PaginaFilas(total=info.filas, filas=filas)
@@ -456,20 +486,35 @@ class GestorDataset:
     def _orden_por_defecto(self, relacion: str, info: InfoDataset) -> str:
         """Cláusula ORDER BY de las filas sin orden elegido (tabla, exportación): el orden de la
         tabla; las agrupaciones llevan su propio ORDER BY y con una unión se ordena por todas las
-        columnas (ver `_hay_union_hasta`)."""
+        columnas (ver `_union_sin_orden`)."""
         if relacion == "datos":
             return "ORDER BY rowid ASC"
-        if self._hay_union_hasta(relacion):
+        if self._union_sin_orden(relacion):
             # Un hash join en paralelo devuelve las filas en un orden distinto cada vez: sin un
             # orden total, dos lecturas de la misma página no coincidirían.
             return f"ORDER BY {self._desempate(relacion, info)}"
         return ""
 
-    def _hay_union_hasta(self, relacion: str) -> bool:
-        """True si el paso `relacion` (`paso_N`) o alguno anterior es una unión."""
+    def _orden_para_consulta(self, relacion: str) -> str:
+        """ORDER BY con el que una consulta SQL recibe las filas: el que ve la persona. `datos` ya
+        se recorre en su orden."""
+        if relacion == "datos":
+            return ""
+        with self._estado:
+            esquema = self._pasos[int(relacion.removeprefix("paso_")) - 1].esquema
+        return self._orden_por_defecto(relacion, esquema)
+
+    def _union_sin_orden(self, relacion: str) -> bool:
+        """True si las filas de `relacion` (`paso_N`) vienen de una unión sin un paso SQL después:
+        el paso SQL guarda una tabla, que ya tiene un orden estable (el de su ORDER BY)."""
         hasta = int(relacion.removeprefix("paso_"))
         with self._estado:
-            return any(isinstance(r.info.paso, PasoUnir) for r in self._pasos[:hasta])
+            for registro in reversed(self._pasos[:hasta]):
+                if isinstance(registro.info.paso, PasoSQL):
+                    return False
+                if isinstance(registro.info.paso, PasoUnir):
+                    return True
+        return False
 
     def exportar(
         self,
@@ -637,6 +682,10 @@ class GestorDataset:
         with self._estado:
             return self._viaje()
 
+    def agregando_paso(self) -> bool:
+        """True mientras se crea un paso, hasta que queda guardado o se descarta."""
+        return self._corte_del_paso is not None
+
     def _viaje(self) -> Viaje:
         """Requiere `_estado` tomado."""
         if self._info is None:
@@ -660,11 +709,17 @@ class GestorDataset:
         with self._estado:
             return self._generacion, self._origen
 
-    def agregar_paso(self, paso: Paso, generacion: int | None = None) -> Viaje:
+    def agregar_paso(
+        self,
+        paso: Paso,
+        generacion: int | None = None,
+        cancelado: threading.Event | None = None,
+    ) -> Viaje:
         """Agrega un paso al final: crea la vista `paso_N` sobre la anterior y la valida.
 
         Con `generacion` (de `apertura()`), solo lo agrega si lo abierto sigue siendo eso: así
-        reabrir una sesión no aplica sus pasos a otra cosa que se abrió entretanto.
+        reabrir una sesión no aplica sus pasos a otra cosa que se abrió entretanto. Si `cancelado`
+        se activa antes de guardarlo, el paso se corta y no queda.
         """
         with self._lock_abrir:
             with self._estado:
@@ -683,25 +738,32 @@ class GestorDataset:
             anterior = registros[-1].esquema if registros else origen
             relacion_anterior = registros[-1].vista if registros else "datos"
             vista = f"paso_{n}"
-            aux = f"aux_{n}" if isinstance(paso, PasoUnir) else None
+            aux = f"aux_{n}" if isinstance(paso, PasoUnir | PasoSQL) else None
             construccion = Corte()
             with self._estado:
                 self._corte_del_paso = construccion
             try:
-                with construccion.vigilar(self.config.segundos_paso, INTERVALO_INTERRUPCION):
+                with construccion.vigilar(
+                    self.config.segundos_paso, INTERVALO_INTERRUPCION, cancelado
+                ):
                     registro = self._crear_paso(
                         con, paso, n, anterior, relacion_anterior, vista, aux, construccion
                     )
+                if cancelado is not None and cancelado.is_set():
+                    raise Cancelada(MSG_PASO_CANCELADO)
             except BaseException as error:
                 self._borrar_relaciones(con, vista, aux)
+                if cancelado is not None and cancelado.is_set():
+                    raise Cancelada(MSG_PASO_CANCELADO) from None
                 self._traducir_fallo(error, construccion)
                 raise
+            else:
+                with self._estado:
+                    self._pasos.append(registro)
+                    return self._viaje()
             finally:
                 with self._estado:
                     self._corte_del_paso = None
-            with self._estado:
-                self._pasos.append(registro)
-                return self._viaje()
 
     def _traducir_fallo(self, error: BaseException, construccion: Corte) -> None:
         """Convierte lo que salió mal al crear un paso en un error de una frase. Si no hay nada
@@ -736,6 +798,7 @@ class GestorDataset:
         construccion: Corte,
     ) -> _Registro:
         derecha = None
+        sql = None
         if isinstance(paso, PasoUnir):
             assert aux is not None
             ruta = archivos.resolver(self.config, paso.archivo_id)
@@ -743,14 +806,36 @@ class GestorDataset:
                 self.config, con, ruta, paso, anterior.columnas, aux, construccion
             )
             derecha = (aux, columnas_derecha)
-        sql = dominio_pasos.sql_de(paso, relacion_anterior, anterior.columnas, derecha)
+        if not isinstance(paso, PasoSQL):
+            sql = dominio_pasos.sql_de(paso, relacion_anterior, anterior.columnas, derecha)
+        # Columnas de todo lo que puede leer una consulta SQL: el origen y los pasos anteriores.
+        with self._estado:
+            assert self._info is not None
+            esquemas = [self._info, *(r.esquema for r in self._pasos)]
+        leibles = frozenset(c.nombre for e in esquemas for c in e.columnas)
         with (
             self._consulta(0, limitar=False) as (cursor, _, _, _),
             construccion.registrar(cursor),
         ):
-            if isinstance(paso, PasoUnir):
-                servicio_pasos.comprobar_union(cursor, sql, self.config.max_filas_union)
-            cursor.execute(f"CREATE VIEW {ident(vista)} AS {sql}")
+            if isinstance(paso, PasoSQL):
+                assert aux is not None
+                sql = servicio_pasos.crear_sql(
+                    self.config,
+                    cursor,
+                    paso,
+                    n,
+                    relacion_anterior,
+                    leibles,
+                    aux,
+                    vista,
+                    self._orden_para_consulta,
+                    construccion,
+                )
+            else:
+                assert sql is not None
+                if isinstance(paso, PasoUnir):
+                    servicio_pasos.comprobar_union(cursor, sql, self.config.max_filas_union)
+                cursor.execute(f"CREATE VIEW {ident(vista)} AS {sql}")
             columnas = servicio_pasos.describir(cursor, vista)
             filas = servicio_pasos.contar(cursor, vista)
             nota = None
@@ -780,6 +865,7 @@ class GestorDataset:
             vista=vista,
             aux=aux,
             derecha=derecha[1] if derecha is not None else None,
+            sql=sql if isinstance(paso, PasoSQL) else None,
         )
 
     @staticmethod
@@ -832,7 +918,7 @@ class GestorDataset:
                 )
             )
         return dominio_script.PasoDeScript(
-            info=registro.info, union=union, columnas_derecha=registro.derecha
+            info=registro.info, union=union, columnas_derecha=registro.derecha, sql=registro.sql
         )
 
     @staticmethod
